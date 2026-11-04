@@ -1,0 +1,5 @@
+# The image only needs the built provider jar. Exclude everything else so the
+# build context stays tiny (no src/, ui/node_modules, .git, etc.).
+*
+!target/keycloak-self-service-sso-wizard-*.jar
+target/*-shaded.jar

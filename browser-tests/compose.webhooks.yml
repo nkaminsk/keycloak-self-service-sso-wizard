@@ -1,0 +1,6 @@
+# Only the disposable admission test opts into these local-only fixture settings.
+services:
+  keycloak:
+    environment:
+      KC_IDP_SETUP_WEBHOOK_ENCRYPTION_KEY: ZGVtby1vbmx5LXdlaG9vay1rZXktMzItYnl0ZXMhISE=
+      KC_IDP_SETUP_WEBHOOK_ORIGINS: http://127.0.0.1:8099

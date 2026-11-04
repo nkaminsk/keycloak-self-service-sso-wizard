@@ -1,0 +1,89 @@
+.sso-focused-heading { display:flex; align-items:center; justify-content:space-between; gap:24px; }
+.sso-focused-heading p { color:var(--sso-muted,#586875); margin-top:8px; }
+.sso-theme .sso-focused-heading { padding-bottom:36px; }
+.sso-focused-sheet { padding-top:0; }
+.sso-focused-nav { display:flex; gap:22px; border-bottom:1px solid #dce3e9; margin:0 0 26px; overflow:auto; }
+.sso-focused-nav .pf-v5-c-button { color:#546473; border-radius:0; padding:17px 3px 14px; font-weight:600; white-space:nowrap; }
+.sso-focused-nav .sso-focused-tab-active { color:#0076b4; border-bottom:3px solid #0076b4; }
+.sso-focused-filters { display:grid; grid-template-columns:minmax(200px,1fr) minmax(220px,1.3fr) minmax(150px,.65fr); gap:18px; margin-bottom:15px; max-width:1080px; }
+.sso-configuration-scope { display:flex; flex-wrap:wrap; gap:12px 24px; border:0; padding:0; margin:0 0 24px; }
+.sso-configuration-scope legend { font-weight:600; margin-bottom:10px; }
+.sso-configuration-scope label { display:flex; align-items:center; gap:8px; }
+.sso-configuration-scope input { margin:0; }
+.sso-configuration-scope label:has(input:disabled) { color:#647482; }
+.sso-labeled-context { display:block; font-size:13px; overflow-wrap:anywhere; }
+.sso-labeled-context > span { display:block; margin-top:4px; }
+.sso-context-label { color:#647482; font-size:12px; font-weight:400; }
+.sso-filter-organization { display:block; margin-top:4px; }
+.sso-connection-search { display:block; max-width:480px; font-weight:600; margin-bottom:20px; }
+.sso-connection-search .pf-v5-c-form-control { margin-top:7px; }
+.sso-connection-actions { display:flex; flex-direction:column; align-items:flex-start; gap:10px; }
+.sso-connections-table td { vertical-align:top; overflow-wrap:anywhere; }
+.sso-connection-actions .pf-v5-c-button { white-space:nowrap; }
+.sso-connection-organizations summary { cursor:pointer; color:#354d60; }
+.sso-connection-organizations[open] > div { margin-top:12px; }
+.sso-focused-filters label,.sso-directory>label { display:block; font-weight:600; font-size:14px; }
+.sso-focused-filters .pf-v5-c-form-control,.sso-directory-input { margin-top:7px; }
+.sso-directory { position:relative; min-width:0; }
+.sso-directory-input { display:flex; align-items:stretch; border:1px solid #9baebd; border-radius:5px; background:white; overflow:hidden; }
+.sso-directory-input:focus-within { outline:2px solid #0076b4; outline-offset:1px; }
+.sso-directory-input .pf-v5-c-form-control { border:0; border-radius:0; }
+.sso-directory-input .pf-v5-c-form-control::after { border:0; }
+.sso-directory-input .pf-v5-c-form-control { margin-top:0; flex:1; min-width:0; }
+.sso-directory-input .pf-v5-c-button { padding:5px 10px; }
+.sso-directory-input .sso-directory-toggle { border-left:1px solid #dce4eb; color:#354d60; min-width:38px; }
+.sso-directory-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
+.sso-directory-selected { display:block; margin-top:6px; color:#526575; font-size:12px; overflow-wrap:anywhere; }
+.sso-directory-results { position:fixed; z-index:300; display:flex; flex-direction:column; box-sizing:border-box; padding:6px; background:white; box-shadow:0 5px 18px #152d4530; border:1px solid #c7d3de; border-radius:5px; }
+.sso-directory-results [role=listbox] { min-height:0; overflow:auto; }
+.sso-directory-results [role=option] { width:100%; display:block; padding:9px 12px; border:0; background:white; text-align:left; cursor:pointer; color:#23394d; }
+.sso-directory-results [role=option]:hover,.sso-directory-results [role=option]:focus { background:#eef7fd; outline:2px solid #80bce2; }
+.sso-directory-results small { display:block; color:#596c7b; }
+.sso-directory-results [role=option] { overflow-wrap:anywhere; }
+.sso-directory-results [aria-selected=true] { background:#eaf4fb; box-shadow:inset 3px 0 #0076b4; }
+.sso-directory-state { display:flex; align-items:center; gap:10px; padding:16px 12px; color:#526575; font-size:14px; }
+.sso-directory-count { padding:8px 12px 3px; color:#526575; font-size:12px; }
+.sso-directory-pages { display:flex; flex:none; border-top:1px solid #dde5eb; margin-top:6px; justify-content:space-between; }
+.sso-directory-pages .pf-v5-c-button { padding:9px 10px; font-size:13px; }
+.sso-focused-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:20px; color:#596c7b; font-size:14px; }
+.sso-focused-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
+.sso-focused-split { grid-template-columns:minmax(0,1.15fr) minmax(380px,1fr); align-items:start; }
+.sso-focused-table { border:1px solid #dce4eb; border-radius:4px; font-size:14px; }
+.sso-focused-table th { white-space:nowrap; color:#465a6c; font-weight:600; background:#f5f8fa; padding:13px 16px; }
+.sso-focused-table td { padding:18px 16px; vertical-align:middle; }
+.sso-focused-table small { display:block; margin-top:5px; color:#647482; font-size:12px; }
+.sso-focused-table .sso-table-action { width:1%; white-space:nowrap; }
+.sso-focused-table .sso-table-action .pf-v5-c-button { white-space:nowrap; overflow-wrap:normal; word-break:normal; min-width:40px; }
+.sso-activity-time { white-space:nowrap; }
+.sso-focused-selected { background:#eef7fd; box-shadow:inset 3px 0 #0076b4; }
+.sso-focused-pagination { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:18px; color:#647482; font-size:14px; }
+.sso-focused-detail { border:1px solid #d5e0e9; border-radius:6px; padding:22px; background:#fcfdfe; min-width:0; overflow-wrap:anywhere; }
+.sso-focused-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.sso-workspace-scope { margin:16px 0 22px; display:grid; gap:8px; }
+.sso-workspace-scope dt { color:#647482; font-size:13px; font-weight:600; }
+.sso-workspace-scope dd { margin:0 0 8px; }
+.sso-copy-id { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12px; margin-top:4px; color:#647482; }
+.sso-copy-id code { overflow-wrap:anywhere; }
+.sso-focused-delivery { border-top:1px solid #dce4eb; margin-top:22px; padding-top:18px; }
+.sso-focused-delivery summary { cursor:pointer; font-weight:600; }
+.sso-focused-delivery p { margin-top:12px; }
+.sso-focused-empty { padding:36px 20px; color:#647482; }
+.sso-focused-detail .sso-focused-grid { margin-top:18px; }
+.sso-focused-detail .sso-focused-table td,.sso-focused-detail .sso-focused-table th { padding:10px 8px; }
+@media(max-width:1100px) { .sso-focused-split { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:720px) { .sso-focused-filters { grid-template-columns:minmax(0,1fr); } .sso-focused-heading { align-items:flex-start; } .sso-focused-nav { gap:15px; } .sso-focused-detail { padding:16px; } }
+.sso-workspace-realm-name { display:block; color:#647482; font-size:13px; margin-top:3px; }
+.sso-profile-editor .sso-profile-field-label { display:flex; align-items:center; gap:6px; margin:0; font-weight:600; }
+.sso-profile-colors { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; max-width:672px; }
+.sso-profile-colors .sso-profile-field-label { min-height:24px; }
+@media(max-width:480px) { .sso-profile-colors { grid-template-columns:minmax(0,1fr); gap:0; } }
+.sso-profile-editor .sso-profile-checkbox-row { display:flex; align-items:center; gap:6px; margin-block:12px; }
+.sso-profile-editor .sso-profile-checkbox-row > .sso-field { display:flex; align-items:center; gap:6px; margin:0; }
+.sso-profile-editor .sso-profile-checkbox-row input[type=checkbox] { flex:none; margin:0; }
+.sso-profile-editor legend { display:block; line-height:1.5; }
+.sso-profile-editor legend .sso-help { margin-left:2px; vertical-align:middle; }
+.sso-instance-settings .sso-profile-field-label { display:flex; align-items:center; gap:6px; margin-bottom:6px; font-weight:600; }
+.sso-profile-scope { display:block; margin-top:4px; color:#526575; font-size:12px; }
+.sso-instance-websites summary { cursor:pointer; font-weight:600; }
+.sso-profile-editor label.sso-field:has(> input[type=checkbox]) { display:flex; align-items:center; gap:6px; }
+.sso-profile-editor .sso-field > input[type=checkbox] { flex:none; margin:0; }

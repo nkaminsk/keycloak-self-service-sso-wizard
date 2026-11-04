@@ -1,0 +1,6 @@
+# Optional explicit subnet for disposable acceptance on hosts whose default Docker pools are full.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${IDP_BROWSER_SUBNET:?Set a private unused /24 fixture subnet}

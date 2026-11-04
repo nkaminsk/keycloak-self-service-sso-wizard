@@ -1,0 +1,41 @@
+# Disposable acceptance environment. Never uses the interactive demo's database or project.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: browser-fixture-only
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U keycloak -d keycloak']
+      interval: 1s
+      timeout: 5s
+      retries: 90
+  keycloak:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        KEYCLOAK_HTTP_RELATIVE_PATH: ${IDP_BROWSER_RELATIVE_PATH:-/}
+    image: ${IDP_BROWSER_IMAGE:-keycloak-self-service-sso-wizard:browser-candidate}
+    command: [start, --optimized]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: browser-fixture-only
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: browser-fixture-only
+      KC_HOSTNAME_STRICT: 'false'
+      KC_HTTP_ENABLED: 'true'
+      KC_HTTP_RELATIVE_PATH: ${IDP_BROWSER_RELATIVE_PATH:-/}
+      KC_PROXY_HEADERS: xforwarded
+      KC_IDP_SETUP_DEVELOPMENT_MODE: 'true'
+      KC_IDP_SETUP_SESSION_TTL_SECONDS: ${IDP_BROWSER_SESSION_IDLE_SECONDS:-1800}
+      KC_IDP_SETUP_ALLOW_REALM_WIDE_LINKS: ${IDP_BROWSER_ALLOW_REALM_WIDE_LINKS:-true}
+      KC_IDP_SETUP_EXCHANGE_RATE_LIMIT: '10000'
+      KC_IDP_SETUP_SESSION_RATE_LIMIT: '10000'
+      KC_IDP_SETUP_RATE_LIMIT_HMAC_KEY: browser-fixture-rate-limit-key-32-bytes
+    ports: ['127.0.0.1:${IDP_BROWSER_HOST_PORT:-0}:8080']

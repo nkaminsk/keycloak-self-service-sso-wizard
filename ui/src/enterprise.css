@@ -1,0 +1,55 @@
+.sso-app .sso-brand-mark {
+  border-bottom: 4px solid var(--sso-accent, transparent);
+}
+
+.sso-app .sso-page-heading,
+.sso-app .sso-state-card {
+  border-top: 3px solid var(--sso-accent, transparent);
+}
+
+.sso-app .sso-page-heading { padding-top: 18px; }
+
+.sso-app section[aria-label="Domain ownership"] {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--sso-line);
+}
+
+.sso-app section[aria-label="Domain ownership"] button:not(.sso-help-button) {
+  margin: .4rem .5rem .4rem 0;
+}
+
+.sso-app section[aria-label="Domain ownership"] select {
+  max-width: 100%;
+}
+
+.sso-app .sso-mode-switch { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.sso-connection-options { display: flex; flex-wrap: wrap; gap: 16px; margin-block: 24px; }
+.sso-connection-options > button { flex: 1 1 220px; padding: 24px; font-size: 1.1rem; }
+.sso-app .sso-advanced { border-top: 1px solid var(--sso-line); margin-top: 1rem; padding-top: 1rem; }
+.sso-app .sso-advanced > summary { cursor: pointer; font-weight: 600; padding-bottom: 1rem; }
+.sso-app .sso-advanced[open] { display: grid; gap: 1rem; }
+
+.sso-app .sso-config-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sso-test-form { display: grid; gap: 20px; }
+.sso-test-form > .pf-v5-c-form { padding-top: 24px; border-top: 1px solid var(--sso-line); gap: 16px; }
+.sso-test-form > .pf-v5-c-form > p { margin: 0; }
+.sso-test-form .sso-test-requirement { align-items: center; }
+.sso-app .sso-mapping-row { margin-block: 0; }
+.sso-mapping-row .sso-remove-mapping { margin-inline-start: auto; }
+.sso-mapping-picker { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.sso-mapping-picker > .pf-v5-c-form__group { flex: 1 1 280px; min-width: 0; }
+.sso-test-form .sso-test-requirement > .pf-v5-c-switch { flex: 1; }
+.sso-app .sso-brand-image { width: auto; max-width: min(160px, 24vw); height: 40px; object-fit: contain; flex-shrink: 0; }
+.sso-app .sso-header { background: var(--sso-header-background, var(--sso-charcoal)); color: var(--sso-header-text, var(--sso-surface)); }
+.sso-app .sso-brand-caption { color: var(--sso-header-text, #e4e7e8); }
+.sso-app .sso-header-context { color: var(--sso-header-text, #d8dcdd); }
+.sso-app .sso-header-context strong { color: var(--sso-header-text, var(--sso-surface)); }
+.sso-app .sso-welcome-message { white-space: pre-line; overflow-wrap: anywhere; }
+.sso-app .sso-page-heading > div { min-width: 0; }
+.sso-app .sso-page-heading h1 { overflow-wrap: anywhere; }
+.sso-theme .sso-app .pf-v5-c-button.pf-m-primary:not(:disabled) {
+  background-color: var(--sso-accent, var(--sso-charcoal));
+  color: var(--sso-primary-text, #fff);
+  box-shadow: inset 0 0 0 1px var(--sso-primary-text, #fff);
+}

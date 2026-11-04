@@ -1,0 +1,6 @@
+# URL-import tests fetch discovery inside Keycloak while sign-in runs in the host browser.
+services:
+  keycloak:
+    environment:
+      KC_HOSTNAME: ${IDP_BROWSER_FRONTEND_URL}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'

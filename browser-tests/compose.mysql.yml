@@ -1,0 +1,23 @@
+# Optional disposable MySQL 8.4 coverage; no host DB port or external volume.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: browser-root-fixture-only
+      MYSQL_DATABASE: keycloak
+      MYSQL_USER: keycloak
+      MYSQL_PASSWORD: browser-fixture-only
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, -uroot, -pbrowser-root-fixture-only]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+  keycloak:
+    build:
+      args:
+        KEYCLOAK_DB: mysql
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+    environment:
+      KC_DB_URL: jdbc:mysql://mysql:3306/keycloak

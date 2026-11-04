@@ -1,0 +1,8 @@
+# Runtime settings only for the image explicitly augmented with tracing enabled.
+services:
+  node1:
+    environment:
+      KC_TRACING_ENABLED: 'true'
+      KC_TRACING_PROTOCOL: http/protobuf
+      KC_TRACING_ENDPOINT: http://collector:4318
+      KC_TRACING_SAMPLER_TYPE: always_on

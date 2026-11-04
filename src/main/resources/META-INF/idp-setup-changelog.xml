@@ -1,0 +1,332 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  ~ Copyright 2025 illimité
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~ http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+    <!-- Core v0 is installed only into an empty plugin schema. Liquibase history makes repeat startup idempotent. -->
+    <!-- Preserve the Unicode columns used by SQL Server without changing its ASCII capability/index keys. -->
+    <property name="idpUnicodeVarchar" value="NVARCHAR" dbms="mssql"/>
+    <property name="idpUnicodeVarchar" value="VARCHAR"/>
+    <property name="idpUnicodeText" value="NVARCHAR(MAX)" dbms="mssql"/>
+    <property name="idpUnicodeText" value="TEXT"/>
+    <changeSet author="idp-setup" id="v0-initial-schema">
+        <createTable tableName="IDENTITY_PROVIDER_SETUP_LINK">
+            <column name="ID" type="VARCHAR(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="VARCHAR(36)"><constraints nullable="false"/></column>
+            <column name="TOKEN_HASH" type="VARCHAR(160)">
+                </column>
+            <column name="ORGANIZATION_ID" type="VARCHAR(255)"/>
+            <column name="ALLOWED_PROVIDER_TYPES" type="TEXT"/>
+            <column name="ALLOWED_DOMAINS" type="TEXT"/>
+            <column name="PENDING_IDP_ALIAS" type="VARCHAR(255)"/>
+            <column name="CREATED_BY_USER_ID" type="VARCHAR(36)"/>
+            <column name="CREATED_AT" type="INT"><constraints nullable="false"/></column>
+            <column name="EXPIRES_AT" type="INT"><constraints nullable="false"/></column>
+            <column name="USED_AT" type="INT"/>
+            <column name="REVOKED_AT" type="INT"/>
+            <column name="STATUS" type="VARCHAR(32)"><constraints nullable="false"/></column>
+            <column name="LAST_ERROR" type="TEXT"/>
+            <column name="PURPOSE" type="VARCHAR(32)"/>
+            <column name="TARGET_IDP_INTERNAL_ID" type="VARCHAR(36)"/>
+            <column name="TARGET_IDP_ALIAS_SNAPSHOT" type="VARCHAR(255)"/>
+            <column name="TARGET_IDP_FINGERPRINT" type="VARCHAR(128)"/>
+            <column name="TARGET_IDP_ORG_ID" type="VARCHAR(255)"/>
+            <column name="ROW_VERSION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="SESSION_TOKEN_HASH" type="VARCHAR(160)"/>
+            <column name="CSRF_TOKEN_HASH" type="VARCHAR(160)"/>
+            <column name="EXCHANGED_AT" type="INT"/>
+            <column name="SESSION_EXPIRES_AT" type="INT"/>
+            <column name="COMPLETION_RESULT" type="VARCHAR(1024)"/>
+            <column name="ACTIVATION_PREDECESSOR" type="VARCHAR(32)"/>
+            <column name="ACTIVATING_AT" type="INT"/>
+            <column name="REQUIRE_TWO_SUCCESSFUL_TESTS" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="ACTIVATION_POLICY" type="TEXT"/>
+            <column name="DRAFT_REVISION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="PROBE_GENERATION" type="VARCHAR(128)"/>
+            <column name="PENDING_IDP_INTERNAL_ID" type="VARCHAR(36)"/>
+            <column name="TEST_CONFIG_DIGEST" type="VARCHAR(64)"/>
+            <column name="POLICY_SNAPSHOT_JSON" type="${idpUnicodeText}"/>
+            <column name="POLICY_HASH" type="${idpUnicodeVarchar}(64)"/>
+            <column name="PROFILE_ID" type="${idpUnicodeVarchar}(36)"/>
+            <column name="PROFILE_REVISION" type="INT"/>
+            <column name="MAINTENANCE_PLAN_JSON" type="CLOB"/>
+            <column name="TARGET_UPDATE_REVISION" type="BIGINT"/>
+        </createTable>
+        <createTable tableName="IDP_SETUP_AUDIT_EVENT">
+            <column name="ID" type="VARCHAR(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="VARCHAR(36)"><constraints nullable="false"/></column>
+            <column name="ORGANIZATION_ID" type="VARCHAR(255)"/>
+            <column name="SETUP_LINK_ID" type="VARCHAR(36)"/>
+            <column name="TARGET_PROVIDER_ID" type="VARCHAR(36)"/>
+            <column name="ACTOR_ID" type="VARCHAR(36)"/>
+            <column name="EVENT_TYPE" type="VARCHAR(48)"><constraints nullable="false"/></column>
+            <column name="OUTCOME" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="ERROR_CATEGORY" type="VARCHAR(64)"/>
+            <column name="CREATED_AT" type="INT"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_RATE_LIMIT">
+            <column name="BUCKET_KEY" type="VARCHAR(64)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="WINDOW_START" type="INT"><constraints nullable="false"/></column>
+            <column name="REQUEST_COUNT" type="INT"><constraints nullable="false"/></column>
+            <column name="ROW_VERSION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_PROFILE">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="NAME" type="${idpUnicodeVarchar}(80)"><constraints nullable="false"/></column>
+            <column name="ENABLED" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="LATEST_REVISION" type="INT"><constraints nullable="false"/></column>
+            <column name="ROW_VERSION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="CREATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="UPDATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_PROFILE_REV">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="PROFILE_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="REVISION" type="INT"><constraints nullable="false"/></column>
+            <column name="SCHEMA_VERSION" type="INT"><constraints nullable="false"/></column>
+            <column name="POLICY_JSON" type="${idpUnicodeText}"><constraints nullable="false"/></column>
+            <column name="POLICY_HASH" type="${idpUnicodeVarchar}(64)"><constraints nullable="false"/></column>
+            <column name="CREATED_BY" type="${idpUnicodeVarchar}(255)"><constraints nullable="false"/></column>
+            <column name="CREATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_BRAND_ASSET">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="MIME_TYPE" type="${idpUnicodeVarchar}(32)"><constraints nullable="false"/></column>
+            <column name="ASSET_BYTES" type="BLOB"><constraints nullable="false"/></column>
+            <column name="WIDTH" type="INT"><constraints nullable="false"/></column>
+            <column name="HEIGHT" type="INT"><constraints nullable="false"/></column>
+            <column name="ASSET_HASH" type="${idpUnicodeVarchar}(64)"><constraints nullable="false"/></column>
+            <column name="CREATED_BY" type="${idpUnicodeVarchar}(255)"><constraints nullable="false"/></column>
+            <column name="CREATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_DOMAIN">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="NORMALIZED_DOMAIN" type="${idpUnicodeVarchar}(253)"><constraints nullable="false"/></column>
+            <column name="ORGANIZATION_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="ROW_VERSION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="STATUS" type="${idpUnicodeVarchar}(32)"><constraints nullable="false"/></column>
+            <column name="GENERATION" type="${idpUnicodeVarchar}(36)"/>
+            <column name="CHALLENGE_HASH" type="${idpUnicodeVarchar}(64)"/>
+            <column name="CHALLENGE_ISSUED_AT" type="BIGINT"/>
+            <column name="CHALLENGE_EXPIRES_AT" type="BIGINT"/>
+            <column name="VERIFIED_AT" type="BIGINT"/>
+            <column name="REVERIFY_AT" type="BIGINT"/>
+            <column name="LAST_CHECKED_AT" type="BIGINT"/>
+            <column name="LAST_RESULT_CODE" type="${idpUnicodeVarchar}(48)"/>
+            <column name="REVOKED_AT" type="BIGINT"/>
+            <column name="NATIVE_MANAGED" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="NATIVE_PUBLISHED_FINGERPRINT" type="${idpUnicodeVarchar}(64)"/>
+            <column name="VERIFIED_BY" type="${idpUnicodeVarchar}(24)"/>
+            <column name="OVERRIDE_ACTOR_ID" type="${idpUnicodeVarchar}(36)"/>
+            <column name="OVERRIDE_REASON" type="${idpUnicodeVarchar}(256)"/>
+            <column name="OVERRIDE_AT" type="BIGINT"/>
+        </createTable>
+        <createTable tableName="IDP_INTEGRATION_EVENT">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="ORG_ID" type="${idpUnicodeVarchar}(255)"/>
+            <column name="RESOURCE_ID" type="${idpUnicodeVarchar}(255)"><constraints nullable="false"/></column>
+            <column name="CATEGORY" type="${idpUnicodeVarchar}(32)"><constraints nullable="false"/></column>
+            <column name="STATUS" type="${idpUnicodeVarchar}(32)"><constraints nullable="false"/></column>
+            <column name="REVISION" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="POLICY_REVISION" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="OCCURRED_AT" type="BIGINT"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_WEBHOOK_TARGET">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="ORG_ID" type="${idpUnicodeVarchar}(255)"/>
+            <column name="TARGET_URL" type="${idpUnicodeVarchar}(2048)"><constraints nullable="false"/></column>
+            <column name="APPROVED_ORIGIN" type="${idpUnicodeVarchar}(512)"><constraints nullable="false"/></column>
+            <column name="KEY_CIPHERTEXT" type="${idpUnicodeVarchar}(512)"><constraints nullable="false"/></column>
+            <column name="ENABLED" type="BOOLEAN"><constraints nullable="false"/></column>
+            <column name="REVISION" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="DISABLED_AT" type="BIGINT"/>
+            <column name="REALM_WIDE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_WEBHOOK_DELIVERY">
+            <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="EVENT_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="WEBHOOK_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="ORG_ID" type="${idpUnicodeVarchar}(255)"/>
+            <column name="STATE" type="${idpUnicodeVarchar}(16)"><constraints nullable="false"/></column>
+            <column name="ATTEMPTS" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="NEXT_ATTEMPT_AT" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="LEASE_UNTIL" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="LEASE_TOKEN" type="${idpUnicodeVarchar}(36)"/>
+            <column name="LAST_HTTP_STATUS" type="INT"/>
+            <column name="COMPLETED_AT" type="BIGINT"/>
+        </createTable>
+        <createTable tableName="IDP_SETUP_TARGET_GUARD">
+            <column name="TARGET_ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints nullable="false"/></column>
+            <column name="REVISION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_REALM_NOTIFICATION">
+            <column name="REALM_ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="REVISION" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="TARGET_ID" type="${idpUnicodeVarchar}(36)"/>
+        </createTable>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_IDP_SETUP_REALM_STATUS">
+            <column name="REALM_ID"/>
+            <column name="STATUS"/>
+        </createIndex>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_IDP_SETUP_TARGET">
+            <column name="REALM_ID"/>
+            <column name="TARGET_IDP_INTERNAL_ID"/>
+        </createIndex>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_IDP_SETUP_TOKEN_HASH" unique="true">
+            <column name="TOKEN_HASH"/>
+        </createIndex>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_IDP_SETUP_SESSION_HASH" unique="true">
+            <column name="REALM_ID"/>
+            <column name="SESSION_TOKEN_HASH"/>
+        </createIndex>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_IDP_SETUP_ACTIVATING">
+            <column name="REALM_ID"/>
+            <column name="STATUS"/>
+            <column name="ACTIVATING_AT"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_IDP_SETUP_AUDIT_REALM_TIME">
+            <column name="REALM_ID"/>
+            <column name="CREATED_AT"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_IDP_SETUP_AUDIT_LINK">
+            <column name="SETUP_LINK_ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_RATE_LIMIT" indexName="IDX_IDP_SETUP_RATE_WINDOW">
+            <column name="WINDOW_START"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_PROFILE" indexName="IDX_SETUP_PROFILE_REALM">
+            <column name="REALM_ID"/>
+        </createIndex>
+        <addUniqueConstraint tableName="IDP_SETUP_PROFILE_REV" columnNames="PROFILE_ID,REVISION" constraintName="UK_SETUP_PROFILE_REV"/>
+        <createIndex tableName="IDP_SETUP_BRAND_ASSET" indexName="IDX_SETUP_ASSET_REALM">
+            <column name="REALM_ID"/>
+        </createIndex>
+        <addUniqueConstraint tableName="IDP_SETUP_DOMAIN" columnNames="REALM_ID,NORMALIZED_DOMAIN" constraintName="UK_IDP_DOMAIN_REALM_NAME"/>
+        <createIndex tableName="IDP_SETUP_DOMAIN" indexName="IDX_IDP_DOMAIN_ORG">
+            <column name="REALM_ID"/>
+            <column name="ORGANIZATION_ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_DOMAIN" indexName="IDX_IDP_DOMAIN_REVERIFY">
+            <column name="STATUS"/>
+            <column name="REVERIFY_AT"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WEBHOOK_DUE">
+            <column name="STATE"/>
+            <column name="NEXT_ATTEMPT_AT"/>
+            <column name="LEASE_UNTIL"/>
+        </createIndex>
+        <createIndex tableName="IDP_INTEGRATION_EVENT" indexName="IDX_EVENT_SCOPE_TIME">
+            <column name="REALM_ID"/>
+            <column name="ORG_ID"/>
+            <column name="OCCURRED_AT"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_TARGET" indexName="IDX_WEBHOOK_SCOPE">
+            <column name="REALM_ID"/>
+            <column name="ORG_ID"/>
+            <column name="ENABLED"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_TARGET_GUARD" indexName="IDX_TARGET_GUARD_REALM">
+            <column name="REALM_ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WH_TERMINAL">
+            <column name="STATE"/>
+            <column name="COMPLETED_AT"/>
+            <column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WH_LEASE">
+            <column name="STATE"/>
+            <column name="LEASE_UNTIL"/>
+            <column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WH_EVENT">
+            <column name="EVENT_ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WH_TARGET">
+            <column name="WEBHOOK_ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_DELIVERY" indexName="IDX_WH_SCOPE_STATE">
+            <column name="REALM_ID"/>
+            <column name="ORG_ID"/>
+            <column name="STATE"/>
+        </createIndex>
+        <createIndex tableName="IDP_INTEGRATION_EVENT" indexName="IDX_EVENT_RETENTION">
+            <column name="OCCURRED_AT"/>
+            <column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_TARGET" indexName="IDX_WH_DISABLED">
+            <column name="ENABLED"/>
+            <column name="DISABLED_AT"/>
+            <column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_WEBHOOK_TARGET" indexName="IDX_WH_REALM_SCOPE">
+            <column name="REALM_ID"/>
+            <column name="REALM_WIDE"/>
+            <column name="ENABLED"/>
+        </createIndex>
+        <modifySql dbms="mssql">
+            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_TOKEN_HASH .*)$" with="$1 WHERE TOKEN_HASH IS NOT NULL"/>
+            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_SESSION_HASH .*)$" with="$1 WHERE SESSION_TOKEN_HASH IS NOT NULL"/>
+        </modifySql>
+    </changeSet>
+    <changeSet id="idp-setup-multi-organization-1" author="illimite">
+        <createTable tableName="IDP_SETUP_LINK_ORG">
+            <column name="LINK_ID" type="VARCHAR(36)"><constraints nullable="false"/></column>
+            <column name="ORGANIZATION_ID" type="VARCHAR(255)"><constraints nullable="false"/></column>
+        </createTable>
+        <addPrimaryKey tableName="IDP_SETUP_LINK_ORG" columnNames="LINK_ID,ORGANIZATION_ID" constraintName="PK_IDP_SETUP_LINK_ORG"/>
+        <addForeignKeyConstraint baseTableName="IDP_SETUP_LINK_ORG" baseColumnNames="LINK_ID"
+            referencedTableName="IDENTITY_PROVIDER_SETUP_LINK" referencedColumnNames="ID"
+            constraintName="FK_IDP_SETUP_LINK_ORG" onDelete="CASCADE"/>
+        <createIndex tableName="IDP_SETUP_LINK_ORG" indexName="IDX_SETUP_LINK_ORG_SCOPE">
+            <column name="ORGANIZATION_ID"/><column name="LINK_ID"/>
+        </createIndex>
+        <sql>INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID, ORGANIZATION_ID)
+            SELECT ID, ORGANIZATION_ID FROM IDENTITY_PROVIDER_SETUP_LINK
+            WHERE ORGANIZATION_ID IS NOT NULL</sql>
+    </changeSet>
+    <changeSet id="idp-setup-workspace-history-1" author="illimite">
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_SETUP_GLOBAL_HISTORY">
+            <column name="CREATED_AT"/><column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_AUDIT_GLOBAL_HISTORY">
+            <column name="CREATED_AT"/><column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_AUDIT_SCOPE_HISTORY">
+            <column name="REALM_ID"/><column name="ORGANIZATION_ID"/><column name="CREATED_AT"/><column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_AUDIT_LINK_HISTORY">
+            <column name="SETUP_LINK_ID"/><column name="CREATED_AT"/><column name="ID"/>
+        </createIndex>
+    </changeSet>
+    <changeSet id="idp-setup-instance-profiles-1" author="illimite">
+        <addColumn tableName="IDP_SETUP_PROFILE">
+            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </addColumn>
+        <addColumn tableName="IDP_SETUP_BRAND_ASSET">
+            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </addColumn>
+        <createIndex tableName="IDP_SETUP_PROFILE" indexName="IDX_SETUP_PROFILE_INSTANCE">
+            <column name="REALM_ID"/><column name="INSTANCE_SCOPE"/><column name="CREATED_AT"/><column name="ID"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

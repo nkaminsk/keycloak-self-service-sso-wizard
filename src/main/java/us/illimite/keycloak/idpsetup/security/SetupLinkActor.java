@@ -1,0 +1,56 @@
+/*
+ * Copyright 2025 illimité
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package us.illimite.keycloak.idpsetup.security;
+
+import java.util.Objects;
+import java.util.function.Predicate;
+
+import org.keycloak.models.OrganizationModel;
+
+/** The authenticated issuer and the exact organization authority available to setup-link operations. */
+public record SetupLinkActor(
+        String userId,
+        boolean platformAdmin,
+        Predicate<OrganizationModel> organizationManager) {
+
+    public SetupLinkActor {
+        userId = Objects.requireNonNull(userId, "userId");
+        organizationManager = Objects.requireNonNull(organizationManager, "organizationManager");
+    }
+
+    public boolean canManage(OrganizationModel organization) {
+        return platformAdmin || (organization != null && organizationManager.test(organization));
+    }
+
+    public void requireManage(OrganizationModel organization) {
+        if (!canManage(organization)) {
+            throw new AccessDeniedException("Organization access denied");
+        }
+    }
+
+    public void requirePlatformAdmin() {
+        if (!platformAdmin) {
+            throw new AccessDeniedException("Realm-wide access denied");
+        }
+    }
+
+    /** Framework-neutral denial translated to HTTP 403 by the admin REST boundary. */
+    public static final class AccessDeniedException extends RuntimeException {
+        public AccessDeniedException(String message) {
+            super(message);
+        }
+    }
+}

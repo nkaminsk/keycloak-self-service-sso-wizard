@@ -1,0 +1,25 @@
+# Loopback-only receivers share each disposable Keycloak node's network namespace.
+x-outbox-env: &outbox-env
+  KC_IDP_SETUP_WEBHOOK_ENCRYPTION_KEY: ZGVtby1vbmx5LXdlaG9vay1rZXktMzItYnl0ZXMhISE=
+  KC_IDP_SETUP_WEBHOOK_ORIGINS: http://127.0.0.1:8099
+  KC_IDP_SETUP_OUTBOX_DISPATCH_INTERVAL_SECONDS: '1'
+  KC_IDP_SETUP_OUTBOX_CLEANUP_INTERVAL_SECONDS: '5'
+  KC_IDP_SETUP_OUTBOX_MAX_ATTEMPTS_PER_RUN: '100'
+services:
+  node1:
+    environment: *outbox-env
+  node2:
+    environment: *outbox-env
+  receiver1:
+    image: node:24-alpine
+    mem_limit: 128m
+    network_mode: service:node1
+    volumes: ['./release-tests/webhook-receiver.cjs:/fixture/receiver.cjs:ro']
+    command: [node, /fixture/receiver.cjs]
+  receiver2:
+    image: node:24-alpine
+    mem_limit: 128m
+    profiles: [second-node]
+    network_mode: service:node2
+    volumes: ['./release-tests/webhook-receiver.cjs:/fixture/receiver.cjs:ro']
+    command: [node, /fixture/receiver.cjs]

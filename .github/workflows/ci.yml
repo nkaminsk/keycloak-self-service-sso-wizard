@@ -1,0 +1,104 @@
+name: Verify SSO Setup Links
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full_browser_suite:
+        description: Run every native browser regression
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            admin-ui/package-lock.json
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify frontends and committed bundles
+        run: |
+          npm --prefix ui ci
+          npm --prefix admin-ui ci
+          npm --prefix ui run verify
+          npm --prefix admin-ui run verify
+          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs
+          node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
+      - name: Verify Java boundaries and package
+        run: |
+          node --test scripts/check-layer-boundaries.test.mjs
+          node scripts/check-layer-boundaries.mjs
+          ./mvnw -B -ntp package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sso-wizard-provider
+          path: target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+          if-no-files-found: error
+          retention-days: 7
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Audit pinned frontend and browser dependencies
+        run: |
+          npm --prefix ui audit --audit-level=high
+          npm --prefix admin-ui audit --audit-level=high
+          npm --prefix browser-tests audit --audit-level=high
+  native-sign-in:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: browser-tests/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sso-wizard-provider
+          path: target
+      - name: Build optimized Keycloak image
+        run: docker build -t keycloak-self-service-sso-wizard:ci .
+      - name: Install browser
+        working-directory: browser-tests
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Exercise native setup, scope and sign-in
+        working-directory: browser-tests
+        env:
+          IDP_BROWSER_PREBUILT_IMAGE: keycloak-self-service-sso-wizard:ci
+          FULL_SUITE: ${{ inputs.full_browser_suite }}
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/enterprise-wizard.spec.js)
+          if [ "$FULL_SUITE" = true ]; then specs=(); fi
+          npx playwright test "${specs[@]}" --project="$BROWSER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: native-${{ matrix.browser }}
+          path: browser-tests/test-results
+          retention-days: 7

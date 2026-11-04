@@ -1,0 +1,30 @@
+# Maven
+target/
+
+# Node (UI tooling only; built assets under src/main/resources/idp-setup-ui and
+# src/main/resources/idp-setup-admin-ui ARE committed)
+node_modules/
+ui/node_modules/
+ui/dist/
+ui/*.tsbuildinfo
+admin-ui/node_modules/
+admin-ui/dist/
+admin-ui/.verify-dist/
+admin-ui/*.tsbuildinfo
+browser-tests/node_modules/
+browser-tests/test-results/
+browser-tests/test-results-*/
+browser-tests/playwright-report/
+.superpowers/
+
+# Logs / scratch
+.env
+*.log
+.worktrees/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

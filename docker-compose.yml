@@ -1,0 +1,60 @@
+# Local Keycloak + Postgres stack with the self-service IdP extension baked in.
+#
+#   make up            build the jar + image and start the stack
+#   make down          stop the stack, keep the database
+#
+# Keycloak runs in production mode (`start --optimized`) against Postgres, but
+# with hostname checks relaxed and plain HTTP enabled so it is reachable at
+# http://localhost:8088 for local use. The administrator and database passwords
+# below are intentionally trivial local defaults. Never reuse them or expose this
+# configuration publicly.
+
+name: keycloak-self-service-sso-wizard
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        KEYCLOAK_VERSION: ${KEYCLOAK_VERSION:-26.8.1}
+    image: keycloak-self-service-sso-wizard:local
+    command: ["start", "--optimized"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Runtime database connection (vendor is baked in at build time).
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      # First-boot admin account.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Local-only: relax hostname checks and allow plain HTTP.
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_IDP_SETUP_DEVELOPMENT_MODE: "true"
+    ports:
+      # Host 8088 (not 8080) so this dev stack does not clash with another Keycloak
+      # already bound to 127.0.0.1:8080 on the host. Container still listens on 8080.
+      - "127.0.0.1:8088:8080"
+    # No container healthcheck: the Keycloak image is distroless (no shell/curl),
+    # so readiness is polled by the test harness instead.
+
+volumes:
+  postgres-data:

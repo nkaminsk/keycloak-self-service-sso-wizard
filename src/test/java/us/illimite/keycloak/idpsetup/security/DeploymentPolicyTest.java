@@ -1,0 +1,59 @@
+/*
+ * Copyright 2025 illimité
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package us.illimite.keycloak.idpsetup.security;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+
+import org.junit.Test;
+
+public class DeploymentPolicyTest {
+
+    @Test
+    public void realmWideLinksRequireFlagAndPlatformAdministrator() {
+        SetupLinkActor delegated = new SetupLinkActor("alice", false, organization -> true);
+        SetupLinkActor platform = new SetupLinkActor("root", true, organization -> false);
+
+        assertFalse(new DeploymentPolicy(false).permitsRealmWide(delegated));
+        assertFalse(new DeploymentPolicy(false).permitsRealmWide(platform));
+        assertFalse(new DeploymentPolicy(true).permitsRealmWide(delegated));
+        assertTrue(new DeploymentPolicy(true).permitsRealmWide(platform));
+    }
+
+    @Test
+    public void productionRequiresAtLeastThirtyTwoBytesOfRateLimitKeyMaterial() {
+        assertThrows(IllegalStateException.class,
+                () -> DeploymentPolicy.requireRateLimitHmacKey(null, false));
+        assertThrows(IllegalStateException.class,
+                () -> DeploymentPolicy.requireRateLimitHmacKey("too-short", false));
+        byte[] configured = DeploymentPolicy.requireRateLimitHmacKey(
+                "01234567890123456789012345678901", false);
+        assertArrayEquals("01234567890123456789012345678901".getBytes(StandardCharsets.UTF_8), configured);
+    }
+
+    @Test
+    public void developmentModeUsesOneProcessEphemeralKey() {
+        byte[] first = DeploymentPolicy.requireRateLimitHmacKey(null, true);
+        byte[] second = DeploymentPolicy.requireRateLimitHmacKey(null, true);
+        assertEquals(32, first.length);
+        assertArrayEquals(first, second);
+    }
+}

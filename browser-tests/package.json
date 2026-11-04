@@ -1,0 +1,15 @@
+{
+  "name": "idp-setup-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node support/build.js && playwright test",
+    "test:list": "playwright test --list",
+    "test:release": "node release-tests/build.js && playwright test -c release.config.js",
+    "test:webkit:linux": "node support/run-webkit-linux.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "undici": "8.12.2"
+  }
+}

@@ -1,0 +1,10 @@
+# Explicitly opt-in, disposable SQL Server fixture. Starting it requires the operator's EULA decision.
+# Used independently of compose.yml by SqlServerSchemaIT; no Keycloak/browser stack is started.
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-CU17-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: ${IDP_SQLSERVER_ACCEPT_EULA:?Operator must explicitly accept the Microsoft SQL Server EULA}
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${IDP_SQLSERVER_SA_PASSWORD:?Provide a disposable fixture password}
+    ports: ['127.0.0.1:${IDP_SQLSERVER_HOST_PORT:-14333}:1433']

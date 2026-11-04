@@ -113,7 +113,9 @@ public record CredentialDelta(Map<String, String> replacements) {
         }
         List<String> certificateValues = request.getSigningCertificates();
         if (hasText(request.getMetadataXml())) {
-            SecureMetadataParser.SamlMetadata metadata = SecureMetadataParser.parseSaml(request.getMetadataXml());
+            String binding = "urn:oasis:names:tc:SAML:2.0:bindings:"
+                    + (Boolean.parseBoolean(target.getConfig().get("postBindingAuthnRequest")) ? "HTTP-POST" : "HTTP-Redirect");
+            SecureMetadataParser.SamlMetadata metadata = SecureMetadataParser.parseSaml(request.getMetadataXml(), binding);
             requireUnchangedMetadata(target, metadata, networkPolicy);
             if (certificateValues != null && !certificateValues.isEmpty()
                     && !normalizeCurrentlyUsableCertificates(certificateValues)

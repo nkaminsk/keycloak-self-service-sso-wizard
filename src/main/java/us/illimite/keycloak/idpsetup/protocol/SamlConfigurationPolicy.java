@@ -49,9 +49,15 @@ public final class SamlConfigurationPolicy implements ProtocolConfigurationPolic
         }
         request.validateNoUnknownFields();
 
+        String requestBinding = request.getRequestBinding();
+        if (requestBinding != null && !Set.of("HTTP_REDIRECT", "HTTP_POST").contains(requestBinding))
+            throw ProtocolValidationException.invalid("requestBinding");
+
         SecureMetadataParser.SamlMetadata metadata = null;
         if (request.getMetadataXml() != null && !request.getMetadataXml().isBlank()) {
-            metadata = SecureMetadataParser.parseSaml(request.getMetadataXml());
+            String preferredBinding = requestBinding == null ? null
+                    : "urn:oasis:names:tc:SAML:2.0:bindings:" + ("HTTP_POST".equals(requestBinding) ? "HTTP-POST" : "HTTP-Redirect");
+            metadata = SecureMetadataParser.parseSaml(request.getMetadataXml(), preferredBinding);
         }
 
         String configuredNameId = request.getNameIdPolicyFormat();
@@ -84,9 +90,6 @@ public final class SamlConfigurationPolicy implements ProtocolConfigurationPolic
         if (logout != null) {
             config.put("singleLogoutServiceUrl", endpoint(logout));
         }
-        String requestBinding = request.getRequestBinding();
-        if (requestBinding != null && !Set.of("HTTP_REDIRECT", "HTTP_POST").contains(requestBinding))
-            throw ProtocolValidationException.invalid("requestBinding");
         boolean metadataPost = metadata != null
                 && "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST".equals(metadata.singleSignOnServiceBinding());
         if (metadata != null && requestBinding != null && metadataPost != "HTTP_POST".equals(requestBinding))

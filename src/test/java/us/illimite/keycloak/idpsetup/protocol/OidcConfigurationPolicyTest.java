@@ -166,13 +166,21 @@ public class OidcConfigurationPolicyTest {
     }
 
     @Test
-    public void ordinaryLiteralSecretsKeepExistingNormalization() {
+    public void ordinaryLiteralSecretsPreserveTheirExactValue() {
         for (String secret : java.util.List.of("a-long-random-secret", "prefix-${vault.key}", "${vault.}",
                 "%24%7Bvault.key%7D", "${VAULT.key}", "${vault.line\nbreak}")) {
             OidcConfigurationRequest request = validOidc();
             request.setClientSecret(" " + secret + " ");
-            assertEquals(secret, policy().create(request).get("clientSecret"));
+            assertEquals(" " + secret + " ", policy().create(request).get("clientSecret"));
         }
+    }
+
+    @Test
+    public void jwtSecretLengthUsesTheSameLiteralBytesAsTheRecipient() {
+        var request = validOidc();
+        request.setClientAuthMethod("client_secret_jwt");
+        request.setClientSecret(" " + "a".repeat(30) + " ");
+        assertEquals(request.getClientSecret(), policy().create(request).get("clientSecret"));
     }
 
     @Test

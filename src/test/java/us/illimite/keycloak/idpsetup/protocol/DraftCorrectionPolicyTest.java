@@ -23,6 +23,20 @@ public class DraftCorrectionPolicyTest {
             host -> new InetAddress[] { InetAddress.getByName("93.184.216.34") }));
 
     @Test
+    public void keepAndReplacePreserveLiteralSecretWhitespace() {
+        var request = OidcConfigurationPolicyTest.validOidc();
+        request.setClientAuthMethod("client_secret_post");
+        request.setClientSecret(null);
+        assertEquals(" kept-secret ", DraftCorrectionPolicy.oidc(policy,
+                Map.of("clientSecret", " kept-secret ", "clientAuthMethod", "client_secret_post"),
+                request, "KEEP").get("clientSecret"));
+        request.setClientSecret(" replacement-secret ");
+        assertEquals(" replacement-secret ", DraftCorrectionPolicy.oidc(policy,
+                Map.of("clientSecret", "old", "clientAuthMethod", "client_secret_post"),
+                request, "REPLACE").get("clientSecret"));
+    }
+
+    @Test
     public void keepUsesExistingSecretWithoutAcceptingSubmittedReplacement() {
         OidcConfigurationRequest request = OidcConfigurationPolicyTest.validOidc();
         request.setClientAuthMethod("client_secret_post");

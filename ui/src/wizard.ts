@@ -110,7 +110,7 @@ export function buildRotationPayload(
   return providerType === "oidc"
     ? {
         providerType,
-        rotation: { clientSecret: input.clientSecret.trim() },
+        rotation: { clientSecret: input.clientSecret },
       }
     : {
         providerType,
@@ -162,7 +162,7 @@ export function buildCreatePayload(
         ? {
             discoveryJson,
             clientId: data.clientId.trim(),
-            clientSecret: data.clientSecret.trim(),
+            clientSecret: data.clientSecret,
             clientAuthMethod: data.clientAuthMethod,
             ...(data.clientAuthMethod === "client_secret_jwt" ? { jwtAudience: data.jwtAudience } : {}),
           }
@@ -173,7 +173,7 @@ export function buildCreatePayload(
             userInfoUrl: optional(data.userInfoUrl),
             jwksUrl: optional(data.jwksUrl),
             clientId: data.clientId.trim(),
-            clientSecret: data.clientSecret.trim(),
+            clientSecret: data.clientSecret,
             clientAuthMethod: data.clientAuthMethod,
             ...(data.clientAuthMethod === "client_secret_jwt" ? { jwtAudience: data.jwtAudience } : {}),
           },

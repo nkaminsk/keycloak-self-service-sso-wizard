@@ -105,6 +105,11 @@ describe("recipient field validation", () => {
 });
 
 describe("typed setup payloads", () => {
+  it.each(["", "{\"issuer\":\"https://idp.example\"}"])("preserves literal OIDC secret whitespace with discovery=%s", metadataXml => {
+    const data = { ...emptyWizardData, providerType: "oidc" as const, clientSecret: " example-secret ", metadataXml };
+    expect(buildCreatePayload(data).oidc?.clientSecret).toBe(" example-secret ");
+  });
+
   it.each(["ATTRIBUTE", "FRIENDLY_ATTRIBUTE"] as const)("preserves the selected %s identity when importing SAML metadata", (principalType) => {
     const payload = buildCreatePayload({
       ...emptyWizardData, metadataXml: "<EntityDescriptor />",
@@ -133,7 +138,7 @@ describe("typed setup payloads", () => {
 
     expect(payload).toEqual({
       providerType: "oidc",
-      rotation: { clientSecret: "new-secret" },
+      rotation: { clientSecret: " new-secret " },
     });
     expect(JSON.stringify(payload)).not.toContain("attacker.example");
   });

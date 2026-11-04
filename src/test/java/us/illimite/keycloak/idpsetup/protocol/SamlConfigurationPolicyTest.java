@@ -84,6 +84,31 @@ public class SamlConfigurationPolicyTest {
     }
 
     @Test
+    public void explicitMetadataBindingSelectsItsAdvertisedEndpointInEitherOrder() {
+        String post = service("SingleSignOnService", "HTTP-POST", "https://idp.example/post-sso");
+        String redirect = service("SingleSignOnService", "HTTP-Redirect", "https://idp.example/redirect-sso");
+        for (String endpoints : List.of(post + redirect, redirect + post)) {
+            for (String binding : List.of("HTTP_POST", "HTTP_REDIRECT")) {
+                var nativeConfig = nativeMetadataConfig(endpoints, "", binding);
+                boolean selectedPost = "HTTP_POST".equals(binding);
+                assertEquals(selectedPost ? "https://idp.example/post-sso" : "https://idp.example/redirect-sso",
+                        nativeConfig.getSingleSignOnServiceUrl());
+                assertEquals(selectedPost, nativeConfig.isPostBindingAuthnRequest());
+            }
+        }
+    }
+
+    @Test
+    public void explicitMetadataBindingCannotSelectAnUnadvertisedTransport() {
+        assertEquals("metadata_mismatch", assertThrows(ProtocolValidationException.class,
+                () -> nativeMetadataConfig(service("SingleSignOnService", "HTTP-Redirect",
+                        "https://idp.example/redirect-sso"), "", "HTTP_POST")).getCode());
+        assertEquals("metadata_mismatch", assertThrows(ProtocolValidationException.class,
+                () -> nativeMetadataConfig(service("SingleSignOnService", "HTTP-POST",
+                        "https://idp.example/post-sso"), "", "HTTP_REDIRECT")).getCode());
+    }
+
+    @Test
     public void rejectsMissingOrUnsupportedMetadataBindingsAndAmbiguousBindingEndpoints() {
         for (String binding : List.of("", "SOAP")) {
             assertEquals("invalid_saml_metadata", assertThrows(ProtocolValidationException.class,
@@ -117,7 +142,12 @@ public class SamlConfigurationPolicyTest {
     }
 
     private static SAMLIdentityProviderConfig nativeMetadataConfig(String sso, String slo) {
+        return nativeMetadataConfig(sso, slo, null);
+    }
+
+    private static SAMLIdentityProviderConfig nativeMetadataConfig(String sso, String slo, String requestBinding) {
         SamlConfigurationRequest request = validSaml();
+        request.setRequestBinding(requestBinding);
         request.setSingleSignOnServiceUrl(null);
         request.setSingleLogoutServiceUrl(null);
         request.setMetadataXml("""

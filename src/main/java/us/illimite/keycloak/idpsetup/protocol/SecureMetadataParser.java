@@ -74,6 +74,10 @@ public final class SecureMetadataParser {
             String jwksUrl) {}
 
     public static SamlMetadata parseSaml(String xml) {
+        return parseSaml(xml, null);
+    }
+
+    static SamlMetadata parseSaml(String xml, String preferredSsoBinding) {
         byte[] bytes = bounded(xml, MAX_SAML_BYTES, "metadata_too_large");
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -111,8 +115,8 @@ public final class SecureMetadataParser {
                 throw invalidSaml();
             }
             Element descriptor = descriptors.get(0);
-            SamlEndpoint sso = supportedEndpoint(descriptor, "SingleSignOnService", true);
-            SamlEndpoint slo = supportedEndpoint(descriptor, "SingleLogoutService", false);
+            SamlEndpoint sso = supportedEndpoint(descriptor, "SingleSignOnService", true, preferredSsoBinding);
+            SamlEndpoint slo = supportedEndpoint(descriptor, "SingleLogoutService", false, null);
             String nameId = firstText(descriptor, SAML_METADATA_NS, "NameIDFormat");
             List<String> certificates = signingCertificates(descriptor);
             if (certificates.isEmpty() || certificates.size() > 5) {
@@ -168,7 +172,7 @@ public final class SecureMetadataParser {
 
     private record SamlEndpoint(String binding, String location) {}
 
-    private static SamlEndpoint supportedEndpoint(Element descriptor, String localName, boolean required) {
+    private static SamlEndpoint supportedEndpoint(Element descriptor, String localName, boolean required, String preferredBinding) {
         Map<String, String> locationsByBinding = new LinkedHashMap<>();
         List<Element> endpoints = elements(descriptor, SAML_METADATA_NS, localName);
         for (Element endpoint : endpoints) {
@@ -188,6 +192,11 @@ public final class SecureMetadataParser {
             throw invalidSaml();
         }
         if (locationsByBinding.isEmpty()) return null;
+        if (preferredBinding != null) {
+            if (!locationsByBinding.containsKey(preferredBinding))
+                throw ProtocolValidationException.code("metadata_mismatch", "Metadata conflicts with explicit fields");
+            return new SamlEndpoint(preferredBinding, locationsByBinding.get(preferredBinding));
+        }
         // Preserve the endpoint's binding; prefer Redirect consistently when both are advertised.
         String binding = locationsByBinding.containsKey(REDIRECT_BINDING) ? REDIRECT_BINDING
                 : locationsByBinding.keySet().iterator().next();

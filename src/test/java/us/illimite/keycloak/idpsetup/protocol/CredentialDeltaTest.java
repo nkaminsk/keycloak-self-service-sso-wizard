@@ -67,7 +67,7 @@ public class CredentialDeltaTest {
                     target, target("oidc", Map.of("clientSecret", value))));
         }
         // An owner-managed reference on the old live provider does not prevent replacing it with a literal.
-        assertEquals("replacement", CredentialDelta.oidcClientSecret(" replacement ")
+        assertEquals(" replacement ", CredentialDelta.oidcClientSecret(" replacement ")
                 .applyTo(target.getConfig()).get("clientSecret"));
         assertEquals("${vault.owner_managed}", target.getConfig().get("clientSecret"));
     }
@@ -99,6 +99,26 @@ public class CredentialDeltaTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> new CredentialDelta(Map.of("tokenUrl", "https://evil.example")));
+    }
+
+    @Test
+    public void metadataRotationKeepsTheAdvertisedPostEndpointSelectedDuringCreation() {
+        String metadata = samlMetadata("https://idp.example/saml", "https://idp.example/redirect-sso")
+                .replace("</IDPSSODescriptor>", """
+                        <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+                            Location="https://idp.example/post-sso"/>
+                        </IDPSSODescriptor>
+                        """);
+        var create = new SamlConfigurationRequest();
+        create.setMetadataXml(metadata);
+        create.setRequestBinding("HTTP_POST");
+        var target = target("saml", new SamlConfigurationPolicy(publicNetwork()).create(create));
+        var rotation = new CredentialRotationRequest();
+        rotation.setMetadataXml(metadata);
+        assertEquals(Set.of("signingCertificate"), CredentialDelta.forTarget(target, rotation, publicNetwork()).changedKeys());
+        rotation.setMetadataXml(metadata.replace("post-sso", "different-sso"));
+        assertEquals("metadata_mismatch", assertThrows(ProtocolValidationException.class,
+                () -> CredentialDelta.forTarget(target, rotation, publicNetwork())).getCode());
     }
 
     @Test

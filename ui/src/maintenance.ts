@@ -118,7 +118,7 @@ export function buildMaintenancePayload(type: "oidc" | "saml", data: Maintenance
   if (data.selectedEndpoints.length) maintenance.endpoints = Object.fromEntries(data.selectedEndpoints.map(key => [key, data.endpoints[key]?.trim()])) as MaintenanceRequest["endpoints"];
   if (data.selectedMapperTargets.length) maintenance.mappers = data.mappers.filter(mapper => data.selectedMapperTargets.includes(mapper.userAttribute));
   if (!correcting || replaceCredential) {
-    if (data.clientSecretSelected) maintenance.clientSecret = data.clientSecret.trim();
+    if (data.clientSecretSelected) maintenance.clientSecret = data.clientSecret;
     if (data.certificateOperation) {
       maintenance.certificateOperation = data.certificateOperation;
       maintenance.signingCertificates = certificatesFromText(data.certificates);

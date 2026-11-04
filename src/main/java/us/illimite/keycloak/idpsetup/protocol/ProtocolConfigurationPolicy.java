@@ -35,12 +35,11 @@ public interface ProtocolConfigurationPolicy {
 
     /** Recipient credentials must be literals, never instructions to Keycloak's native Vault resolver. */
     static String requireLiteralOidcSecret(String value) {
-        String secret = requireText(value, "clientSecret", 8192);
-        // Match the whole-string grammar used by Keycloak's DefaultVaultTranscriber, after normalization.
-        if (isOidcVaultReference(secret)) {
+        // Validate the literal without changing the bytes sent to the identity provider.
+        if (value == null || value.isBlank() || value.length() > 8192 || isOidcVaultReference(value)) {
             throw ProtocolValidationException.invalid("clientSecret");
         }
-        return secret;
+        return value;
     }
 
     static boolean isOidcVaultReference(String value) {

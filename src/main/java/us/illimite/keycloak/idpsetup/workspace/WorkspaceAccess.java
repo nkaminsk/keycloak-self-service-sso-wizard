@@ -4,6 +4,7 @@ import java.util.LinkedHashSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import org.keycloak.Config;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.services.resources.admin.AdminAuth;
@@ -39,12 +40,12 @@ public final class WorkspaceAccess {
     public Scope scope() {
         if (authentication == null || authentication.getUser() == null || authentication.getUser().getId() == null
                 || authentication.getRealm() == null) throw new AccessDeniedException("Workspace access denied");
-        boolean master = "master".equals(authentication.getRealm().getName());
-        if (master && authentication.hasRealmRole("admin")) return new Scope(null);
+        boolean administrationRealm = Config.getAdminRealm().equals(authentication.getRealm().getName());
+        if (administrationRealm && authentication.hasRealmRole("admin")) return new Scope(null);
         var allowed = new LinkedHashSet<String>();
         if (platformAuthority.test(current)) allowed.add(current.getId());
-        // Master tokens identify candidate realms through their native realm-admin clients, not a realm scan.
-        if (master && authentication.getToken() != null) {
+        // Administration tokens identify candidates through native realm-admin clients, not a realm scan.
+        if (administrationRealm && authentication.getToken() != null) {
             for (String client : authentication.getToken().getResourceAccess().keySet()) {
                 if (!client.endsWith("-realm")) continue;
                 RealmModel realm = realms.apply(client.substring(0, client.length() - "-realm".length()));

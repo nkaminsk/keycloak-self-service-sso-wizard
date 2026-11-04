@@ -55,7 +55,7 @@ Keep encryption and rate-limit keys in your deployment's secret store. Retain th
 
 ## Existing installations
 
-Reissue existing update invitations after upgrading: older target fingerprints predate the native/delegated authority checks and are rejected. This does not change live connections or CREATE invitations.
+Reissue existing update invitations after upgrading: older target fingerprints predate the native/delegated authority checks and are rejected. This does not change live connections or CREATE invitations. Older connections without the delegation marker need native identity-provider authority or an explicit owner opt-in before a delegated issuer can invite updates.
 
 `KC_IDP_SETUP_SESSION_TTL_SECONDS` controls the session inactivity window: 1,800 seconds by default, between 60 and 3,600. User interaction renews the session within the invitation's expiry; background polling does not. Reopening an inactive, unfinished invitation starts setup again with a fresh draft and tests.
 

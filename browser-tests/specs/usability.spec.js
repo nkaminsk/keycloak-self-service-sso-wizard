@@ -36,7 +36,9 @@ test('owner forms keep scoped help and controls usable on narrow screens', async
 test('new and existing connection modes keep the dialog controls in place', async ({ page, f }) => {
   const alias = 'stable-dialog-oidc';
   await f.call(`/admin/realms/${f.realm}/identity-provider/instances`, { method: 'POST', status: 201,
-    data: { alias, providerId: 'oidc', enabled: true, config: f.oidc } });
+    // The native owner explicitly permits this fixture connection's delegated update links.
+    data: { alias, providerId: 'oidc', enabled: true,
+      config: { ...f.oidc, 'kc.setup.delegated-updates': 'true' } } });
   await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}/identity-providers`, {
     method: 'POST', status: 204, data: alias,
   });

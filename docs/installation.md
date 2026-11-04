@@ -49,7 +49,7 @@ Connections created for organizations are listed on the login page only once the
 
 Notifications can be left unconfigured. To enable them, set the shared `KC_IDP_SETUP_WEBHOOK_ENCRYPTION_KEY` (32-byte base64 key) and explicitly approve destination origins with `KC_IDP_SETUP_WEBHOOK_ORIGINS`. Then save the realm's notification URL in Settings. Save its shown-once signing secret and verify signatures at the receiver. Activity records setup events and delivery outcomes.
 
-Each delivery carries `X-Idp-Setup-Timestamp` (Unix seconds) and `X-Idp-Setup-Signature-V2: sha256=<hex HMAC-SHA256 of "timestamp.eventId.body">`. Verify V2 and reject timestamps outside a short tolerance (for example five minutes) to prevent replays. The original `X-Idp-Setup-Signature` (HMAC of `eventId.body`) is still sent for existing receivers.
+Each delivery carries `X-Idp-Setup-Timestamp` (Unix seconds) and `X-Idp-Setup-Signature-V2: sha256=<hex HMAC-SHA256 of "timestamp.eventId.body">`. Verify V2 and reject timestamps outside a short tolerance (for example five minutes) to limit the replay window. Process each event ID only once, so retries or replays within that window do not repeat an action. The original `X-Idp-Setup-Signature` (HMAC of `eventId.body`) is still sent for existing receivers.
 
 Keep encryption and rate-limit keys in your deployment's secret store. Retain them with database recovery material; rotating or losing keys requires a coordinated recovery procedure.
 

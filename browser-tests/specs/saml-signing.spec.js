@@ -125,7 +125,8 @@ for (const binding of ['HTTP-Redirect', 'HTTP-POST']) {
     expect(await f.federation()).toEqual(before);
     await activate(page);
     const live = (await f.providers())[0];
-    expect(Object.keys(live.config).filter(key => key.startsWith('kc.setup.'))).toEqual([]);
+    expect(Object.keys(live.config).filter(key => key.startsWith('kc.setup.'))).toEqual(['kc.setup.delegated-updates']);
+    expect(live.config['kc.setup.delegated-updates']).toBe('true');
     const first = await applicationLogin(browser, f, live.alias);
     expect(await applicationLogin(browser, f, live.alias)).toBe(first);
     expect(await f.federation()).toHaveLength(before.length + 1);

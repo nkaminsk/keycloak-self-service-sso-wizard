@@ -51,7 +51,12 @@ test('admin discovery continues beyond 100 organizations and eligible rotation t
   await expect(page.getByRole('button', { name: 'Create update link', exact: true })).toHaveCount(1);
   await page.getByTestId(`update-connection-${second[0].id}`).click();
   const modal = page.getByRole('dialog', { name: 'Create setup link', exact: true });
-  await expect(modal.getByRole('combobox', { name: 'Existing connection' })).toHaveValue(second[0].id);
+  const targetPicker = modal.getByRole('combobox', { name: 'Existing connection' });
+  // The bound target is shown immediately, before the complete paginated catalogue reloads.
+  await expect(targetPicker.locator('option')).toHaveCount(first.length + second.length + 1);
+  await expect(targetPicker).toHaveAttribute('aria-busy', 'false');
+  await expect(targetPicker).toBeEnabled();
+  await expect(targetPicker).toHaveValue(second[0].id);
   const created = page.waitForResponse(response => response.url().endsWith(f.links) && response.request().method() === 'POST');
   await modal.getByRole('button', { name: 'Create', exact: true }).click();
   const response = await created;

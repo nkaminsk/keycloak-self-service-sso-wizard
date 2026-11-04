@@ -21,13 +21,19 @@ import org.apache.http.message.BasicHttpResponse;
 import org.apache.http.params.HttpParams;
 import org.apache.http.conn.ClientConnectionManager;
 import org.apache.http.protocol.HttpContext;
+import us.illimite.keycloak.idpsetup.network.OutboundBulkhead;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.network.HttpRequestCancellation;
 
-/** Native OIDC transport: each request resolves, validates, pins, and fully buffers within one deadline. */
+/**
+ * Native OIDC transport: each request resolves, validates, pins, and fully buffers within one deadline. Requests are
+ * admitted through the shared {@link OutboundBulkhead} under their connection's partition, which caps that
+ * connection's use of the finite shared capacity.
+ */
 final class PinnedOidcHttpClient extends CloseableHttpClient {
     static final int MAX_BYTES = 1024 * 1024;
-    private static final ExecutorService REQUESTS = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
+    /** Thread count is bounded by bulkhead permits; the pool itself never rejects admitted work. */
+    private static final ExecutorService REQUESTS = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), work -> {
                 var thread = new Thread(work, "idp-setup-oidc"); thread.setDaemon(true); return thread;
             });
@@ -36,22 +42,37 @@ final class PinnedOidcHttpClient extends CloseableHttpClient {
     private final ExecutorService workers;
     private final long deadline;
     private final int maxBytes;
+    private final OutboundBulkhead bulkhead;
+    private final String partition;
     PinnedOidcHttpClient(OutboundNetworkPolicy policy, SSLSocketFactory tls) {
-        this(policy, tls, REQUESTS, 10_000, MAX_BYTES);
+        this(policy, tls, "oidc");
+    }
+    PinnedOidcHttpClient(OutboundNetworkPolicy policy, SSLSocketFactory tls, String partition) {
+        this(policy, tls, REQUESTS, 10_000, MAX_BYTES, OutboundBulkhead.shared(), partition);
     }
     PinnedOidcHttpClient(OutboundNetworkPolicy policy, SSLSocketFactory tls, ExecutorService workers,
             long deadline, int maxBytes) {
+        this(policy, tls, workers, deadline, maxBytes, OutboundBulkhead.shared(), "oidc");
+    }
+    PinnedOidcHttpClient(OutboundNetworkPolicy policy, SSLSocketFactory tls, ExecutorService workers,
+            long deadline, int maxBytes, OutboundBulkhead bulkhead, String partition) {
         this.policy = java.util.Objects.requireNonNull(policy); this.tls = java.util.Objects.requireNonNull(tls);
         this.workers = java.util.Objects.requireNonNull(workers);
+        this.bulkhead = java.util.Objects.requireNonNull(bulkhead);
+        this.partition = java.util.Objects.requireNonNull(partition);
         if (deadline < 1 || deadline > 10_000 || maxBytes < 1 || maxBytes > MAX_BYTES) throw new IllegalArgumentException();
         this.deadline = deadline; this.maxBytes = maxBytes;
     }
     @Override protected CloseableHttpResponse doExecute(HttpHost host, HttpRequest original, HttpContext ignored) throws IOException {
+        long expiresAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadline);
         var active = new AtomicReference<HttpUriRequest>();
-        Future<CloseableHttpResponse> work;
-        try { work = workers.submit(() -> executePinned(host, original, active)); }
-        catch (RejectedExecutionException busy) { throw new IOException("OIDC transport is busy"); }
-        try { return work.get(deadline, TimeUnit.MILLISECONDS); }
+        OutboundBulkhead.Permit permit;
+        try { permit = bulkhead.acquire(partition, expiresAt); }
+        catch (OutboundBulkhead.BusyException busy) { throw new IOException("OIDC transport is busy", busy); }
+        FutureTask<CloseableHttpResponse> work = permit.task(() -> executePinned(host, original, active));
+        try { workers.execute(work); }
+        catch (RejectedExecutionException busy) { work.cancel(false); throw new IOException("OIDC transport is busy"); }
+        try { return work.get(Math.max(0, expiresAt - System.nanoTime()), TimeUnit.NANOSECONDS); }
         catch (TimeoutException expired) { throw new IOException("OIDC request deadline exceeded"); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("OIDC request interrupted"); }
         catch (ExecutionException failed) {

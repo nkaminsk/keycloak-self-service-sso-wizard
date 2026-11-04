@@ -26,6 +26,8 @@ test('one invitation activates one native connection for every selected organiza
   await activate(page);
   const providers = await f.providers();
   expect(providers).toHaveLength(1);
+  expect(providers[0].config['kc.setup.delegated-updates']).toBe('true');
+  expect(providers[0].config['kc.org.broker.login.hide-when-org-unknown']).toBe('true');
   for (const id of organizationIds) {
     expect((await linkedProviders(f, id)).map(item => item.alias)).toContain(providers[0].alias);
   }

@@ -52,6 +52,7 @@ import org.keycloak.representations.idm.IdentityProviderRepresentation;
 import org.keycloak.urls.UrlType;
 import org.keycloak.util.JsonSerialization;
 
+import us.illimite.keycloak.idpsetup.auth.FirstBrokerLoginFlowPolicy;
 import us.illimite.keycloak.idpsetup.auth.SetupProbeFlow;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditEventType;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditService;
@@ -208,6 +209,8 @@ public class IdentityProviderSetupService {
         } catch (IllegalArgumentException e) {
             throw error(Status.BAD_REQUEST, "Invalid setup profile or issuer override");
         }
+        // Refuse before issuing an invitation that could only ever activate an unsafe connection.
+        if (purpose == SetupLinkPurpose.CREATE) FirstBrokerLoginFlowPolicy.requireSafe(realm);
         int now = Time.currentTime();
 
         // Drop base64 padding so the opaque ticket can be delivered in the setup URL fragment.
@@ -303,6 +306,9 @@ public class IdentityProviderSetupService {
         List<OrganizationModel> organizations = requireOrganizations(targetOrganizationIds);
         if (organizations.isEmpty()) requireRealmWideCreation(actor);
         else organizations.forEach(actor::requireManage);
+        // An update link lets its holder replace this connection's trust material, so it needs the same native
+        // authority as editing the identity provider unless the connection was established by a setup link.
+        requireUpdateAuthority(target, actor);
         OrganizationModel organization = organizations.size() == 1 ? organizations.get(0) : null;
         String targetOrganizationId = organization == null ? null : organization.getId();
 
@@ -452,13 +458,27 @@ public class IdentityProviderSetupService {
         Set<String> organizationIds = connectionOrganizations(provider);
         boolean shared = organizationIds.size() > 1;
         boolean allScopesManaged = canManageConnection(provider, actor);
-        boolean updateAllowed = allScopesManaged && (organizationIds.isEmpty()
+        boolean updateAuthority = allScopesManaged && canUpdateConnection(provider, actor);
+        boolean updateAllowed = updateAuthority && (organizationIds.isEmpty()
                 ? deploymentPolicy.permitsRealmWide(actor) : true);
         return new IdentityProviderConnectionSummary(provider.getInternalId(), provider.getAlias(),
                 provider.getDisplayName(), provider.getProviderId(),
                 organizationIds.stream().filter(id -> visibleOrganizationIds == null || visibleOrganizationIds.contains(id))
                         .sorted().toList(),
-                shared, updateAllowed, provider.isEnabled(), allScopesManaged && provider.isEnabled());
+                shared, updateAllowed, provider.isEnabled(), updateAuthority && provider.isEnabled());
+    }
+
+    /** Native IdP administrators may update any connection; organization issuers only setup-established ones. */
+    private static boolean canUpdateConnection(IdentityProviderModel provider, SetupLinkActor actor) {
+        return actor.identityProviderManager() || (provider.getConfig() != null
+                && "true".equals(provider.getConfig().get(IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY)));
+    }
+
+    private static void requireUpdateAuthority(IdentityProviderModel provider, SetupLinkActor actor) {
+        if (!canUpdateConnection(provider, actor)) {
+            throw new SetupLinkActor.AccessDeniedException(
+                    "Updating a natively administered connection requires identity-provider administration");
+        }
     }
 
     /** Additive only: authorize the complete existing and requested scope before touching native associations. */
@@ -479,6 +499,9 @@ public class IdentityProviderSetupService {
         combined.addAll(additions);
         List<OrganizationModel> organizations = requireOrganizations(combined);
         organizations.forEach(actor::requireManage);
+        // Native association changes require manage-identity-providers; delegated issuers may only extend
+        // connections that a setup link established.
+        requireUpdateAuthority(provider, actor);
         addNativeAssociations(provider, organizations.stream().filter(org -> !current.contains(org.getId())).toList());
         IdentityProviderModel updated = targetProviders().getById(providerId);
         return toConnectionSummary(updated, actor, null);
@@ -552,6 +575,7 @@ public class IdentityProviderSetupService {
                 .filter(provider -> SUPPORTED_PROVIDER_TYPES.contains(provider.getProviderId()))
                 .filter(provider -> !isDraft(provider))
                 .filter(provider -> canManageConnection(provider, actor))
+                .filter(provider -> canUpdateConnection(provider, actor))
                 .sorted(java.util.Comparator.comparing(IdentityProviderModel::getAlias)
                         .thenComparing(IdentityProviderModel::getInternalId))
                 .skip(page.first())
@@ -636,8 +660,10 @@ public class IdentityProviderSetupService {
                 && !request.providerType().equals(requirePendingProvider(link).getProviderId()))
             throw error(Status.CONFLICT, "Provider type cannot change after a draft is created");
         var network = new us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy(deploymentPolicy, java.net.InetAddress::getAllByName);
+        // Each invitation uses its own share of the outbound budget, so one recipient cannot stall every import.
         String document = new us.illimite.keycloak.idpsetup.network.MetadataTransport(session, network)
-                .fetch(request.url(), "oidc".equals(request.providerType()) ? 64 * 1024 : 128 * 1024);
+                .fetch(request.url(), "oidc".equals(request.providerType()) ? 64 * 1024 : 128 * 1024,
+                        "metadata:" + realm.getId() + ":" + link.getId());
         if ("oidc".equals(request.providerType())) {
             var parsed = us.illimite.keycloak.idpsetup.protocol.SecureMetadataParser.parseOidcDiscovery(document);
             network.validateHttpsEndpoint(parsed.issuer()); network.validateHttpsEndpoint(parsed.authorizationUrl());
@@ -744,6 +770,8 @@ public class IdentityProviderSetupService {
         if (request == null) {
             throw error(Status.BAD_REQUEST, "A protocol configuration is required");
         }
+        // Drafts are only safe while this extension's guarded broker factories are the active ones.
+        us.illimite.keycloak.idpsetup.broker.BrokerFactoryGuard.requireActive(session.getKeycloakSessionFactory());
         request.validateNoUnknownFields();
         requireOrganizations(link.getOrganizationIds());
         SetupPolicy policy = frozenPolicy(link);
@@ -1101,6 +1129,10 @@ public class IdentityProviderSetupService {
             catch (IllegalArgumentException e) { throw error(Status.CONFLICT, "Setup profile mapping authority changed"); }
         }
         IdentityProviderModel probeProvider = requirePendingProvider(link);
+        if ((!link.isSecurityUpdate() && probeProvider.getDisplayName() != null)
+                || (link.getPurpose() == SetupLinkPurpose.MAINTAIN && readMaintenancePlan(link).displayName())) {
+            ProtocolConfigurationPolicy.requireDisplayName(probeProvider.getDisplayName());
+        }
         if (OIDCIdentityProviderFactory.PROVIDER_ID.equals(probeProvider.getProviderId()))
             requireOidcAuthentication(policy, probeProvider.getConfig(), Status.CONFLICT);
         if (!link.isSecurityUpdate() || link.getProfileId() != null) {
@@ -1122,8 +1154,10 @@ public class IdentityProviderSetupService {
         if (link.getProfileId() != null && policy.mappings().stream().anyMatch(SetupPolicy.MappingRule::required)
                 && !Boolean.TRUE.equals(probe.getRequiredClaimsPassed()))
             throw error(Status.CONFLICT, "Required identity claims were not verified");
-        ProbeActivationPolicy.requireSafeOrAcknowledged(
-                probe, request.isAcceptUntestedRisk(), link.isRequireTwoSuccessfulTests());
+        ProbeActivationPolicy.requireActivationProof(
+                probe, request.isAcceptUntestedRisk(), link.isRequireTwoSuccessfulTests(), link.isSecurityUpdate());
+        // A new customer-controlled connection inherits the realm default flow; recheck it at go-live.
+        if (!link.isSecurityUpdate()) FirstBrokerLoginFlowPolicy.requireSafe(realm);
         if (!ProbeActivationPolicy.isSuccessful(probe)) {
             audit(SetupAuditEventType.UNTESTED_ACKNOWLEDGED, link, null);
         }
@@ -1133,6 +1167,7 @@ public class IdentityProviderSetupService {
                 IdentityProviderSetupStatus.TEST_SUCCEEDED);
         requireStatus(link, allowed.toArray(IdentityProviderSetupStatus[]::new));
 
+        us.illimite.keycloak.idpsetup.broker.BrokerFactoryGuard.requireActive(session.getKeycloakSessionFactory());
         if (!store().tryClaimActivation(link.getId(), allowed, Time.currentTime(), scope)) {
             IdentityProviderSetupLink current = loadById(link.getId());
             if (current.getStatus() == IdentityProviderSetupStatus.ACTIVATED) {
@@ -1153,12 +1188,7 @@ public class IdentityProviderSetupService {
 
         // The provider is going live: drop the draft marker so subsequent real logins are no longer intercepted
         // as configuration probes. Activated connections use the default first-broker-login flow.
-        idp.getConfig().remove(SETUP_LINK_ID_CONFIG_KEY);
-        idp.getConfig().remove(SETUP_SELECTED_DOMAIN_CONFIG_KEY);
-        idp.getConfig().remove(SamlConfigurationPolicy.REQUEST_SIGNING_REQUIRED_CONFIG_KEY);
-        if (OIDCIdentityProviderFactory.PROVIDER_ID.equals(idp.getProviderId())) {
-            idp.getConfig().remove("prompt");
-        }
+        idp.setConfig(activatedConfiguration(idp.getConfig(), idp.getProviderId(), !organizations.isEmpty()));
         idp.setFirstBrokerLoginFlowId(null);
 
         boolean linkedToOrganization = false;
@@ -1174,6 +1204,23 @@ public class IdentityProviderSetupService {
         response.setLinkedToOrganization(linkedToOrganization);
         response.setStatus(IdentityProviderSetupStatus.ACTIVATED);
         return completeActivation(link, response);
+    }
+
+    /**
+     * Live configuration for a create invitation's draft: draft-only keys are removed, the connection is marked as
+     * setup-established (eligible for delegated update links) and an organization connection is listed on the
+     * login page only once its organization is known, so one customer's button never appears to every tenant.
+     */
+    static Map<String, String> activatedConfiguration(Map<String, String> draft, String providerType,
+            boolean organizationScoped) {
+        Map<String, String> live = new HashMap<>(draft == null ? Map.of() : draft);
+        live.remove(SETUP_LINK_ID_CONFIG_KEY);
+        live.remove(SETUP_SELECTED_DOMAIN_CONFIG_KEY);
+        live.remove(SamlConfigurationPolicy.REQUEST_SIGNING_REQUIRED_CONFIG_KEY);
+        if (OIDCIdentityProviderFactory.PROVIDER_ID.equals(providerType)) live.remove("prompt");
+        live.put(IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY, "true");
+        if (organizationScoped) live.put(OrganizationModel.HIDE_IDP_ON_LOGIN_WHEN_ORGANIZATION_UNKNOWN, "true");
+        return live;
     }
 
     /**
@@ -1985,7 +2032,10 @@ public class IdentityProviderSetupService {
                 .queryParam("redirect_uri", redirectUri)
                 .queryParam("response_type", "code")
                 .queryParam("scope", "openid")
-                .queryParam("kc_idp_hint", alias);
+                .queryParam("kc_idp_hint", alias)
+                // The probe client requires PKCE; the verifier is discarded so no issued code is ever redeemable.
+                .queryParam("code_challenge", SetupTestClient.throwawayCodeChallenge())
+                .queryParam("code_challenge_method", "S256");
         builder.queryParam("state", state);
         if (forceReauth) {
             // Propagates to the broker login as ForceAuthn (SAML) / prompt=login (OIDC).

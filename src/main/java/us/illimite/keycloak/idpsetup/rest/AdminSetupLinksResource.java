@@ -276,7 +276,8 @@ public class AdminSetupLinksResource {
     }
 
     static Response adminFailure(IdentityProviderSetupException error,String correlationId) {
-        String description="rate_limit_exceeded".equals(error.getError()) || "organization_required".equals(error.getError())
+        String description=java.util.Set.of("rate_limit_exceeded","organization_required","unsafe_first_broker_login_flow")
+                .contains(error.getError())
             ?SetupAppResource.publicDescription(error):"The setup-link request could not be completed";
         var response=Response.status(error.getStatus()).type(MediaType.APPLICATION_JSON_TYPE)
             .entity(new ErrorBody(error.getError(),description,correlationId));

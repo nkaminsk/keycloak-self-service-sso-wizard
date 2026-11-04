@@ -211,6 +211,11 @@ public class SetupAppResource {
         RealmModel realm = session.getContext().getRealm();
         try {
             AdminConsoleRedirect.ensure(session, realm);
+        } catch (AdminConsoleRedirect.RemovedByAdministratorException removed) {
+            return harden(Response.status(Response.Status.CONFLICT)
+                    .type(MediaType.TEXT_PLAIN_TYPE)
+                    .entity("This panel's redirect URI was removed from the native security-admin-console client, which disables the panel for this realm. To enable it again, add the panel URL and its /* pattern back to that client's valid redirect URIs.")
+                    .build());
         } catch (IllegalArgumentException unsupported) {
             return harden(Response.status(Response.Status.CONFLICT)
                     .type(MediaType.TEXT_PLAIN_TYPE)
@@ -277,6 +282,7 @@ public class SetupAppResource {
             var selected = selectedCookie();
             SetupSessionService.RecoveryResult recovered = sessions().recover(selected.token(), Time::currentTime);
             requireContext(selected.contextId(), recovered.contextId());
+            requireSetupBudget(recovered.contextId());
             return Response.ok(new SetupExchangeResponse(recovered.csrfToken(), recovered.expiresAt(), recovered.contextId())).build();
         });
     }
@@ -289,6 +295,7 @@ public class SetupAppResource {
             var selected = selectedCookie();
             var renewed = sessions().activity(selected.token(), csrfToken, Time::currentTime);
             requireContext(selected.contextId(), renewed.linkId());
+            requireSetupBudget(renewed.linkId());
             return Response.noContent().cookie(sessionCookie(renewed.linkId(), selected.token(), renewed.expiresAt())).build();
         });
     }
@@ -484,8 +491,23 @@ public class SetupAppResource {
         }
     }
 
+    /** Aggregate ceiling for the source address, checked before any session lookup. */
     private void requireSessionRateLimit() {
-        requireRateLimit("session", DeploymentPolicy.fromEnvironment().sessionRateLimit());
+        sessionBudget().requireAddress();
+    }
+
+    /** Per-setup budget, charged only once a real browser session has been resolved. */
+    private void requireSetupBudget(String linkId) {
+        sessionBudget().requireSession(linkId);
+    }
+
+    private us.illimite.keycloak.idpsetup.security.SessionRateBudget sessionBudget() {
+        DeploymentPolicy policy = DeploymentPolicy.fromEnvironment();
+        String realmId = session.getContext().getRealm().getId();
+        return new us.illimite.keycloak.idpsetup.security.SessionRateBudget(
+                (category, limit) -> new SetupRateLimiter(session, category, limit).tryAcquire(realmId, Time.currentTime()),
+                (category, limit) -> new SetupRateLimiter(session, category, limit).tryAcquireForSession(realmId, Time.currentTime()),
+                policy.sessionAddressRateLimit(), policy.sessionRateLimit());
     }
 
     private SetupSessionService sessions() {
@@ -496,6 +518,7 @@ public class SetupAppResource {
         var selected = selectedCookie();
         var resolved = sessions().require(selected.token(), Time::currentTime);
         requireContext(selected.contextId(), resolved.linkId());
+        requireSetupBudget(resolved.linkId());
         return resolved;
     }
 
@@ -503,6 +526,7 @@ public class SetupAppResource {
         var selected = selectedCookie();
         var resolved = sessions().requireCsrf(selected.token(), csrfToken, Time::currentTime);
         requireContext(selected.contextId(), resolved.linkId());
+        requireSetupBudget(resolved.linkId());
         return resolved;
     }
 
@@ -575,6 +599,12 @@ public class SetupAppResource {
                     "Activation without a successful test requires explicit risk acknowledgement";
             case "two_successful_tests_required" ->
                     "Complete two successful sign-in tests as the same user before activating this connection.";
+            case "update_test_required" ->
+                    "Complete a successful sign-in test through the updated connection before applying it.";
+            case "unsafe_first_broker_login_flow" ->
+                    "This realm links existing accounts automatically for new connections. Ask a realm owner to require account verification in its first broker login flow.";
+            case "invalid_display_name" ->
+                    "Use a display name of up to 100 visible characters.";
             case "request_too_large" -> "Request body is too large";
             case "rate_limit_exceeded" -> "Too many requests";
             case "metadata_fetch_failed" -> "The provider document could not be fetched. Check the URL or upload the document.";

@@ -46,4 +46,35 @@ public class SetupTestClientTest {
         var origin=profile();origin.put("getWebOrigins",Set.of("*"));assertFalse(SetupTestClient.valid(client(origin),CALLBACK));
         var mapper=profile();mapper.put("mapper",true);assertFalse(SetupTestClient.valid(client(mapper),CALLBACK));
     }
+
+    @Test public void probeClientIsHardenedToRequirePkceAndTheRedirectOnlyBrowserFlow() {
+        var attributes = new HashMap<String, String>();
+        var overrides = new HashMap<String, String>();
+        int[] writes = new int[1];
+        var client = (ClientModel) Proxy.newProxyInstance(ClientModel.class.getClassLoader(), new Class<?>[]{ClientModel.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getAttribute" -> attributes.get((String) args[0]);
+                    case "setAttribute" -> { writes[0]++; attributes.put((String) args[0], (String) args[1]); yield null; }
+                    case "getAuthenticationFlowBindingOverride" -> overrides.get((String) args[0]);
+                    case "setAuthenticationFlowBindingOverride" -> { writes[0]++; overrides.put((String) args[0], (String) args[1]); yield null; }
+                    default -> throw new AssertionError(method.getName());
+                });
+        // A legacy probe client from an earlier release is upgraded in place.
+        attributes.put("pkce.code.challenge.method", "plain");
+        overrides.put("browser", "someone-elses-flow");
+
+        SetupTestClient.harden(client, "probe-browser-flow");
+        assertEquals("S256", attributes.get("pkce.code.challenge.method"));
+        assertEquals("probe-browser-flow", overrides.get("browser"));
+        int afterUpgrade = writes[0];
+        SetupTestClient.harden(client, "probe-browser-flow");
+        assertEquals("an already hardened client is not rewritten", afterUpgrade, writes[0]);
+    }
+
+    @Test public void throwawayPkceChallengesAreUnpredictableS256Values() {
+        String first = SetupTestClient.throwawayCodeChallenge();
+        String second = SetupTestClient.throwawayCodeChallenge();
+        assertTrue(first, first.matches("[A-Za-z0-9_-]{43}"));
+        assertNotEquals(first, second);
+    }
 }

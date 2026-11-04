@@ -61,6 +61,25 @@ public class ProbeActivationPolicyTest {
         ProbeActivationPolicy.requireSafeOrAcknowledged(first, false, false);
     }
 
+    @Test
+    public void updateLinksIgnoreRiskAcknowledgementAndRequireASuccessfulTest() {
+        IdentityProviderSetupProbeResult suspect = confirmed();
+        suspect.setVerdict(Verdict.SUSPECT);
+        for (IdentityProviderSetupProbeResult untested : java.util.Arrays.asList(null, suspect)) {
+            assertThrows(ProbeActivationPolicy.UpdateTestRequiredException.class,
+                    () -> ProbeActivationPolicy.requireActivationProof(untested, true, false, true));
+        }
+        IdentityProviderSetupProbeResult oidcFirst = confirmed();
+        oidcFirst.setVerdict(Verdict.STABLE_LIKELY);
+        oidcFirst.setRun(1);
+        ProbeActivationPolicy.requireActivationProof(oidcFirst, false, false, true);
+        // Strict update links keep the stronger two-test requirement.
+        assertThrows(ProbeActivationPolicy.TwoSuccessfulTestsRequiredException.class,
+                () -> ProbeActivationPolicy.requireActivationProof(oidcFirst, true, true, true));
+        // Create links keep the explicit-risk path.
+        ProbeActivationPolicy.requireActivationProof(null, true, false, false);
+    }
+
     private static void reject(IdentityProviderSetupProbeResult result) {
         assertThrows(ProbeActivationPolicy.TwoSuccessfulTestsRequiredException.class,
                 () -> ProbeActivationPolicy.requireSafeOrAcknowledged(result, true, true));

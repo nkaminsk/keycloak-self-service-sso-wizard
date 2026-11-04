@@ -783,6 +783,23 @@ describe("required two-test wizard flow", () => {
     expect(container.textContent).toContain(purpose === "CREATE" ? "Single sign-on activated" : "Credentials rotated");
   });
 
+  it.each(["oidc", "saml"] as const)("optional %s rotation enables Apply only after its first successful sign-in", async protocol => {
+    const session = await openDraft("ROTATE_CREDENTIALS", protocol, false,
+      { available: false, run: 0, verdict: "NONE" });
+    expect(button("activate").disabled).toBe(true);
+    expect(container.querySelector("#accept-untested-risk")).toBeNull();
+    await act(async () => button("activate").click());
+    expect(session.activation()).toBeUndefined();
+
+    await act(async () => button("run-probe-1").click());
+    expect(button("activate").disabled).toBe(true);
+    session.setResult({ available: true, run: 1, providerType: protocol, verdict: "STABLE_LIKELY", recordedAt: now });
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(button("activate").disabled).toBe(false);
+    await act(async () => button("activate").click());
+    expect(session.activation()).toMatchObject({ acceptUntestedRisk: false });
+  });
+
   it.each(["DIFFERENT_USER", "TRANSIENT_CONFIRMED"] as const)("keeps %s second results blocked", async (verdict) => {
     await openDraft("CREATE", "saml", true, { available: true, run: 2, verdict, subjectStable: false, sameUser: verdict !== "DIFFERENT_USER", recordedAt: now });
     expect(button("activate").disabled).toBe(true);

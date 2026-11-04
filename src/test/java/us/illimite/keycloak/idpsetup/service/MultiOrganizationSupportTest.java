@@ -135,6 +135,8 @@ public class MultiOrganizationSupportTest {
 
     @Test public void additionsAreIdempotentAndPreserveExistingNativeSettings() {
         provider.getConfig().put("existing-routing-setting", "unchanged");
+        // Organization issuers may extend only connections a setup link established.
+        provider.getConfig().put(IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY, "true");
         var result = service.addConnectionOrganizations("provider", List.of("a", "b", "c"), both);
         assertEquals(List.of("b", "c"), added);
         assertEquals(List.of("a", "b", "c"), result.organizationIds());

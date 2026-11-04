@@ -105,6 +105,9 @@ public class IdentityProviderSetupDraftRequest {
         if (!unknown.isEmpty()) {
             throw ProtocolValidationException.unknownFields(unknown.keySet());
         }
+        if (displayName != null) {
+            us.illimite.keycloak.idpsetup.protocol.ProtocolConfigurationPolicy.requireDisplayName(displayName);
+        }
         if (mappers != null) {
             for (SetupMapper mapper : mappers) {
                 if (mapper == null) {

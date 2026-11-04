@@ -10,7 +10,6 @@
 package us.illimite.keycloak.idpsetup.network;
 
 import java.net.IDN;
-import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -136,31 +135,59 @@ public final class OutboundNetworkPolicy {
         }
         byte[] bytes = address.getAddress();
         if (bytes.length == 4) {
-            int first = bytes[0] & 0xff;
-            int second = bytes[1] & 0xff;
-            return first == 0 || first == 127
-                    || (first == 100 && second >= 64 && second <= 127)
-                    || (first == 169 && second == 254);
+            return isProhibitedIpv4(bytes);
         }
-        if (address instanceof Inet6Address) {
-            // Unique-local fc00::/7, plus IPv4-mapped IPv6 carrying a prohibited IPv4 address.
-            if ((bytes[0] & 0xfe) == 0xfc) {
-                return true;
-            }
-            boolean mapped = true;
-            for (int i = 0; i < 10; i++) {
-                mapped &= bytes[i] == 0;
-            }
-            mapped &= (bytes[10] & 0xff) == 0xff && (bytes[11] & 0xff) == 0xff;
-            if (mapped) {
-                try {
-                    return isProhibited(InetAddress.getByAddress(Arrays.copyOfRange(bytes, 12, 16)));
-                } catch (UnknownHostException impossible) {
-                    return true;
-                }
-            }
+        if (bytes.length != 16) {
+            return true;
+        }
+        // IPv4-mapped (::ffff:0:0/96) and the NAT64 well-known prefix (64:ff9b::/96) reach the embedded IPv4 host.
+        if (prefixEquals(bytes, IPV4_MAPPED_PREFIX) || prefixEquals(bytes, NAT64_WELL_KNOWN_PREFIX)) {
+            return isProhibitedIpv4(Arrays.copyOfRange(bytes, 12, 16));
+        }
+        // Only global unicast 2000::/3 is public. This excludes IPv4-compatible ::/96, discard 100::/64, the
+        // RFC 8215 local-use translation prefix 64:ff9b:1::/48, unique-local, link/site-local and multicast.
+        if ((bytes[0] & 0xe0) != 0x20) {
+            return true;
+        }
+        int first16 = ((bytes[0] & 0xff) << 8) | (bytes[1] & 0xff);
+        int second16 = ((bytes[2] & 0xff) << 8) | (bytes[3] & 0xff);
+        if (first16 == 0x2001 && second16 < 0x0200) {
+            return true; // 2001::/23 IETF protocol assignments, including Teredo 2001::/32.
+        }
+        if (first16 == 0x2001 && second16 == 0x0db8) {
+            return true; // 2001:db8::/32 documentation.
+        }
+        if (first16 == 0x3fff && (bytes[2] & 0xf0) == 0) {
+            return true; // 3fff::/20 documentation.
+        }
+        if (first16 == 0x2002) {
+            return isProhibitedIpv4(Arrays.copyOfRange(bytes, 2, 6)); // 6to4 embeds the relayed IPv4 host.
         }
         return false;
+    }
+
+    private static final byte[] IPV4_MAPPED_PREFIX = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff};
+    private static final byte[] NAT64_WELL_KNOWN_PREFIX = {0, 0x64, (byte) 0xff, (byte) 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
+
+    private static boolean prefixEquals(byte[] address, byte[] prefix) {
+        return Arrays.equals(address, 0, prefix.length, prefix, 0, prefix.length);
+    }
+
+    /** IANA special-purpose IPv4 ranges that are not globally reachable, plus multicast, reserved and broadcast. */
+    private static boolean isProhibitedIpv4(byte[] bytes) {
+        int a = bytes[0] & 0xff;
+        int b = bytes[1] & 0xff;
+        int c = bytes[2] & 0xff;
+        return a == 0 || a == 10 || a == 127 || a >= 224                 // this network, private, loopback, 224/4, 240/4
+                || (a == 100 && b >= 64 && b <= 127)                        // shared address space 100.64/10
+                || (a == 169 && b == 254)                                   // link local
+                || (a == 172 && b >= 16 && b <= 31)                         // private 172.16/12
+                || (a == 192 && b == 168)                                   // private 192.168/16
+                || (a == 192 && b == 0 && (c == 0 || c == 2))               // 192.0.0/24 protocol assignments, 192.0.2/24
+                || (a == 192 && b == 88 && c == 99)                         // deprecated 6to4 relay anycast
+                || (a == 198 && (b == 18 || b == 19))                       // benchmarking 198.18/15
+                || (a == 198 && b == 51 && c == 100)                        // documentation
+                || (a == 203 && b == 0 && c == 113);                        // documentation
     }
 
     private static String normalizeConfiguredHost(String host) {

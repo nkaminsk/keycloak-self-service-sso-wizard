@@ -20,15 +20,32 @@ import java.util.function.Predicate;
 
 import org.keycloak.models.OrganizationModel;
 
-/** The authenticated issuer and the exact organization authority available to setup-link operations. */
+/**
+ * The authenticated issuer and the exact authority available to setup-link operations. Organization authority lets
+ * an issuer invite new connections for those organizations; changing an existing native connection's trust material
+ * or associations additionally requires native identity-provider authority ({@code manage-identity-providers}).
+ */
 public record SetupLinkActor(
         String userId,
         boolean platformAdmin,
+        boolean identityProviderManager,
         Predicate<OrganizationModel> organizationManager) {
 
     public SetupLinkActor {
         userId = Objects.requireNonNull(userId, "userId");
         organizationManager = Objects.requireNonNull(organizationManager, "organizationManager");
+        identityProviderManager = identityProviderManager || platformAdmin;
+    }
+
+    /** Platform administrators hold native identity-provider authority; other issuers do not. */
+    public SetupLinkActor(String userId, boolean platformAdmin, Predicate<OrganizationModel> organizationManager) {
+        this(userId, platformAdmin, platformAdmin, organizationManager);
+    }
+
+    public void requireIdentityProviderManagement() {
+        if (!identityProviderManager) {
+            throw new AccessDeniedException("Native identity-provider administration required");
+        }
     }
 
     public boolean canManage(OrganizationModel organization) {

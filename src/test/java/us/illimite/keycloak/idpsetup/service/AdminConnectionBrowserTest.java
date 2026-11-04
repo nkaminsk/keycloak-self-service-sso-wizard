@@ -72,7 +72,9 @@ public class AdminConnectionBrowserTest {
     @Test
     public void delegatedBrowserOnlyReturnsAuthorizedAssociationsAndNeverLeaksOtherOrganizationIds() {
         provider("shared", "a-shared", "oidc", Set.of("org-a", "org-b"));
-        provider("single", "b-single", "saml", Set.of("org-a"));
+        // Established through a setup link, so an organization issuer may offer updates for it.
+        provider("single", "b-single", "saml", Set.of("org-a")).setConfig(new java.util.HashMap<>(java.util.Map.of(
+                us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY, "true")));
         provider("forbidden", "c-hidden", "oidc", Set.of("org-b"));
         provider("realm-only", "d-realm", "oidc", Set.of());
         var result = browse(service(false), delegate, null, false, null, 0, 50);

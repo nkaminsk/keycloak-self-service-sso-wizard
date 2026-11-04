@@ -18,7 +18,8 @@ test('admin discovery continues beyond 100 organizations and eligible rotation t
     const draft = index < 101;
     const alias = `${draft ? 'a-draft' : 'z-target'}-${String(index).padStart(3, '0')}`;
     await f.call(providers, { method: 'POST', status: 201, data: { alias, providerId: 'oidc', enabled: true,
-      config: { ...f.oidc, ...(draft ? { 'kc.setup.link.id': `excluded-${index}` } : {}) } } });
+      config: { ...f.oidc, ...(draft ? { 'kc.setup.link.id': `excluded-${index}` }
+        : { 'kc.setup.delegated-updates': 'true' }) } } });
     await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}/identity-providers`, {
       method: 'POST', status: 204, data: alias,
     });

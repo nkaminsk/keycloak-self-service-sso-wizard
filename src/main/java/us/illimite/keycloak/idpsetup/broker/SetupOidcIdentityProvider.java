@@ -10,7 +10,7 @@ import jakarta.ws.rs.core.Response;
 class SetupOidcIdentityProvider extends OIDCIdentityProvider {
     private final DraftBrokerGuard draft;
     SetupOidcIdentityProvider(KeycloakSession session, OIDCIdentityProviderConfig config) {
-        this(session, config, ManagedOidcSession.wrap(session));
+        this(session, config, ManagedOidcSession.wrap(session, config));
     }
     SetupOidcIdentityProvider(KeycloakSession session, OIDCIdentityProviderConfig config, KeycloakSession transportSession) {
         super(transportSession, config);
@@ -22,5 +22,13 @@ class SetupOidcIdentityProvider extends OIDCIdentityProvider {
     }
     @Override public Object callback(RealmModel realm, AuthenticationCallback callback, EventBuilder event) {
         return super.callback(realm, draft == null ? callback : draft.wrap(callback), event);
+    }
+    /**
+     * Native token refresh (stored-token retrieval and refresh before logout) receives the caller's session. Build
+     * the request on this connection's pinned transport so the customer token endpoint is always revalidated.
+     */
+    @Override protected org.keycloak.http.simple.SimpleHttpRequest getRefreshTokenRequest(KeycloakSession caller,
+            String refreshToken, String clientId, String clientSecret) {
+        return super.getRefreshTokenRequest(session, refreshToken, clientId, clientSecret);
     }
 }

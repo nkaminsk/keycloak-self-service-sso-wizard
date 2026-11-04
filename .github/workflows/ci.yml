@@ -93,7 +93,7 @@ jobs:
           FULL_SUITE: ${{ inputs.full_browser_suite }}
           BROWSER: ${{ matrix.browser }}
         run: |
-          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/enterprise-wizard.spec.js)
+          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/delegated-updates.spec.js specs/enterprise-wizard.spec.js)
           if [ "$FULL_SUITE" = true ]; then specs=(); fi
           npx playwright test "${specs[@]}" --project="$BROWSER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

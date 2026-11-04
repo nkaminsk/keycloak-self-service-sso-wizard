@@ -12,6 +12,131 @@ import org.junit.Test;
 import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
 
 public class MetadataTransportTest {
+    @Test public void cancellationBeforeWorkerStartsReturnsBothPermitsAndNeverResolvesTheEndpoint() throws Exception {
+        var release = new CountDownLatch(1);
+        var entered = new CountDownLatch(1);
+        var workers = Executors.newSingleThreadExecutor();
+        var resolutions = new AtomicInteger();
+        var bulkhead = new OutboundBulkhead(2, 1, 0);
+        workers.submit(() -> { entered.countDown(); awaitUninterruptibly(release); });
+        try {
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            var policy = new OutboundNetworkPolicy(Set.of(), List.of(), false, host -> {
+                resolutions.incrementAndGet(); throw new UnknownHostException("Cancelled fixture request");
+            });
+            var transport = new MetadataTransport(policy, (SSLSocketFactory) SSLSocketFactory.getDefault(), workers,
+                    100, bulkhead);
+            assertEquals("metadata_fetch_timeout", assertThrows(IdentityProviderSetupException.class,
+                    () -> transport.fetch("https://idp.example/metadata", 64, "invitation-a")).getError());
+            try (var original = bulkhead.acquire("invitation-a"); var other = bulkhead.acquire("invitation-b")) {
+                release.countDown();
+                workers.submit(() -> {}).get(1, TimeUnit.SECONDS);
+                assertEquals(0, resolutions.get());
+                assertThrows(OutboundBulkhead.BusyException.class, () -> bulkhead.acquire("invitation-c"));
+            }
+            assertEquals(0, bulkhead.activePartitions());
+        } finally { release.countDown(); workers.shutdownNow(); }
+    }
+
+    @Test public void cancelledRunningWorkerKeepsItsPermitsUntilResolutionActuallyEnds() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var workers = Executors.newSingleThreadExecutor();
+        var callers = Executors.newSingleThreadExecutor();
+        var bulkhead = new OutboundBulkhead(1, 1, 0);
+        var policy = new OutboundNetworkPolicy(Set.of(), List.of(), false, host -> {
+            entered.countDown(); awaitUninterruptibly(release);
+            return new InetAddress[] { InetAddress.getByName("93.184.216.34") };
+        });
+        try {
+            var transport = new MetadataTransport(policy, (SSLSocketFactory) SSLSocketFactory.getDefault(), workers,
+                    100, bulkhead);
+            var call = callers.submit(() -> assertThrows(IdentityProviderSetupException.class,
+                    () -> transport.fetch("https://idp.example/metadata", 64, "invitation-a")));
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            assertEquals("metadata_fetch_timeout", call.get(2, TimeUnit.SECONDS).getError());
+            assertThrows(OutboundBulkhead.BusyException.class, () -> bulkhead.acquire("invitation-a"));
+            assertThrows(OutboundBulkhead.BusyException.class, () -> bulkhead.acquire("invitation-b"));
+            release.countDown();
+            workers.submit(() -> {}).get(1, TimeUnit.SECONDS);
+            bulkhead.acquire("invitation-a").close();
+            bulkhead.acquire("invitation-b").close();
+            assertEquals(0, bulkhead.activePartitions());
+        } finally { release.countDown(); callers.shutdownNow(); workers.shutdownNow(); }
+    }
+
+    @Test public void totalDeadlineBoundsCapacityAcquisition() throws Exception {
+        var workers = Executors.newSingleThreadExecutor();
+        var bulkhead = new OutboundBulkhead(1, 1, 1_500);
+        try (var held = bulkhead.acquire("occupied")) {
+            var transport = new MetadataTransport(loopback(), (SSLSocketFactory) SSLSocketFactory.getDefault(), workers,
+                    100, bulkhead);
+            long start = System.nanoTime();
+            assertThrows(IdentityProviderSetupException.class,
+                    () -> transport.fetch("http://idp.invalid/metadata", 64, "invitation-a"));
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue("capacity wait consumed " + elapsed + " ms", elapsed < 700);
+        } finally { workers.shutdownNow(); }
+    }
+
+    @Test public void capacityAcquisitionAndWorkerWaitShareOneDeadline() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var workers = Executors.newSingleThreadExecutor();
+        var scheduler = Executors.newSingleThreadScheduledExecutor();
+        var bulkhead = new OutboundBulkhead(1, 1, 2_000);
+        var held = bulkhead.acquire("occupied");
+        workers.submit(() -> { entered.countDown(); awaitUninterruptibly(release); });
+        try {
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            var transport = new MetadataTransport(loopback(), (SSLSocketFactory) SSLSocketFactory.getDefault(), workers,
+                    1_000, bulkhead);
+            scheduler.schedule(held::close, 750, TimeUnit.MILLISECONDS);
+            long start = System.nanoTime();
+            assertEquals("metadata_fetch_timeout", assertThrows(IdentityProviderSetupException.class,
+                    () -> transport.fetch("http://idp.invalid/metadata", 64, "invitation-a")).getError());
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue("combined wait consumed " + elapsed + " ms", elapsed < 1_400);
+        } finally { held.close(); release.countDown(); scheduler.shutdownNow(); workers.shutdownNow(); }
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        boolean interrupted = false;
+        for (;;) {
+            try { latch.await(); break; }
+            catch (InterruptedException ignored) { interrupted = true; }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    @Test public void oneInvitationsSlowImportCannotBlockAnotherInvitationsImport() throws Exception {
+        var release = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/slow", x -> {
+            try { release.await(10, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            byte[] bytes = "late".getBytes(StandardCharsets.UTF_8); x.sendResponseHeaders(200, bytes.length); x.getResponseBody().write(bytes); x.close();
+        });
+        server.createContext("/doc", x -> { byte[] bytes = "metadata".getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(200, bytes.length); x.getResponseBody().write(bytes); x.close(); });
+        server.start();
+        var workers = Executors.newCachedThreadPool();
+        var callers = Executors.newCachedThreadPool();
+        try {
+            var transport = new MetadataTransport(loopback(), (SSLSocketFactory) SSLSocketFactory.getDefault(), workers, 10_000,
+                    new OutboundBulkhead(16, 1, 200));
+            var held = callers.submit(() -> transport.fetch(url(server, "/slow"), 64, "metadata:realm:invitation-a"));
+            Thread.sleep(300);
+
+            assertEquals("metadata_fetch_busy", assertThrows(IdentityProviderSetupException.class,
+                    () -> transport.fetch(url(server, "/slow"), 64, "metadata:realm:invitation-a")).getError());
+            assertEquals("metadata", transport.fetch(url(server, "/doc"), 64, "metadata:realm:invitation-b"));
+
+            release.countDown();
+            assertEquals("late", held.get(5, TimeUnit.SECONDS));
+        } finally { release.countDown(); callers.shutdownNow(); workers.shutdownNow(); server.stop(0); }
+    }
+
     @Test public void pinsValidatedAddressAndDoesNotForwardCookiesOrAuthorizationAcrossRedirects() throws Exception {
         var requests = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

@@ -24,9 +24,13 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.truststore.TruststoreProvider;
 import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
 
-/** Bounded, credential-free metadata GETs, with address pinning and fresh validation on every hop. */
+/**
+ * Bounded, credential-free metadata GETs, with address pinning and fresh validation on every hop. Imports are admitted
+ * through the shared {@link OutboundBulkhead} under their invitation's partition.
+ */
 public final class MetadataTransport {
-    private static final ExecutorService REQUESTS = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
+    /** Thread count is bounded by bulkhead permits; the pool itself never rejects admitted work. */
+    private static final ExecutorService REQUESTS = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), work -> {
                 var thread = new Thread(work, "idp-setup-metadata"); thread.setDaemon(true); return thread;
             });
@@ -34,6 +38,7 @@ public final class MetadataTransport {
     private final SSLSocketFactory tls;
     private final ExecutorService requests;
     private final long deadlineMillis;
+    private final OutboundBulkhead bulkhead;
 
     public MetadataTransport(KeycloakSession session, OutboundNetworkPolicy policy) {
         this(policy, java.util.Objects.requireNonNull(session.getProvider(TruststoreProvider.class),
@@ -43,21 +48,35 @@ public final class MetadataTransport {
         this(policy, tls, REQUESTS, OutboundNetworkPolicy.TOTAL_TIMEOUT_SECONDS * 1000L);
     }
     MetadataTransport(OutboundNetworkPolicy policy, SSLSocketFactory tls, ExecutorService requests, long deadlineMillis) {
+        this(policy, tls, requests, deadlineMillis, OutboundBulkhead.shared());
+    }
+    MetadataTransport(OutboundNetworkPolicy policy, SSLSocketFactory tls, ExecutorService requests, long deadlineMillis,
+            OutboundBulkhead bulkhead) {
         this.policy = java.util.Objects.requireNonNull(policy);
         this.tls = java.util.Objects.requireNonNull(tls);
         this.requests = java.util.Objects.requireNonNull(requests);
+        this.bulkhead = java.util.Objects.requireNonNull(bulkhead);
         if (deadlineMillis < 1 || deadlineMillis > 10_000) throw new IllegalArgumentException("Invalid metadata deadline");
         this.deadlineMillis = deadlineMillis;
     }
 
     public String fetch(String url, int maxBytes) {
+        return fetch(url, maxBytes, "metadata");
+    }
+
+    /** @param partition the invitation (or other caller) whose share of the outbound budget this import uses */
+    public String fetch(String url, int maxBytes, String partition) {
         if (maxBytes < 1 || maxBytes > OutboundNetworkPolicy.MAX_RESPONSE_BYTES)
             throw new IllegalArgumentException("Invalid metadata limit");
+        long expiresAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
         AtomicReference<HttpGet> active = new AtomicReference<>();
-        Future<String> pending;
-        try { pending = requests.submit(() -> fetchPinned(url, maxBytes, active)); }
-        catch (RejectedExecutionException busy) { throw failure("metadata_fetch_busy", Status.SERVICE_UNAVAILABLE); }
-        try { return pending.get(deadlineMillis, TimeUnit.MILLISECONDS); }
+        OutboundBulkhead.Permit permit;
+        try { permit = bulkhead.acquire(partition, expiresAt); }
+        catch (OutboundBulkhead.BusyException busy) { throw failure("metadata_fetch_busy", Status.SERVICE_UNAVAILABLE); }
+        FutureTask<String> pending = permit.task(() -> fetchPinned(url, maxBytes, active));
+        try { requests.execute(pending); }
+        catch (RejectedExecutionException busy) { pending.cancel(false); throw failure("metadata_fetch_busy", Status.SERVICE_UNAVAILABLE); }
+        try { return pending.get(Math.max(0, expiresAt - System.nanoTime()), TimeUnit.NANOSECONDS); }
         catch (TimeoutException expired) { throw failure("metadata_fetch_timeout", Status.BAD_GATEWAY); }
         catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt(); throw failure("metadata_fetch_failed", Status.BAD_GATEWAY);

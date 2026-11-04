@@ -16,10 +16,17 @@ import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 /** Only managed provider instances see this HTTP provider; all other native session behavior is delegated. */
 final class ManagedOidcSession {
     private ManagedOidcSession() {}
-    static KeycloakSession wrap(KeycloakSession session) {
+    /** Wraps a session for one connection; its backchannel calls share that connection's outbound partition. */
+    static KeycloakSession wrap(KeycloakSession session, org.keycloak.models.IdentityProviderModel connection) {
         var tls = java.util.Objects.requireNonNull(session.getProvider(TruststoreProvider.class),
                 "Keycloak truststore required").getSSLSocketFactory();
-        return wrap(session, new PinnedOidcHttpClient(new OutboundNetworkPolicy(), tls));
+        return wrap(session, new PinnedOidcHttpClient(new OutboundNetworkPolicy(), tls, partition(session, connection)));
+    }
+    static String partition(KeycloakSession session, org.keycloak.models.IdentityProviderModel connection) {
+        var realm = session.getContext() == null ? null : session.getContext().getRealm();
+        String realmId = realm == null || realm.getId() == null ? "-" : realm.getId();
+        return connection.getInternalId() != null ? "oidc:" + realmId + ":" + connection.getInternalId()
+                : "oidc:" + realmId + ":alias:" + connection.getAlias();
     }
     static KeycloakSession wrap(KeycloakSession session, PinnedOidcHttpClient client) {
         HttpClientProvider http = new HttpClientProvider() {

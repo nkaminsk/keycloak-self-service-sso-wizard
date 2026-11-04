@@ -217,10 +217,18 @@ public class IdentityProviderSetupRestartTest {
         execution.setAuthenticator("idp-setup-probe-authenticator");
         execution.setAuthenticatorFlow(false);
         execution.setRequirement(AuthenticationExecutionModel.Requirement.REQUIRED);
+        var browserFlow = new AuthenticationFlowModel();
+        browserFlow.setId("browser-flow-id"); browserFlow.setAlias("idp-setup-probe-browser"); browserFlow.setProviderId("basic-flow");
+        browserFlow.setTopLevel(true); browserFlow.setBuiltIn(false);
+        var redirector = new AuthenticationExecutionModel();
+        redirector.setAuthenticator("identity-provider-redirector");
+        redirector.setAuthenticatorFlow(false);
+        redirector.setRequirement(AuthenticationExecutionModel.Requirement.REQUIRED);
         URI base = URI.create("https://example.test/");
         ClientModel client = proxy(ClientModel.class, (p, m, a) -> switch (m.getName()) {
             case "getClientId" -> "idp-setup-probe-v2";
-            case "getAttribute" -> "v2";
+            case "getAttribute" -> "pkce.code.challenge.method".equals(a[0]) ? "S256" : "v2";
+            case "getAuthenticationFlowBindingOverride" -> "browser-flow-id";
             case "getProtocol" -> "openid-connect";
             case "isEnabled", "isPublicClient", "isStandardFlowEnabled" -> true;
             case "isImplicitFlowEnabled", "isDirectAccessGrantsEnabled", "isServiceAccountsEnabled", "isFullScopeAllowed" -> false;
@@ -277,8 +285,9 @@ public class IdentityProviderSetupRestartTest {
         RealmModel realm = proxy(RealmModel.class, (p, m, a) -> {
             if (m.getName().equals("getId")) return "realm";
             if (m.getName().equals("getName")) return "realm";
-            if (m.getName().equals("getFlowByAlias")) return flow;
-            if (m.getName().equals("getAuthenticationExecutionsStream")) return Stream.of(execution);
+            if (m.getName().equals("getFlowByAlias")) return "idp-setup-probe-browser".equals(a[0]) ? browserFlow : flow;
+            if (m.getName().equals("getAuthenticationExecutionsStream"))
+                return "browser-flow-id".equals(a[0]) ? Stream.of(redirector) : Stream.of(execution);
             if (m.getName().equals("getClientByClientId")) return client;
             throw new UnsupportedOperationException(m.getName());
         });

@@ -65,7 +65,12 @@ export const ActivateStep = ({ context, data, update, errors, probeSuccessful }:
         </Alert>
       )}
       {errors.requiredTests && <Alert variant="danger" isInline title={errors.requiredTests} />}
-      {!context.requireTwoSuccessfulTests && !probeSuccessful && (
+      {(isRotation || isMaintenance) && !context.requireTwoSuccessfulTests && !probeSuccessful && !errors.requiredTests && (
+        <Alert variant="info" isInline title="Run a successful sign-in test before applying this update">
+          Updates change how every existing user of this connection signs in, so they always need a successful test.
+        </Alert>
+      )}
+      {!isRotation && !isMaintenance && !context.requireTwoSuccessfulTests && !probeSuccessful && (
         <FormGroup fieldId="accept-untested-risk">
           <Switch
             id="accept-untested-risk"

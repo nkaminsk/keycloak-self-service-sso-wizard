@@ -13,6 +13,39 @@ import org.junit.Test;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 
 public class WebhookTransportTest {
+    @Test public void deliveriesCarryATimestampBoundSignatureSoReceiversCanRejectReplays() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> timestamp = new AtomicReference<>();
+        AtomicReference<String> timed = new AtomicReference<>();
+        AtomicReference<String> legacy = new AtomicReference<>();
+        server.createContext("/webhook", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            timestamp.set(exchange.getRequestHeaders().getFirst("X-Idp-Setup-Timestamp"));
+            timed.set(exchange.getRequestHeaders().getFirst("X-Idp-Setup-Signature-V2"));
+            legacy.set(exchange.getRequestHeaders().getFirst("X-Idp-Setup-Signature"));
+            exchange.sendResponseHeaders(204, -1); exchange.close();
+        });
+        server.start();
+        try {
+            var policy = new OutboundNetworkPolicy(Set.of(), List.of(), true,
+                    host -> new InetAddress[] { InetAddress.getByName("127.0.0.1") });
+            URI target = URI.create("http://hook.invalid:" + server.getAddress().getPort() + "/webhook");
+            byte[] key = "receiver-secret".getBytes(StandardCharsets.UTF_8);
+            String body = "{\"id\":\"evt-7\"}";
+            long before = java.time.Instant.now().getEpochSecond();
+            assertEquals(204, new PinnedWebhookTransport(policy).post(target, "evt-7", body, key));
+            long sent = Long.parseLong(timestamp.get());
+            assertTrue(sent >= before && sent <= java.time.Instant.now().getEpochSecond());
+
+            var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+            String expected = java.util.HexFormat.of().formatHex(
+                    mac.doFinal((sent + ".evt-7." + body).getBytes(StandardCharsets.UTF_8)));
+            assertEquals("sha256=" + expected, timed.get());
+            assertNotNull("existing receivers keep their signature header", legacy.get());
+        } finally { server.stop(0); }
+    }
+
     @Test public void trickledStatusCannotExtendTheWholeRequestDeadline() throws Exception {
         try (var server=new java.net.ServerSocket(0,1,InetAddress.getLoopbackAddress())) {
             var fixture=new Thread(()->{

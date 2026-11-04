@@ -50,6 +50,15 @@ public class DeploymentPolicyTest {
     }
 
     @Test
+    public void productionRejectsLongButRepetitivePlaceholderKeys() {
+        for (String placeholder : new String[] {"a".repeat(40), "ab".repeat(20), "changeme".repeat(5)}) {
+            assertThrows(placeholder, IllegalStateException.class,
+                    () -> DeploymentPolicy.requireRateLimitHmacKey(placeholder, false));
+        }
+        DeploymentPolicy.requireRateLimitHmacKey("q3Vw8Zr1Lk0pXy7TnBf4Hs9DjMa2Ge6U", false);
+    }
+
+    @Test
     public void developmentModeUsesOneProcessEphemeralKey() {
         byte[] first = DeploymentPolicy.requireRateLimitHmacKey(null, true);
         byte[] second = DeploymentPolicy.requireRateLimitHmacKey(null, true);

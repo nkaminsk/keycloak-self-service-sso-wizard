@@ -38,10 +38,21 @@ public final class SetupRateLimiter {
     }
 
     public boolean tryAcquire(String realmId, int now) {
+        return tryAcquire(realmId, now, false);
+    }
+
+    /** A session category already identifies its invitation; changing source IP must not reset its allowance. */
+    public boolean tryAcquireForSession(String realmId, int now) {
+        return tryAcquire(realmId, now, true);
+    }
+
+    private boolean tryAcquire(String realmId, int now, boolean forSession) {
         if (realmId == null) return false;
         int windowStart = now - Math.floorMod(now, WINDOW_SECONDS);
-        String bucket = hmac(realmId + "\0" + category + "\0"
-                + remoteAddress + "\0" + windowStart);
+        // Preserve existing address buckets, and domain-separate setup-session buckets without an address.
+        String bucket = hmac(forSession
+                ? "setup-session\0" + realmId + "\0" + category + "\0" + windowStart
+                : realmId + "\0" + category + "\0" + remoteAddress + "\0" + windowStart);
         return store.increment(bucket, windowStart, limit);
     }
 

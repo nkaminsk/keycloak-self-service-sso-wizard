@@ -57,7 +57,12 @@ public final class PinnedWebhookTransport {
                 || json == null || json.length() > 16384 || key == null || key.length < 6) {
             throw new IllegalArgumentException("Invalid webhook request");
         }
-        String signature = sign(eventId, json, key);
+        // V2 binds the send time, so receivers can reject replays outside their tolerance window. The original
+        // signature header is kept unchanged for receivers that have not adopted V2 yet.
+        long timestamp = java.time.Instant.now().getEpochSecond();
+        String signature = "sha256=" + sign(eventId, json, key)
+                + "\r\nX-Idp-Setup-Timestamp: " + timestamp
+                + "\r\nX-Idp-Setup-Signature-V2: sha256=" + signTimed(timestamp, eventId, json, key);
         // Includes DNS, connect, TLS, writes and reads; per-read timeouts alone permit response trickling.
         try(Socket raw=new Socket()) {
             Future<Integer> request;
@@ -101,7 +106,7 @@ public final class PinnedWebhookTransport {
         String path = target.getRawPath() + (target.getRawQuery() == null ? "" : "?" + target.getRawQuery());
         String host = target.getHost() + (target.getPort() < 0 ? "" : ":" + port);
         String request = "POST " + path + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: application/json\r\n"
-                + "X-Idp-Setup-Event-Id: " + eventId + "\r\nX-Idp-Setup-Signature: sha256=" + signature
+                + "X-Idp-Setup-Event-Id: " + eventId + "\r\nX-Idp-Setup-Signature: " + signature
                 + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
         socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
         socket.getOutputStream().write(body);
@@ -116,6 +121,11 @@ public final class PinnedWebhookTransport {
         String status = new String(line, 0, count, StandardCharsets.US_ASCII);
         if (!status.matches("HTTP/1\\.[01] [1-5][0-9][0-9]( .*)?\\r?")) throw new IOException("Invalid webhook response");
         return Integer.parseInt(status.substring(9, 12));
+    }
+
+    /** HMAC-SHA256 over {@code timestamp.eventId.body}, sent as {@code X-Idp-Setup-Signature-V2}. */
+    public static String signTimed(long timestamp, String eventId, String json, byte[] key) {
+        return sign(timestamp + "." + eventId, json, key);
     }
 
     public static String sign(String eventId, String json, byte[] key) {

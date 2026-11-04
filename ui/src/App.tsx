@@ -958,7 +958,8 @@ export const App = () => {
                       variant="primary"
                       onClick={activate}
                       isLoading={busy}
-                      isDisabled={busy || probing !== 0 || context.requiredClaimsPassed === false || (strictTesting && !probeSuccessful)}
+                      isDisabled={busy || probing !== 0 || context.requiredClaimsPassed === false ||
+                        ((strictTesting || isRotation || isMaintenance) && !probeSuccessful)}
                       data-testid="activate"
                     >
                       {isRotation ? "Activate replacement" : isMaintenance ? "Apply tested changes" : "Activate connection"}

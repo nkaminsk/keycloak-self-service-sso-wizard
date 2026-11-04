@@ -53,7 +53,7 @@ for (const provider of ['oidc', 'saml']) for (const mode of ['IMPORT', 'FORCE'])
     const jarSha256 = hashOutput.split(/\s/)[0];
     expect(jarSha256).toMatch(/^[a-f0-9]{64}$/);
     if (process.env.IDP_ACCEPTANCE_EXPECTED_JAR_SHA256) expect(jarSha256).toBe(process.env.IDP_ACCEPTANCE_EXPECTED_JAR_SHA256);
-    const target = await seedNativeTarget(f, provider);
+    const target = await seedNativeTarget(f, provider, `native-${provider}`, { delegatedUpdates: true });
     const path = `/admin/realms/${f.realm}/identity-provider/instances/${target.alias}`;
     const mappers = await f.call(`${path}/mappers`);
     const mapper = mappers.find(item => item.config['user.attribute'] === 'firstName');

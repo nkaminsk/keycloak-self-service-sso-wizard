@@ -96,6 +96,38 @@ public class AdminConsoleRedirectTest {
         }
     }
 
+    @Test public void firstRegistrationRecordsThatTheExtensionOwnsThePanelRedirects() {
+        Fixture fixture = fixture("https://frontend.example/", "https://admin.example/", "${authAdminUrl}", "customer");
+        AdminConsoleRedirect.ensure(fixture.session(), fixture.realm());
+        assertEquals(Set.of("/admin/customer/console/*", PANEL, PANEL + "/*"), fixture.redirects());
+        assertEquals("v1", fixture.attributes().get(AdminConsoleRedirect.REGISTRATION_ATTRIBUTE));
+    }
+
+    @Test public void redirectsAnAdministratorRemovedAreNeverRestoredByAnonymousShellRequests() throws Exception {
+        for (Set<String> remaining : java.util.List.of(Set.<String>of(), Set.of(PANEL))) {
+            Fixture fixture = fixture("https://frontend.example/", "https://admin.example/", "${authAdminUrl}", "customer");
+            fixture.redirects().addAll(remaining);
+            fixture.attributes().put(AdminConsoleRedirect.REGISTRATION_ATTRIBUTE, "v1");
+            Set<String> before = Set.copyOf(fixture.redirects());
+
+            assertThrows(AdminConsoleRedirect.RemovedByAdministratorException.class,
+                    () -> AdminConsoleRedirect.ensure(fixture.session(), fixture.realm()));
+            try (var response = new SetupAppResource(fixture.session()).getContext("admin")) {
+                assertEquals(409, response.getStatus());
+                assertTrue(response.getEntity().toString().contains("removed"));
+            }
+            assertEquals(before, fixture.redirects());
+        }
+    }
+
+    @Test public void registrationFromAnEarlierVersionIsAdoptedWithoutRewritingRedirects() {
+        Fixture fixture = fixture("https://frontend.example/", "https://admin.example/", "${authAdminUrl}", "customer");
+        fixture.redirects().addAll(Set.of(PANEL, PANEL + "/*"));
+        AdminConsoleRedirect.ensure(fixture.session(), fixture.realm());
+        assertEquals(0, fixture.redirectWrites()[0]);
+        assertEquals("v1", fixture.attributes().get(AdminConsoleRedirect.REGISTRATION_ATTRIBUTE));
+    }
+
     @Test public void missingNativeClientNeedsNoRegistration() {
         RealmModel realm = proxy(RealmModel.class, (p, method, args) -> {
             if (method.getName().equals("getClientByClientId")) return null;
@@ -123,10 +155,14 @@ public class AdminConsoleRedirectTest {
 
     private static Fixture fixture(String frontend, String admin, String root, String realmName) {
         Set<String> redirects = new LinkedHashSet<>(Set.of("/admin/customer/console/*"));
+        Map<String, String> attributes = new java.util.HashMap<>();
+        int[] redirectWrites = new int[1];
         ClientModel client = proxy(ClientModel.class, (p, method, args) -> switch (method.getName()) {
             case "getRootUrl" -> root;
             case "getRedirectUris" -> redirects;
-            case "addRedirectUri" -> { redirects.add((String) args[0]); yield null; }
+            case "addRedirectUri" -> { redirectWrites[0]++; redirects.add((String) args[0]); yield null; }
+            case "getAttribute" -> attributes.get((String) args[0]);
+            case "setAttribute" -> { attributes.put((String) args[0], (String) args[1]); yield null; }
             default -> throw new AssertionError("Unexpected native client change: " + method.getName());
         });
         RealmModel realm = proxy(RealmModel.class, (p, method, args) -> switch (method.getName()) {
@@ -166,10 +202,11 @@ public class AdminConsoleRedirectTest {
             }
             default -> throw new AssertionError(method.getName());
         });
-        return new Fixture(holder[0], realm, redirects);
+        return new Fixture(holder[0], realm, redirects, attributes, redirectWrites);
     }
 
-    private record Fixture(KeycloakSession session, RealmModel realm, Set<String> redirects) {}
+    private record Fixture(KeycloakSession session, RealmModel realm, Set<String> redirects,
+            Map<String, String> attributes, int[] redirectWrites) {}
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, handler));

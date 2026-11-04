@@ -115,6 +115,30 @@ public class SetupLinkAuthorizationTest {
                 .actorForManage().platformAdmin());
     }
 
+    @Test
+    public void nativeIdentityProviderAuthorityIsCapturedSeparatelyFromOrganizationAuthority() {
+        RoleModel pluginRole = role("plugin-role");
+        RealmModel realm = realm(pluginRole);
+        UserModel user = user("alice", pluginRole);
+        // manage-organizations alone: every organization is manageable, but native IdP settings are not.
+        SetupLinkActor organizationsOnly = new SetupLinkAuthorization(
+                permissions(realm, user, false, false, organization -> true), realm).actorForManage();
+        SetupLinkActor idpAdministrator = new SetupLinkAuthorization(
+                permissions(realm, user, false, true, organization -> true), realm).actorForManage();
+
+        assertFalse(organizationsOnly.identityProviderManager());
+        assertThrows(SetupLinkActor.AccessDeniedException.class, organizationsOnly::requireIdentityProviderManagement);
+        assertTrue(idpAdministrator.identityProviderManager());
+        assertFalse(idpAdministrator.platformAdmin());
+        idpAdministrator.requireIdentityProviderManagement();
+    }
+
+    @Test
+    public void legacyConstructorGrantsIdentityProviderAuthorityOnlyToPlatformAdministrators() {
+        assertTrue(new SetupLinkActor("root", true, organization -> false).identityProviderManager());
+        assertFalse(new SetupLinkActor("alice", false, organization -> true).identityProviderManager());
+    }
+
     private static OrganizationModel organization(String id) {
         return proxy(OrganizationModel.class, (name, args) -> "getId".equals(name) ? id : null);
     }

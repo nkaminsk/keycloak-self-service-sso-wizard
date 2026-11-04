@@ -44,6 +44,7 @@ public record DeploymentPolicy(
     public static final String AUDIT_RETENTION_DAYS = "KC_IDP_SETUP_AUDIT_RETENTION_DAYS";
     public static final String EXCHANGE_RATE_LIMIT = "KC_IDP_SETUP_EXCHANGE_RATE_LIMIT";
     public static final String SESSION_RATE_LIMIT = "KC_IDP_SETUP_SESSION_RATE_LIMIT";
+    public static final String SESSION_ADDRESS_RATE_LIMIT = "KC_IDP_SETUP_SESSION_ADDRESS_RATE_LIMIT";
 
     private static final int DEFAULT_SESSION_TTL_SECONDS = 1_800;
     private static final int MAX_SESSION_TTL_SECONDS = 3_600;
@@ -84,7 +85,9 @@ public record DeploymentPolicy(
     }
 
     static byte[] requireRateLimitHmacKey(String configured, boolean developmentMode) {
-        if (configured != null && configured.getBytes(StandardCharsets.UTF_8).length >= 32) {
+        // Reject short, low-variety placeholders. Operators must still generate a random key.
+        if (configured != null && configured.getBytes(StandardCharsets.UTF_8).length >= 32
+                && configured.chars().distinct().count() >= 8) {
             return configured.getBytes(StandardCharsets.UTF_8);
         }
         if (developmentMode) return DEVELOPMENT_HMAC_KEY.clone();
@@ -104,8 +107,14 @@ public record DeploymentPolicy(
         return boundedLimit(EXCHANGE_RATE_LIMIT, 10);
     }
 
+    /** Requests per minute for one setup session. */
     public int sessionRateLimit() {
         return boundedLimit(SESSION_RATE_LIMIT, 60);
+    }
+
+    /** Aggregate setup-session requests per minute from one source address (shared NATs host several setups). */
+    public int sessionAddressRateLimit() {
+        return boundedLimit(SESSION_ADDRESS_RATE_LIMIT, 600);
     }
 
     private static List<String> csv(String value) {

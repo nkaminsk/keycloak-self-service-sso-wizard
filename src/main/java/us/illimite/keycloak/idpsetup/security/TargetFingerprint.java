@@ -22,7 +22,8 @@ public final class TargetFingerprint {
         try {
             var hash=MessageDigest.getInstance("SHA-256");
             for(String part:parts){byte[] bytes=part.getBytes(StandardCharsets.UTF_8);hash.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.length).array());hash.update(bytes);}
-            return HexFormat.of().formatHex(hash.digest());
+            // Retire capabilities issued before native/delegated update authority was checked at issuance.
+            return "v2:" + HexFormat.of().formatHex(hash.digest());
         }catch(Exception e){throw new IllegalStateException(e);}
     }
 }

@@ -1,5 +1,5 @@
 import type { DraftMapper, DraftRequest, MaintenanceEndpoint, MaintenanceRequest, SetupContext, TargetInspection } from "./api";
-import { isLikelyCertificate } from "./validation";
+import { displayNameError, isLikelyCertificate } from "./validation";
 
 export const endpointLabels: Record<MaintenanceEndpoint, string> = {
   authorizationUrl: "Authorization URL", tokenUrl: "Token URL", userInfoUrl: "User info URL",
@@ -64,8 +64,8 @@ export function validateMaintenance(data: MaintenanceData, target: TargetInspect
   correcting: boolean, replaceCredential: boolean): Record<string, string> {
   const errors: Record<string, string> = {};
   const allowed = new Set(context.maintenanceCapabilities ?? []);
-  if (data.displayNameSelected && (!allowed.has("DISPLAY_NAME") || !data.displayName.trim() || data.displayName.length > 255))
-    errors.displayName = "Enter an allowed display name (up to 255 characters).";
+  if (data.displayNameSelected && (!allowed.has("DISPLAY_NAME") || !data.displayName.trim() || displayNameError(data.displayName)))
+    errors.displayName = "Enter an allowed display name (up to 100 visible characters).";
   if (data.selectedEndpoints.length && !allowed.has("ENDPOINTS")) errors.endpoints = "Endpoint changes are unavailable.";
   for (const key of data.selectedEndpoints) {
     try {

@@ -766,6 +766,12 @@ describe("required two-test wizard flow", () => {
     expect(container.textContent).toContain("Credentials rotated");
     expect(container.querySelector('[data-testid="next"]')).toBeNull();
   });
+  it.each(["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"])("keeps restarting both tests prominent after %s", async messageCode => {
+    await openDraft("CREATE", "oidc", true, { available: true, run: 1, providerType: "oidc", verdict: "SUSPECT", messageCode, recordedAt: now });
+    expect(button("run-probe-1").classList.contains("pf-m-primary")).toBe(true);
+    expect(button("run-probe-2").classList.contains("pf-m-secondary")).toBe(true);
+    expect(button("activate").disabled).toBe(true);
+  });
   it.each([
     ["CREATE", "saml"], ["CREATE", "oidc"], ["ROTATE_CREDENTIALS", "saml"], ["ROTATE_CREDENTIALS", "oidc"],
   ] as const)("%s %s restores the draft protocol and permits activation only after a second stable sign-in", async (purpose, protocol) => {

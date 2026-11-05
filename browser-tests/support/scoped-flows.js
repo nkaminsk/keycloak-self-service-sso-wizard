@@ -119,6 +119,9 @@ async function applyChanges(page, f, purpose) {
     : purpose === 'MAINTAIN' ? 'Your connection is updated.' : 'Your credential is current.', exact: true })).toBeVisible();
   await expect(page.getByText(/SCIM|provisioning/i)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Domain ownership', exact: true })).toHaveCount(0);
+  expect((await sessionRequest(page, f, '')).body.status).toBe('ACTIVATED');
+  expect((await sessionRequest(page, f, '/test', {})).status).toBe(409);
+  expect((await sessionRequest(page, f, '/draft', { providerType: 'oidc' })).status).toBe(409);
 }
 
 async function verifyNativeScope(f, target) {

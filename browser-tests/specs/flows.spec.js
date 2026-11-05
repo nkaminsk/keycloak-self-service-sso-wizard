@@ -52,6 +52,13 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       await activate(reopened);
       await reopened.reload();
       await expect(reopened.getByTestId('activate')).toHaveCount(0);
+      expect((await sessionRequest(reopened, f, '')).body.status).toBe('ACTIVATED');
+      expect((await sessionRequest(reopened, f, '/test', {})).status).toBe(409);
+      expect((await sessionRequest(reopened, f, '/draft', { providerType: provider })).status).toBe(409);
+      const ticket = new URLSearchParams(new URL(link.setupUrl).hash.slice(1)).get('ticket');
+      const reused = await recipient.request.post(`${f.wizard}/exchange`, { data: { ticket } });
+      expect(reused.status()).toBe(404);
+      expect((await reused.json()).errorDescription).toContain('Completed links cannot be reused');
       expect((await f.providers()).map(p => p.alias)).toEqual([alias]);
       const firstId = await applicationLogin(browser, f, alias);
       const firstUsers = await f.federation();

@@ -40,7 +40,8 @@ it("stops listening when disabled and gives restart guidance for an ended sessio
   await act(async () => root.render(<Activity client={client} enabled={false} onExpired={expired} />));
   expect(client.keepAlive).not.toHaveBeenCalled();
   await act(async () => root.render(<Activity client={client} onExpired={expired} />));
-  expect(expired).toHaveBeenCalledWith(expect.stringMatching(/original invitation.*start again/i));
+  expect(expired).toHaveBeenCalledWith(expect.stringMatching(/original invitation if setup is unfinished/i));
+  expect(expired).toHaveBeenCalledWith(expect.stringContaining("Completed links cannot be reused"));
   await act(async () => root.render(<Activity client={client} enabled={false} onExpired={expired} />));
   await act(async () => vi.advanceTimersByTime(16_000));
   await act(async () => window.dispatchEvent(new Event("pointerdown")));

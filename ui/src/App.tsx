@@ -325,6 +325,8 @@ export const App = () => {
   const strictTesting = context.requireTwoSuccessfulTests === true;
   const latestProbe = probe2 ?? probe1;
   const probeExpired = latestProbe?.recordedAt !== undefined && probeClock - latestProbe.recordedAt >= 900;
+  const restartTests = probeExpired || ["DIFFERENT_USER", "TRANSIENT_FORMAT", "TRANSIENT_CONFIRMED"].includes(latestProbe?.verdict ?? "") ||
+    ["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"].includes(latestProbe?.messageCode ?? "");
   const probeSuccessful = strictTesting
     ? isStrictProbeConfirmed(probe2, probeClock)
     : latestProbe?.available === true && latestProbe.recordedAt !== undefined && !probeExpired &&
@@ -769,12 +771,12 @@ export const App = () => {
             )}
             {redirectUri && <BrokerDetails providerType={data.providerType} redirectUri={redirectUri} updating={isRotation || isMaintenance} />}
 
-            <FormGroup className="sso-probe-card" label="Step 1: sign in once" fieldId="probe-1">
+            <FormGroup className={`sso-probe-card${probing === 1 || (!probe1 && !probe2) || restartTests ? " sso-probe-card-active" : ""}`} label="Step 1: sign in once" fieldId="probe-1">
               <p className="pf-v5-u-mb-sm">
                 Sign in with an account in your identity provider.
               </p>
               <Button
-                variant="secondary"
+                variant={(!probe1 && !probe2) || restartTests ? "primary" : "secondary"}
                 onClick={() => runProbe(1)}
                 isLoading={probing === 1}
                 isDisabled={probing !== 0 || !testUrl}
@@ -797,7 +799,7 @@ export const App = () => {
 
             {(probe1 || probe2 || probing === 2) && probe1?.verdict !== "TRANSIENT_FORMAT" && (
               <FormGroup
-                className="sso-probe-card"
+                className={`sso-probe-card${!probe2 && !restartTests ? " sso-probe-card-active" : probeSuccessful ? " sso-probe-card-complete" : ""}`}
                 label="Step 2: confirm with a second sign-in"
                 fieldId="probe-2"
               >
@@ -805,7 +807,7 @@ export const App = () => {
                   Sign in again with <strong>the same identity-provider account</strong> to compare user IDs.
                 </p>
                 {!probe2 && <Button
-                  variant="secondary"
+                  variant={restartTests ? "secondary" : "primary"}
                   onClick={() => runProbe(2)}
                   isLoading={probing === 2}
                   isDisabled={probing !== 0 || !testReauthUrl}

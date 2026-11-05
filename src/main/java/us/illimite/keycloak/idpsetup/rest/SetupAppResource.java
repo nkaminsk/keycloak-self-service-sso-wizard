@@ -593,7 +593,7 @@ public class SetupAppResource {
     static String publicDescription(IdentityProviderSetupException error) {
         return switch (error.getError()) {
             case "ambiguous_setup_session" -> "More than one setup is open. Reopen the saved URL for the connection you want to resume.";
-            case "invalid_setup_session" -> "This setup session ended. Reopen your original invitation to start again.";
+            case "invalid_setup_session" -> "This setup link or session is unavailable. Completed links cannot be reused. If setup is unfinished, reopen the original invitation or request a new link.";
             case "setup_session_in_use" -> "Setup is open in another browser. Continue there, or reopen this invitation after it becomes inactive.";
             case "untested_risk_acknowledgement_required" ->
                     "Activation without a successful test requires explicit risk acknowledgement";

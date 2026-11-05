@@ -32,6 +32,15 @@
 
 .sso-app .sso-config-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
 .sso-test-form { display: grid; gap: 20px; }
+.sso-app .sso-probe-card { border-inline-start-width: 4px; }
+.sso-app .sso-probe-card-active { background: #edf5ff; border-color: #2563eb; }
+.sso-app .sso-probe-card-active .pf-v5-c-form__label { color: #174578; font-weight: 700; }
+.sso-app .sso-probe-card-complete { background: #e8f5e9; border-color: #2f6b3c; }
+.sso-app .sso-test-form .pf-v5-c-alert.pf-m-info { background: #edf5ff; border-color: #2b6cb0; }
+.sso-app .sso-test-form .pf-v5-c-alert.pf-m-warning { background: #fff2cc; border-color: #946200; }
+.sso-app .sso-test-form .pf-v5-c-alert.pf-m-danger { background: #fde8e7; border-color: #b1382b; }
+.sso-app .sso-test-form .pf-v5-c-alert.pf-m-success { background: #e8f5e9; border-color: #2f6b3c; }
+.sso-app .sso-test-form .pf-v5-c-alert { border-inline-start-width: 4px; }
 .sso-test-form > .pf-v5-c-form { padding-top: 24px; border-top: 1px solid var(--sso-line); gap: 16px; }
 .sso-test-form > .pf-v5-c-form > p { margin: 0; }
 .sso-test-form .sso-test-requirement { align-items: center; }

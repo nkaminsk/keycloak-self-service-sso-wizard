@@ -19,6 +19,33 @@ import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupProbeR
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupProbeResult.Verdict;
 
 public class ProbeStoreTest {
+    @Test
+    public void acceptedRunPublishesSeparateDetailsWithoutChangingOrLeakingIntoProof() {
+        Map<String, Map<String, String>> values = new HashMap<>();
+        var session = ProbeDetailsStoreTest.session(values);
+        var probes = new ProbeStore(session);
+        var detailsStore = new ProbeDetailsStore(session);
+        var scope = scope("details");
+        var details = new ProbeDetails(1, org.keycloak.common.util.Time.currentTime(), "OIDC subject (sub)",
+                "raw-person-123", java.util.List.of(), false, null, null);
+        var first = probes.recordScoped(scope, 1, "oidc", null,
+                new ProbePayload("raw-person-123", "raw-email@example.test", null, true), true, null, details);
+        assertEquals(Verdict.STABLE_LIKELY, first.getVerdict());
+        assertNull(probes.read(scope).getDetails());
+        assertEquals("raw-person-123", detailsStore.read(scope).get(0).userId());
+        assertEquals("STABLE_LIKELY", detailsStore.read(scope).get(0).verdict());
+        assertNull(probes.recordScoped(scope, 1, "oidc", null,
+                new ProbePayload("different-person", null), true, null, details));
+        assertEquals(1, detailsStore.read(scope).size());
+        values.forEach((key, notes) -> {
+            if (!key.startsWith("idp-setup-probe-details:")) {
+                assertFalse(notes.toString().contains("raw-person-123"));
+                assertFalse(notes.toString().contains("raw-email@example.test"));
+            }
+        });
+        probes.remove(scope);
+        assertTrue(detailsStore.read(scope).isEmpty()); assertTrue(values.isEmpty());
+    }
     private static final String TRANSIENT = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
     private static final String PERSISTENT = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent";
 

@@ -89,3 +89,5 @@ The list accepts up to 32 existing custom fields; an empty list clears it. This 
 - `GET /admin/realms/{realm}/idp-setup-links/workspace/connections` provides the searchable connection catalogue.
 
 The bundled guide's API page documents current filters, pagination, profile selection and accepted update settings. Customer-session endpoints are driven by the recipient wizard and do not use the administrator bearer token.
+
+The session's probe result can include `details` for both sign-ins. Claims use `valueJson` (JSON text) to preserve exact values, including large numbers. These redacted previews expire after 900 seconds and are removed with their tests. Link-creation responses, activity events and notifications do not include claim values; invitation request fields are unchanged.

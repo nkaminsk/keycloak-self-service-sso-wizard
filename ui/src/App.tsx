@@ -1,5 +1,6 @@
 import { ContextHelp } from "./ContextHelp";
 import { useSetupActivity } from "./useSetupActivity";
+import { TestDetails } from "./ProbeDetails";
 import {
   ActionGroup,
   Alert,
@@ -119,19 +120,24 @@ export const App = () => {
   const [probe2, setProbe2] = useState<ProbeResult>();
   const [probing, setProbing] = useState<0 | 1 | 2>(0);
   const [probeError, setProbeError] = useState<string>();
+  const [probeNoResponse, setProbeNoResponse] = useState(false);
   const [probeClock, setProbeClock] = useState(() => Math.floor(Date.now() / 1000));
 
   // Optional links also need to offer retesting or explicit risk acceptance when proof expires.
   useEffect(() => {
     const result = probe2 ?? probe1;
-    if (result?.recordedAt === undefined) return;
-    setProbeClock(Math.floor(Date.now() / 1000));
+    if (!result) return;
+    const now = Math.floor(Date.now() / 1000);
+    setProbeClock(now);
+    const expiries = [result.recordedAt, ...(result.details ?? []).map(details => details.recordedAt)]
+      .filter((at): at is number => at !== undefined && Number.isFinite(at)).map(at => at + 900).filter(at => at > now);
+    if (!expiries.length) return;
     const timer = window.setTimeout(
       () => setProbeClock(Math.floor(Date.now() / 1000)),
-      Math.max(0, (result.recordedAt + 900) * 1000 - Date.now()),
+      Math.max(0, Math.min(...expiries) * 1000 - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [probe1, probe2]);
+  }, [probe1, probe2, probeClock]);
 
   // When a test login completes, the server redirects the popup back here with ?probe=complete (and no ticket).
   const probeComplete = useMemo(
@@ -664,6 +670,7 @@ export const App = () => {
     // Reserve the tab during the click gesture, before awaiting the first-test reset.
     const popup = window.open("about:blank", "_blank");
     if (!popup) {
+      setProbeNoResponse(true);
       setProbeError("Allow popups for this setup page, then run the sign-in test again.");
       return;
     }
@@ -672,10 +679,12 @@ export const App = () => {
     const attemptId = ++probeAttempt.current;
     const previous = probe2 ?? probe1;
     setProbeError(undefined);
+    setProbeNoResponse(false);
     setStepError(undefined);
     if (run === 1) setProbe1(undefined);
     setProbe2(undefined);
     setProbing(run);
+    let receivedResponse = false;
     try {
       if (run === 1) {
         const started = await client.startTest();
@@ -687,8 +696,10 @@ export const App = () => {
       if (probeAttempt.current !== attemptId) return;
       popup.location.replace(url);
       const result = await pollProbe(run, attemptId, popup, run === 1 ? undefined : previous);
+      receivedResponse = result !== undefined;
       if (probeAttempt.current !== attemptId) return;
       if (!result) {
+        setProbeNoResponse(true);
         setProbeError(
           "We didn't detect a completed test login. Finish signing in (and close the popup), then try again.",
         );
@@ -705,7 +716,10 @@ export const App = () => {
       if (probeAttempt.current === attemptId) setContext(refreshed);
     } catch (error: unknown) {
       popup.close();
-      if (probeAttempt.current === attemptId) setProbeError(error instanceof Error && error.message === "probe_cancelled" ? "Sign-in was cancelled. Run the test again when you are ready." : describeError(error));
+      if (probeAttempt.current === attemptId) {
+        setProbeNoResponse(!receivedResponse);
+        setProbeError(error instanceof Error && error.message === "probe_cancelled" ? "Sign-in was cancelled. Run the test again when you are ready." : describeError(error));
+      }
     } finally {
       if (probeAttempt.current === attemptId) { setProbing(0); activePopup.current = null; }
     }
@@ -795,6 +809,8 @@ export const App = () => {
                   </Alert>
                 </div>
               )}
+              {(probe1 || latestProbe?.details?.some(details => details.run === 1)) &&
+                <TestDetails details={latestProbe?.details?.find(details => details.run === 1)} now={probeClock} />}
             </FormGroup>
 
             {(probe1 || probe2 || probing === 2) && probe1?.verdict !== "TRANSIENT_FORMAT" && (
@@ -826,16 +842,19 @@ export const App = () => {
                     </Alert>
                   </div>
                 )}
+                {probe2 && <TestDetails details={latestProbe?.details?.find(details => details.run === 2)} now={probeClock} />}
               </FormGroup>
             )}
 
             {probing !== 0 && <Button variant="link" data-testid="cancel-probe" onClick={() => {
               probeAttempt.current++; activePopup.current?.close(); activePopup.current = null;
-              setProbing(0); setProbeError("Sign-in was cancelled. Run the test again when you are ready.");
+              setProbing(0); setProbeNoResponse(true); setProbeError("Sign-in was cancelled. Run the test again when you are ready.");
             }}>Cancel sign-in test</Button>}
             {context.requiredClaimsPassed === false && <Alert variant="danger" isInline title="Required claims did not pass">Send every required claim with exactly one nonempty value, then edit the draft mappings if needed and restart the tests.</Alert>}
             {probeError && (
-              <Alert variant="warning" isInline title={probeError} />
+              <Alert variant="warning" isInline title={probeError}>
+                {probeNoResponse && <TestDetails now={probeClock} noResponse />}
+              </Alert>
             )}
 
             <ActivateStep {...stepProps} />

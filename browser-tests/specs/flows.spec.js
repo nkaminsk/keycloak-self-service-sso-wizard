@@ -2,7 +2,7 @@ import { test, expect, transient } from '../support/fixtures.js';
 import { issuerPanel, issueInUi, openLink, wizardDraft, probe, activate, sessionRequest, applicationLogin } from '../support/ui.js';
 
 for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'ATTRIBUTE'], ['saml', 'FRIENDLY_ATTRIBUTE']]) {
-  test(`${provider} ${principal || 'sub'}: both UIs, strict pair, recovery, activation and account reuse`, async ({ browser, page, f }) => {
+  test(`${provider} ${principal || 'sub'}: both UIs, strict pair, recovery, activation and account reuse`, async ({ browser, page, f }, testInfo) => {
     const profile = await f.mappingProfile();
     await issuerPanel(page, f);
     const link = await issueInUi(page, f, provider, undefined, profile);
@@ -33,11 +33,29 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       await second.close();
       const proof = (await sessionRequest(wizard, f, '/probe-result')).body;
       expect(proof).toMatchObject({ run: 2, verdict: 'STABLE_CONFIRMED', subjectStable: true, sameUser: true });
+      expect(proof.details.map(details => details.run)).toEqual([1, 2]);
+      expect(proof.details.every(details => details.userId && details.sources.length)).toBe(true);
+      expect(JSON.stringify(proof.details)).toContain('person@acme.example');
+      expect(JSON.stringify(proof.details)).not.toContain(f.oidc.clientSecret);
       expect(await f.federation()).toEqual(before);
       await wizard.close();
       const reopened = await recipient.newPage();
       await reopened.goto(f.wizard);
       await expect(reopened.getByTestId('probe-2-result')).toBeVisible();
+      const panels = reopened.locator('details.sso-test-details');
+      await expect(panels).toHaveCount(2);
+      await panels.last().locator('summary').click();
+      await expect(panels.last()).toContainText('person@acme.example');
+      if (provider === 'oidc' || principal === 'SUBJECT') {
+        await reopened.locator('.sso-probe-card').last()
+          .screenshot({ path: testInfo.outputPath(`${provider}-test-details.jpg`), type: 'jpeg', quality: 90 });
+        const viewport = reopened.viewportSize();
+        await reopened.setViewportSize({ width: 390, height: 844 });
+        expect(await reopened.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await reopened.locator('.sso-probe-card').last()
+          .screenshot({ path: testInfo.outputPath(`${provider}-test-details-mobile.jpg`), type: 'jpeg', quality: 90 });
+        if (viewport) await reopened.setViewportSize(viewport);
+      }
       const another = await recipient.newPage();
       await another.goto(f.wizard);
       expect((await sessionRequest(another, f, '/probe-result')).body).toEqual(proof);
@@ -53,6 +71,7 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       await reopened.reload();
       await expect(reopened.getByTestId('activate')).toHaveCount(0);
       expect((await sessionRequest(reopened, f, '')).body.status).toBe('ACTIVATED');
+      expect((await sessionRequest(reopened, f, '/probe-result')).body.details ?? []).toEqual([]);
       expect((await sessionRequest(reopened, f, '/test', {})).status).toBe(409);
       expect((await sessionRequest(reopened, f, '/draft', { providerType: provider })).status).toBe(409);
       const ticket = new URLSearchParams(new URL(link.setupUrl).hash.slice(1)).get('ticket');

@@ -73,6 +73,10 @@ export type ProbeVerdict =
   | "TRANSIENT_CONFIRMED"
   | "DIFFERENT_USER";
 
+export type ProbeDetails = { run: number; recordedAt: number; identitySource: string; userId?: string | null;
+  sources: { label: string; claims: { name: string; friendlyName?: string | null; valueJson: string }[] }[];
+  truncated: boolean; verdict?: ProbeVerdict | null; messageCode?: string | null };
+
 export type ProbeResult = {
   available: boolean;
   run: number;
@@ -82,6 +86,7 @@ export type ProbeResult = {
   sameUser?: boolean | null;
   messageCode?: string;
   recordedAt?: number;
+  details?: ProbeDetails[];
 };
 
 export type DraftMapper = {

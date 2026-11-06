@@ -40,6 +40,19 @@
 .sso-app .sso-test-form .pf-v5-c-alert.pf-m-danger { background: #fde8e7; border-color: #b1382b; }
 .sso-app .sso-test-form .pf-v5-c-alert.pf-m-success { background: #e8f5e9; border-color: #2f6b3c; }
 .sso-app .sso-test-form .pf-v5-c-alert { border-inline-start-width: 4px; }
+.sso-test-details { margin-top: 16px; border-top: 1px solid var(--sso-line); padding-top: 12px; min-width: 0; }
+.sso-test-details > summary { cursor: pointer; font-weight: 600; }
+.sso-test-details > p, .sso-test-details > dl { margin-top: 12px; }
+.sso-test-details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
+.sso-test-details dt { font-weight: 600; }
+.sso-test-details dd { margin: 0; overflow-wrap: anywhere; }
+.sso-test-details table { width: 100%; table-layout: fixed; margin-top: 16px; border-collapse: collapse; font-size: 13px; }
+.sso-test-details caption { text-align: start; padding-bottom: 8px; font-weight: 600; }
+.sso-test-details th, .sso-test-details td { text-align: start; vertical-align: top; padding: 10px; border: 1px solid var(--sso-line); overflow-wrap: anywhere; }
+.sso-test-details th { width: 35%; }
+.sso-test-details pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.sso-test-details code { overflow-wrap: anywhere; }
+.sso-claim-friendly-name { display: block; margin-top: 4px; }
 .sso-test-form > .pf-v5-c-form { padding-top: 24px; border-top: 1px solid var(--sso-line); gap: 16px; }
 .sso-test-form > .pf-v5-c-form > p { margin: 0; }
 .sso-test-form .sso-test-requirement { align-items: center; }

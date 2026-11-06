@@ -766,6 +766,37 @@ describe("required two-test wizard flow", () => {
     expect(container.textContent).toContain("Credentials rotated");
     expect(container.querySelector('[data-testid="next"]')).toBeNull();
   });
+  it("restores both sign-ins' returned claims without altering strict activation proof", async () => {
+    const snapshot = (run: number) => ({ run, recordedAt: now, identitySource: "OIDC subject (sub)", userId: "person-123", truncated: false,
+      sources: [{ label: "ID token claims", claims: [{ name: "department", valueJson: `"Department ${run}"` }] }] });
+    await openDraft("CREATE", "oidc", true, { available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now,
+      subjectStable: true, sameUser: true, details: [snapshot(1), snapshot(2)] });
+    expect(container.querySelectorAll(".sso-test-details")).toHaveLength(2);
+    expect(container.textContent).toContain("Department 1"); expect(container.textContent).toContain("Department 2");
+    expect(button("activate").disabled).toBe(false);
+  });
+  it("expires each sign-in's displayed details at its own deadline", async () => {
+    const snapshot = (run: number, recordedAt: number) => ({ run, recordedAt, identitySource: "OIDC subject (sub)", userId: "person-123", truncated: false,
+      sources: [{ label: "ID token claims", claims: [{ name: "department", valueJson: `"Department ${run}"` }] }] });
+    await openDraft("CREATE", "oidc", true, { available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now,
+      subjectStable: true, sameUser: true, details: [snapshot(1, now - 120), snapshot(2, now)] });
+    await act(async () => vi.advanceTimersByTimeAsync(780_000));
+    expect(container.textContent).not.toContain("Department 1"); expect(container.textContent).toContain("Department 2");
+    expect(button("activate").disabled).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(container.textContent).not.toContain("Department 2"); expect(button("activate").disabled).toBe(true);
+  });
+  it("keeps a received test result distinct from a later context refresh failure", async () => {
+    const session = await openDraft("CREATE", "oidc", true, { available: true, run: 1, verdict: "STABLE_LIKELY", recordedAt: now });
+    session.setResult({ available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now + 2, subjectStable: true, sameUser: true });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => input.endsWith("/session")
+      ? Promise.resolve(json({ errorDescription: "Refresh temporarily unavailable" }, 503)) : originalFetch(input, init));
+    await act(async () => button("run-probe-2").click());
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Stable identifier confirmed"); expect(container.textContent).toContain("Refresh temporarily unavailable");
+    expect(container.textContent).not.toContain("No verified response was received");
+  });
   it.each(["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"])("keeps restarting both tests prominent after %s", async messageCode => {
     await openDraft("CREATE", "oidc", true, { available: true, run: 1, providerType: "oidc", verdict: "SUSPECT", messageCode, recordedAt: now });
     expect(button("run-probe-1").classList.contains("pf-m-primary")).toBe(true);

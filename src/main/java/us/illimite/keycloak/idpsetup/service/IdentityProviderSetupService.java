@@ -1325,7 +1325,9 @@ public class IdentityProviderSetupService {
             empty.setVerdict(IdentityProviderSetupProbeResult.Verdict.NONE);
             return empty;
         }
-        return new ProbeStore(session).read(scope);
+        IdentityProviderSetupProbeResult result = new ProbeStore(session).read(scope);
+        result.setDetails(new us.illimite.keycloak.idpsetup.probe.ProbeDetailsStore(session).read(scope));
+        return result;
     }
 
     private String configurationDigest(IdentityProviderModel provider) {

@@ -30,8 +30,8 @@ function SignInGuide({ protocol }: { protocol: "oidc" | "saml" }) {
       <GuideScreenshot src={testSignIn} caption="Example identity-provider sign-in" width={1280} height={720} />
     </details>
     <p>The test page shows missing required claims or a different account. Correct the settings or restart the check, then complete both sign-ins again. Closing the sign-in window lets you retry.</p>
-    <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
-    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 2002 : 2114} />
+    <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Use <strong>Copy JSON</strong> to copy the displayed response. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
+    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 3386 : 3060} />
     <p>A <strong>draft</strong> is the saved test version created by <strong>Create connection</strong>. It stays inactive until you choose <strong>Activate connection</strong>. When updating a connection, the current version stays live until you apply the tested changes. The sign-in confirmation lasts 15 minutes; saving changes requires fresh tests. Test sign-ins do not create or link Keycloak user accounts.</p>
     <p>After activation, try an ordinary application sign-in. Optional Support and Return links appear on the success screen when configured.</p>
   </>;
@@ -189,7 +189,7 @@ const topics: {
       <details><summary>Manual configuration and optional settings</summary><p>Manual configuration uses the issuer, authorization URL, token URL and signing-key information supplied by your provider. The UserInfo URL is optional. Advanced contains client authentication and display name settings. When editing a saved OIDC draft, its imported provider URLs are also under Advanced; leave them unchanged unless correcting an endpoint.</p></details>
       <h2>3. Map claims</h2>
       <p>OIDC uses <code>sub</code> as the account identifier. Mappings copy user details such as email and name. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved user field and <strong>Add mapping</strong>. Required mappings stay included.</p>
-      <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1265} height={1529} />
+      <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1459} height={1545} />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. A saved client secret stays hidden and is kept unless you choose <strong>Replace saved client secret</strong>. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft.</p>
       <SignInGuide protocol="oidc" />
     </>,
@@ -211,7 +211,7 @@ const topics: {
       <h2>3. Map claims</h2>
       <p>Choose a stable <strong>Subject NameID</strong> or an identity attribute that uniquely identifies the same account across sign-ins. A transient NameID needs a separate stable identity attribute.</p>
       <p>Review the prefilled user fields. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved field and <strong>Add mapping</strong>. Email or username mappings do not replace the account identifier.</p>
-      <GuideScreenshot src={samlMappings} caption="SAML: stable account identity and approved user-field mappings" width={1265} height={1635} />
+      <GuideScreenshot src={samlMappings} caption="SAML: stable account identity and approved user-field mappings" width={1459} height={1651} />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft. A downloadable SP metadata URL is also available on the test screen.</p>
       <SignInGuide protocol="saml" />
     </>,

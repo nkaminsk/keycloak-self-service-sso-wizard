@@ -43,8 +43,9 @@ export const ActivateStep = ({ context, data, update, errors, probeSuccessful }:
               onChange={(_event, checked) => update({ hideOnLogin: checked })}
             />
             <ContextHelp label="sign-in access">
-              Access follows your identity provider, Keycloak and application policies.
-              Activation enables the connection. Test sign-ins do not create or link user accounts.
+              Hide this connection’s sign-in button on the Keycloak login page. Applications can still
+              send users directly to this connection.
+              {context.organizationScoped && " Organization-scoped connections also follow Keycloak’s organization visibility rules."}
             </ContextHelp>
           </div>
         </FormGroup>

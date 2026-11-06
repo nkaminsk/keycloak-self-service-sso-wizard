@@ -796,6 +796,21 @@ describe("required two-test wizard flow", () => {
     expect(container.textContent).toContain("Stable identifier confirmed"); expect(container.textContent).toContain("Refresh temporarily unavailable");
     expect(container.textContent).not.toContain("No verified response was received");
   });
+  it("treats the first SAML sign-in as progress and clears the pending message after confirmation", async () => {
+    const session = await openDraft("CREATE", "saml", true, { available: true, run: 1, providerType: "saml", verdict: "SUSPECT", messageCode: "second_login_required", recordedAt: now });
+    const first = () => container.querySelector('[data-testid="probe-1-result"]')!;
+    expect(first().querySelector(".pf-m-warning")).toBeNull();
+    expect(first().textContent).toContain("First sign-in received");
+    expect(button("run-probe-2").disabled).toBe(false);
+    expect(button("activate").disabled).toBe(true);
+    session.setResult({ available: true, run: 2, providerType: "saml", verdict: "STABLE_CONFIRMED", messageCode: "stable_confirmed", subjectStable: true, sameUser: true, recordedAt: now + 2 });
+    await act(async () => button("run-probe-2").click());
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(first().textContent).not.toContain("Sign in again");
+    expect(container.querySelector(".sso-probe-card-complete")).toBeNull();
+    expect(container.querySelector('[data-testid="probe-2-result"] .pf-m-success')).not.toBeNull();
+    expect(button("activate").disabled).toBe(false);
+  });
   it.each(["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"])("keeps restarting both tests prominent after %s", async messageCode => {
     await openDraft("CREATE", "oidc", true, { available: true, run: 1, providerType: "oidc", verdict: "SUSPECT", messageCode, recordedAt: now });
     expect(button("run-probe-1").classList.contains("pf-m-primary")).toBe(true);

@@ -21,7 +21,6 @@ import {
   SetupApiError,
   type ActivationRequest,
   type ProbeResult,
-  type ProbeVerdict,
   type SetupContext,
   type DraftView,
   type DraftRequest,
@@ -739,7 +738,7 @@ export const App = () => {
                 {isRotation ? "Test the replacement credential" : isMaintenance ? "Test the connection updates" : "Test the connection"}
                 <ContextHelp label="saved test connection">A draft is the saved test version. It stays inactive until you activate it. Saving changes clears earlier test results. When updating a connection, the current version stays live until you apply the tested changes.</ContextHelp>
               </Title>
-              {context.allowDraftCorrections && draftView && <Button variant="link" isDisabled={busy || probing !== 0} onClick={() => editDraft(IDP_STEP)}>Edit draft settings</Button>}
+              {context.allowDraftCorrections && draftView && <Button variant="secondary" isDisabled={busy || probing !== 0} onClick={() => editDraft(IDP_STEP)}>Edit draft settings</Button>}
             </div>
             {testStartupFailed && (
               <Button variant="secondary" isDisabled={busy} onClick={() => void startSavedTest()}>
@@ -769,7 +768,7 @@ export const App = () => {
             )}
             {redirectUri && <BrokerDetails providerType={data.providerType} redirectUri={redirectUri} updating={isRotation || isMaintenance} />}
 
-            <FormGroup className={`sso-probe-card${probing === 1 || (!probe1 && !probe2) || restartTests ? " sso-probe-card-active" : ""}`} label="Step 1: sign in once" fieldId="probe-1">
+            <FormGroup className={`sso-probe-card${probing === 1 || (!probe1 && !probe2) || restartTests ? " sso-probe-card-active" : ""}`} label="Step 1: Sign In Once" fieldId="probe-1">
               <p className="pf-v5-u-mb-sm">
                 Sign in with an account in your identity provider.
               </p>
@@ -785,11 +784,12 @@ export const App = () => {
               {probe1 && (
                 <div className="pf-v5-u-mt-md" data-testid="probe-1-result">
                   <Alert
-                    variant={verdictVariant(probe1.verdict)}
+                    variant={verdictVariant(probe1)}
                     isInline
                     title={verdictTitle(probe1)}
                   >
-                    {verdictMessage(probe1.messageCode)}
+                    {probe2?.verdict === "STABLE_CONFIRMED" && ["second_login_required", "oidc_stable_likely"].includes(probe1.messageCode ?? "")
+                      ? "This response was compared with your second sign-in below." : verdictMessage(probe1.messageCode)}
                   </Alert>
                 </div>
               )}
@@ -799,8 +799,8 @@ export const App = () => {
 
             {(probe1 || probe2 || probing === 2) && probe1?.verdict !== "TRANSIENT_FORMAT" && (
               <FormGroup
-                className={`sso-probe-card${!probe2 && !restartTests ? " sso-probe-card-active" : probeSuccessful ? " sso-probe-card-complete" : ""}`}
-                label="Step 2: confirm with a second sign-in"
+                className={`sso-probe-card${!probe2 && !restartTests ? " sso-probe-card-active" : ""}`}
+                label="Step 2: Confirm With a Second Sign-In"
                 fieldId="probe-2"
               >
                 <p className="pf-v5-u-mb-sm">
@@ -818,7 +818,7 @@ export const App = () => {
                 {probe2 && (
                   <div className="pf-v5-u-mt-md" data-testid="probe-2-result">
                     <Alert
-                      variant={verdictVariant(probe2.verdict)}
+                      variant={verdictVariant(probe2)}
                       isInline
                       title={verdictTitle(probe2)}
                     >
@@ -1007,9 +1007,10 @@ function fieldId(field: string): string | undefined {
 }
 
 function verdictVariant(
-  verdict: ProbeVerdict,
+  result: ProbeResult,
 ): "success" | "info" | "warning" | "danger" {
-  switch (verdict) {
+  if (result.messageCode === "second_login_required") return "info";
+  switch (result.verdict) {
     case "STABLE_CONFIRMED":
       return "success";
     case "STABLE_LIKELY":
@@ -1026,6 +1027,7 @@ function verdictVariant(
 }
 
 function verdictTitle(result: ProbeResult): string {
+  if (result.messageCode === "second_login_required") return "First sign-in received";
   switch (result.verdict) {
     case "STABLE_CONFIRMED":
       return "Stable identifier confirmed";

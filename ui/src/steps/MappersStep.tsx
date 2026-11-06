@@ -60,7 +60,7 @@ export const MappersStep = ({ context, data, update, errors }: StepProps) => {
         <div className="sso-mapping-grid">
           <FormGroup label={`Provider source (${oidc ? "claim" : "SAML attribute"})`} fieldId={`rule-${rule.id}`} isRequired={rule.required}>
             <TextInput id={`rule-${rule.id}`} isRequired={rule.required} aria-required={rule.required} aria-label={`${rule.label} source`} aria-describedby={message ? errorId : undefined} aria-invalid={Boolean(message)} validated={message ? "error" : "default"} value={selected?.attributeName ?? ""} isDisabled={!selected && !rule.required || !rule.sourceEditable} placeholder={source?.name} onChange={(_event, value) => selected ? setMapper(index, { attributeName: value }) : update({ mappers: [...data.mappers, { name: rule.label, userAttribute: rule.target, attributeName: value, sourceKind: source?.kind }] })} />
-          </FormGroup><span aria-hidden="true">→</span><FormGroup label="Keycloak user field" fieldId={`rule-${rule.id}-target`}><TextInput id={`rule-${rule.id}-target`} aria-label={`${rule.label} Keycloak user field`} aria-describedby={message ? errorId : undefined} aria-invalid={Boolean(message)} value={rule.target} readOnly /></FormGroup>
+          </FormGroup><span aria-hidden="true">→</span><div className="pf-v5-c-form__group"><span id={`rule-${rule.id}-target-label`} className="pf-v5-c-form__label">Keycloak user field</span><output id={`rule-${rule.id}-target`} className="sso-mapping-target" aria-labelledby={`rule-${rule.id}-target-label`} tabIndex={-1}><code>{rule.target}</code></output></div>
         </div>{message && <p className="sso-field-error" id={errorId}>{message}</p>}
       </section></StackItem>;
     })}

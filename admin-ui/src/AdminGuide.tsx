@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AppFrame } from "./AppFrame";
 import "./guide.css";
-import oidcRegistration from "./guide-images/oidc-registration.jpg";
-import connectionTypes from "./guide-images/connection-type-choices.jpg";
-import setupPageBranding from "./guide-images/setup-page-branding.jpg";
-import oidcConfiguration from "./guide-images/oidc-configuration.jpg";
-import oidcMappings from "./guide-images/oidc-mappings.jpg";
-import oidcTests from "./guide-images/oidc-tests.jpg";
-import samlRegistration from "./guide-images/saml-registration.jpg";
-import samlConfiguration from "./guide-images/saml-configuration.jpg";
-import samlMappings from "./guide-images/saml-mappings.jpg";
-import samlTests from "./guide-images/saml-tests.jpg";
-import testSignIn from "./guide-images/test-sign-in.jpg";
+import oidcRegistration from "./guide-images/oidc-registration.png";
+import connectionTypes from "./guide-images/connection-type-choices.png";
+import setupPageBranding from "./guide-images/setup-page-branding.png";
+import oidcConfiguration from "./guide-images/oidc-configuration.png";
+import oidcMappings from "./guide-images/oidc-mappings.png";
+import oidcTests from "./guide-images/oidc-tests.png";
+import samlRegistration from "./guide-images/saml-registration.png";
+import samlConfiguration from "./guide-images/saml-configuration.png";
+import samlMappings from "./guide-images/saml-mappings.png";
+import samlTests from "./guide-images/saml-tests.png";
+import testSignIn from "./guide-images/test-sign-in.png";
 
 function GuideScreenshot({ src, caption, width, height }: { src: string; caption: string; width: number; height: number }) {
   return <figure className="guide-screenshot">
@@ -26,12 +26,12 @@ function SignInGuide({ protocol }: { protocol: "oidc" | "saml" }) {
     <p>Choose <strong>Run test login</strong> and sign in at your identity provider. When two tests are required, choose <strong>Run second test login</strong> and use the same account. Both must return the same user ID.</p>
     <details>
       <summary>What does the sign-in window look like?</summary>
-      <p>Your provider supplies this page. This screenshot shows the local demo provider asking the same account to sign in again.</p>
-      <GuideScreenshot src={testSignIn} caption="Example identity-provider sign-in" width={1280} height={720} />
+      <p>Your provider supplies this page. This example shows the same account being asked to sign in again.</p>
+      <GuideScreenshot src={testSignIn} caption="Example identity-provider sign-in" width={1440} height={1000} />
     </details>
     <p>The test page shows missing required claims or a different account. Correct the settings or restart the check, then complete both sign-ins again. Closing the sign-in window lets you retry.</p>
     <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Use <strong>Copy JSON</strong> to copy the displayed response. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
-    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 3386 : 3060} />
+    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1440} height={protocol === "oidc" ? 3386 : 3060} />
     <p>A <strong>draft</strong> is the saved test version created by <strong>Create connection</strong>. It stays inactive until you choose <strong>Activate connection</strong>. When updating a connection, the current version stays live until you apply the tested changes. The sign-in confirmation lasts 15 minutes; saving changes requires fresh tests. Test sign-ins do not create or link Keycloak user accounts.</p>
     <p>After activation, try an ordinary application sign-in. Optional Support and Return links appear on the success screen when configured.</p>
   </>;
@@ -181,15 +181,15 @@ const topics: {
       <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
       <h2>1. Create application</h2>
       <p>Create a confidential OpenID Connect application at your provider. Copy the exact <strong>Redirect URI / callback URL</strong> shown here into its allowed callbacks. Use Authorization Code; Keycloak exchanges the code on the server.</p>
-      <GuideScreenshot src={oidcRegistration} caption="OIDC: register the callback before entering credentials" width={1265} height={824} />
+      <GuideScreenshot src={oidcRegistration} caption="OIDC: register the callback before entering credentials" width={1440} height={1000} />
       <h2>2. Configure connection</h2>
       <p>Enter the <strong>OpenID configuration URL</strong>, <strong>Client ID</strong> and <strong>Client secret</strong>. If your invitation uses another authentication method, supply the credential it asks for. Fields marked <strong>*</strong> are required.</p>
       <p><strong>Automatic</strong> imports provider endpoints when you choose Next. You can upload or paste the configuration document instead. Most setups can leave <strong>Advanced</strong> closed.</p>
-      <GuideScreenshot src={oidcConfiguration} caption="OIDC: discovery URL and application credentials" width={1265} height={1380} />
+      <GuideScreenshot src={oidcConfiguration} caption="OIDC: discovery URL and application credentials" width={1440} height={1380} />
       <details><summary>Manual configuration and optional settings</summary><p>Manual configuration uses the issuer, authorization URL, token URL and signing-key information supplied by your provider. The UserInfo URL is optional. Advanced contains client authentication and display name settings. When editing a saved OIDC draft, its imported provider URLs are also under Advanced; leave them unchanged unless correcting an endpoint.</p></details>
       <h2>3. Map claims</h2>
       <p>OIDC uses <code>sub</code> as the account identifier. Mappings copy user details such as email and name. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved user field and <strong>Add mapping</strong>. Required mappings stay included.</p>
-      <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1459} height={1545} />
+      <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1440} height={1545} />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. A saved client secret stays hidden and is kept unless you choose <strong>Replace saved client secret</strong>. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft.</p>
       <SignInGuide protocol="oidc" />
     </>,
@@ -203,15 +203,15 @@ const topics: {
       <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
       <h2>1. Create application</h2>
       <p>Register a SAML application at your provider. Copy both the <strong>Assertion consumer service (ACS) URL</strong> and <strong>SP entity ID / Audience URI</strong> exactly as shown.</p>
-      <GuideScreenshot src={samlRegistration} caption="SAML: register the ACS URL and Audience URI first" width={1265} height={870} />
+      <GuideScreenshot src={samlRegistration} caption="SAML: register the ACS URL and Audience URI first" width={1440} height={1000} />
       <h2>2. Configure connection</h2>
       <p>Under <strong>Automatic</strong>, enter the provider's <strong>SAML metadata URL</strong>. You can upload or paste its metadata XML instead. Choose Next to import it. Fields marked <strong>*</strong> are required.</p>
-      <GuideScreenshot src={samlConfiguration} caption="SAML: automatic configuration from a metadata URL" width={1265} height={1028} />
+      <GuideScreenshot src={samlConfiguration} caption="SAML: automatic configuration from a metadata URL" width={1440} height={1028} />
       <details><summary>Manual configuration and Advanced</summary><p>If your provider has no metadata, choose <strong>Manual</strong> and enter its entity ID, sign-on URL and public signing certificate. Under Advanced, you can select request signing and HTTP Redirect or POST when needed. Signing required by imported metadata stays enforced. Most setups can keep the defaults.</p></details>
       <h2>3. Map claims</h2>
       <p>Choose a stable <strong>Subject NameID</strong> or an identity attribute that uniquely identifies the same account across sign-ins. A transient NameID needs a separate stable identity attribute.</p>
       <p>Review the prefilled user fields. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved field and <strong>Add mapping</strong>. Email or username mappings do not replace the account identifier.</p>
-      <GuideScreenshot src={samlMappings} caption="SAML: stable account identity and approved user-field mappings" width={1459} height={1651} />
+      <GuideScreenshot src={samlMappings} caption="SAML: stable account identity and approved user-field mappings" width={1440} height={1651} />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft. A downloadable SP metadata URL is also available on the test screen.</p>
       <SignInGuide protocol="saml" />
     </>,
@@ -397,17 +397,29 @@ const topics: {
           obtaining the token. It supplies the required Admin API audience; it grants no
           permissions. Missing scope or audience returns HTTP 401.
         </p>
+        <details>
+          <summary>Get a backend access token</summary>
+          <p>Enable client authentication and service accounts on your automation client. Keep its standard <code>roles</code> scope and add <code>kc-admin-api</code> as a default or optional scope. For native realm administration, assign the <code>realm-management</code> client roles <code>manage-realm</code> and <code>manage-identity-providers</code>. Delegated organization issuers use the existing <code>manage-idp-setup-links</code> realm role and native management permission for each affected organization.</p>
+          <pre className="guide-code"><code>{String.raw`curl --request POST \
+  'https://sso.northstar.example/realms/customer-portal/protocol/openid-connect/token' \
+  --header 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode 'grant_type=client_credentials' \
+  --data-urlencode 'client_id=YOUR_BACKEND_CLIENT_ID' \
+  --data-urlencode 'client_secret=YOUR_BACKEND_CLIENT_SECRET' \
+  --data-urlencode 'scope=kc-admin-api'`}</code></pre>
+          <p>Use the returned <code>access_token</code> in the API request below. Keep this token and the automation client’s secret on your backend. The customer receives only the setup URL and enters their identity-provider settings in the wizard.</p>
+        </details>
         <h2>Create a link for one organization</h2>
         <p>
           Put the realm’s <strong>name</strong> in the URL. Put the organization’s native ID in the
-          JSON body. Here, <code>partner-demo</code> is the realm name.
+          JSON body. Here, <code>customer-portal</code> is the realm name.
         </p>
         <pre className="guide-code">
-          <code>{`POST /admin/realms/partner-demo/idp-setup-links
-Authorization: Bearer <access-token>
-Content-Type: application/json
-
-{"organizationId":"<org-id>"}`}</code>
+          <code>{String.raw`curl --request POST \
+  'https://sso.northstar.example/admin/realms/customer-portal/idp-setup-links' \
+  --header 'Authorization: Bearer YOUR_ACCESS_TOKEN' \
+  --header 'Content-Type: application/json' \
+  --data '{"organizationIds":["YOUR_ORGANIZATION_ID"]}'`}</code>
         </pre>
         <h2>Create one shared connection for several organizations</h2>
         <p>Use the same endpoint and headers. Replace the body with:</p>
@@ -428,6 +440,11 @@ Content-Type: application/json
             that URL privately to the customer administrator. It is returned once; listing links
             cannot recover it.
           </p>
+          <pre className="guide-code"><code>{`{
+  "id": "6a7eb764-3696-46f0-ac87-e7779e398522",
+  "status": "ACTIVE",
+  "setupUrl": "https://sso.northstar.example/realms/customer-portal/idp-setup#ticket=EXAMPLE_ONE_TIME_TICKET"
+}`}</code></pre>
         </div>
         <h2>Choose optional rules</h2>
         <p>
@@ -597,7 +614,7 @@ Content-Type: application/json
         </details>
         <h2>Add organizations to a saved connection</h2>
         <pre className="guide-code">
-          <code>{`POST /admin/realms/partner-demo/idp-setup-links/connections/<immutable-provider-id>/organizations
+          <code>{`POST /admin/realms/customer-portal/idp-setup-links/connections/<immutable-provider-id>/organizations
 Authorization: Bearer <access-token>
 Content-Type: application/json
 
@@ -610,7 +627,7 @@ Content-Type: application/json
         </p>
         <h2>List active setup links</h2>
         <pre className="guide-code">
-          <code>{`GET /admin/realms/partner-demo/idp-setup-links?activeOnly=true&first=0&max=50`}</code>
+          <code>{`GET /admin/realms/customer-portal/idp-setup-links?activeOnly=true&first=0&max=50`}</code>
         </pre>
         <p>
           This includes unexpired invitations waiting to start, being configured or being tested.
@@ -620,7 +637,7 @@ Content-Type: application/json
         <h2>Find the IDs</h2>
         <p>Under the same API base, use these authenticated discovery requests:</p>
         <pre className="guide-code">
-          <code>{`GET /organizations?search=acme&first=0&max=20
+          <code>{`GET /organizations?search=northstar&first=0&max=20
 GET /connections?organizationId=<org-id>&first=0&max=50
 GET /profiles?organizationId=<org-id>&first=0&max=50`}</code>
         </pre>

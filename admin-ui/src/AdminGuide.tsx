@@ -31,7 +31,7 @@ function SignInGuide({ protocol }: { protocol: "oidc" | "saml" }) {
     </details>
     <p>The test page shows missing required claims or a different account. Correct the settings or restart the check, then complete both sign-ins again. Closing the sign-in window lets you retry.</p>
     <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
-    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 1921 : 2033} />
+    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 2002 : 2114} />
     <p>A <strong>draft</strong> is the saved test version created by <strong>Create connection</strong>. It stays inactive until you choose <strong>Activate connection</strong>. When updating a connection, the current version stays live until you apply the tested changes. The sign-in confirmation lasts 15 minutes; saving changes requires fresh tests. Test sign-ins do not create or link Keycloak user accounts.</p>
     <p>After activation, try an ordinary application sign-in. Optional Support and Return links appear on the success screen when configured.</p>
   </>;

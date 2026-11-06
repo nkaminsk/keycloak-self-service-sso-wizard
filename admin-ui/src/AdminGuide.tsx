@@ -391,6 +391,12 @@ const topics: {
           Your backend uses the same permissions as the admin panel. Send a Keycloak access token
           authorized for the realm and every organization affected by the request.
         </p>
+        <p>
+          On Keycloak 26.8.2, add the built-in <code>kc-admin-api</code> client scope to
+          your backend client as a default scope, or request it as an optional scope when
+          obtaining the token. It supplies the required Admin API audience; it grants no
+          permissions. Missing scope or audience returns HTTP 401.
+        </p>
         <h2>Create a link for one organization</h2>
         <p>
           Put the realm’s <strong>name</strong> in the URL. Put the organization’s native ID in the

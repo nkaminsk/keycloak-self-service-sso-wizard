@@ -2,6 +2,8 @@
 
 Use a Keycloak administrator or service account with the required native realm/organization permissions. The realm name is in the path; organization IDs are in the request body. An invitation cannot grant authority the issuer does not have.
 
+Keycloak 26.8.2 also requires the native `kc-admin-api` scope and the realm Admin API audience in administrator access tokens. Add the built-in `kc-admin-api` client scope to your backend client as a default scope, or as an optional scope requested when obtaining the token. Its mapper supplies the audience. This does not grant roles or organization permissions. Missing scope or audience returns HTTP 401.
+
 ```http
 POST /admin/realms/{realm}/idp-setup-links
 Authorization: Bearer <access-token>

@@ -29,9 +29,11 @@ test('master and delegated panels preserve realm/organization boundaries', async
 test('excluded OAuth client scope denies every administrative operation despite user FGAP', async ({ f }) => {
   const client = await f.client(f.realm, { clientId: 'restricted-client', protocol: 'openid-connect', enabled: true,
     publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: true, fullScopeAllowed: false,
-    defaultClientScopes: [], optionalClientScopes: [] });
+    defaultClientScopes: ['kc-admin-api'], optionalClientScopes: [] });
   const excluded = await f.loginToken(f.realm, 'issuer', password, client.clientId);
   const claims = JSON.parse(Buffer.from(excluded.split('.')[1], 'base64url'));
+  expect(claims.scope.split(' ')).toContain('kc-admin-api');
+  expect([].concat(claims.aud || [])).toContain(`${f.base}/admin/realms/${f.realm}`);
   expect(claims.realm_access?.roles || []).not.toContain('manage-idp-setup-links');
   // Native organization FGAP succeeds with the SAME token: this is not denial caused by missing org permission.
   await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}`, { token: excluded });

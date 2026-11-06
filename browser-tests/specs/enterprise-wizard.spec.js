@@ -165,7 +165,9 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   const expectedSource = provider === 'oidc' ? 'employeeId' : 'urn:fixture:employee';
   await expect(source).toHaveValue('employeeId');
   await source.fill(expectedSource);
-  await expect(page.getByRole('textbox', { name: 'employeeId Keycloak user field' })).toHaveAttribute('readonly', '');
+  const mapping = page.getByRole('region', { name: 'employeeId mapping', exact: true });
+  await expect(mapping.getByRole('status', { name: 'Keycloak user field', exact: true })).toHaveText('employeeId');
+  await expect(mapping.getByRole('textbox')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Add mapping', exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

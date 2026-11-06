@@ -41,7 +41,7 @@ export function actionTokenUrl(raw, f) {
 export async function waitForApplicationCallback(page, f, { cursor, email, timeout = 30_000 }) {
   const callback = new URL(`${f.base}/app-callback`);
   const deadline = Date.now() + timeout;
-  let followed = false;
+  let followed = false, navigationFailed = false;
   do {
     const current = new URL(page.url());
     if (current.origin === callback.origin && current.pathname === callback.pathname) return;
@@ -52,12 +52,14 @@ export async function waitForApplicationCallback(page, f, { cursor, email, timeo
         const action = actionTokenUrl(message.raw, f);
         followed = true; // Never replay a consumed token, even if native sign-in fails.
         // Preserve the original browser authentication session so Keycloak resumes its broker flow.
-        try { await page.goto(action); }
-        catch { throw new Error('Native email verification navigation failed'); }
+        try { await page.goto(action, { waitUntil: 'commit' }); }
+        // Native verification can interrupt this navigation while resuming the broker flow.
+        catch { navigationFailed = true; }
         continue;
       }
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   } while (Date.now() < deadline);
-  throw new Error('Application sign-in did not reach its callback after native email verification');
+  throw new Error(navigationFailed ? 'Native email verification navigation failed before application callback'
+    : 'Application sign-in did not reach its callback after native email verification');
 }

@@ -154,3 +154,44 @@ test('application completion rejects a fresh foreign action before browser navig
   }), /Unexpected native verification action/);
   assert.equal(navigations, 0);
 });
+
+test('application completion waits for the exact callback after interrupted native action navigation', async t => {
+  const callback = `${fixture.base}/app-callback?code=real-code&state=original-state`;
+  let location = `${fixture.base}/verify-email`, continuation;
+  const visited = [];
+  t.after(() => clearTimeout(continuation));
+  const page = { url: () => location, goto: async (url, options) => {
+    visited.push({ url, options });
+    continuation = setTimeout(() => { location = callback; }, 25);
+    throw new Error(`Navigation to ${action} interrupted by native first-broker-login`);
+  } };
+  const f = { ...fixture, stack: { mailbox: async () => ({ cursor: 1,
+    messages: [{ id: 1, to: ['person@acme.example'], raw: plain(action) }] }) } };
+  await waitForApplicationCallback(page, f, { cursor: 0, email: 'person@acme.example', timeout: 1000 });
+  assert.deepEqual(visited, [{ url: action, options: { waitUntil: 'commit' } }]);
+  assert.equal(location, callback);
+});
+
+for (const [outcome, destination] of [
+  ['stays on verification', `${fixture.base}/verify-email`],
+  ['reaches a foreign-origin callback', 'http://attacker.example/auth/app-callback?code=wrong-code'],
+  ['reaches a wrong-path callback', `${fixture.base}/other-callback?code=wrong-code`],
+]) {
+  test(`application completion times out without replay when interrupted navigation ${outcome}`, async () => {
+    let navigations = 0;
+    let location = `${fixture.base}/verify-email`;
+    const page = { url: () => location, goto: async () => {
+      navigations++; location = destination;
+      throw new Error(`Navigation to ${action} interrupted by native first-broker-login`);
+    } };
+    const f = { ...fixture, stack: { mailbox: async () => ({ cursor: 1,
+      messages: [{ id: 1, to: ['person@acme.example'], raw: plain(action) }] }) } };
+    const started = Date.now();
+    await assert.rejects(waitForApplicationCallback(page, f, {
+      cursor: 0, email: 'person@acme.example', timeout: 25,
+    }), error => error.message === 'Native email verification navigation failed before application callback'
+      && !error.message.includes('synthetic-token'));
+    assert.ok(Date.now() - started >= 25, 'navigation errors must wait for the callback deadline');
+    assert.equal(navigations, 1);
+  });
+}

@@ -44,6 +44,7 @@ export async function issuerPanel(page, f, master = false) {
 export async function selectWorkspaceRealm(page, realm, scope = page) {
   const picker = scope.getByRole('combobox', { name: 'Realm', exact: true });
   const realmScope = scope.getByRole('radio', { name: /^Realm (profiles|settings)$/ });
+  await expect(picker.or(realmScope).first()).toBeVisible();
   if (await realmScope.count()) await realmScope.check();
   await picker.fill(realm);
   const escaped = realm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

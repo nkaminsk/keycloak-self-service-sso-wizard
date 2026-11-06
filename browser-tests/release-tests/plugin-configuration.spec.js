@@ -11,8 +11,8 @@ const test = productTest.extend({
 });
 
 test('owner configuration is live on both nodes and reveals only configured secret indicators', async ({ f }) => {
-  expect(await f.call(`${f.links}/access`)).toEqual({ platformOwner: true });
-  expect(await f.call(`${f.links}/access`, { token: f.delegatedToken })).toEqual({ platformOwner: false });
+  expect(await f.call(`${f.links}/access`)).toEqual({ platformOwner: true, realmWideAllowed: true, organizationsEnabled: true });
+  expect(await f.call(`${f.links}/access`, { token: f.delegatedToken })).toEqual({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true });
   await f.call(`${f.links}/configuration`, { token: f.delegatedToken, status: 403 });
   const config = await f.call(`${f.links}/configuration`);
   expect(config).toMatchObject({ schemaVersion: 1, keycloakVersion: '26.8.2', realmName: f.realm,

@@ -80,7 +80,14 @@ test('guide teaches the minimal API without an administrator login', async ({ pa
   const topics = page.getByRole('navigation', { name: 'Guide topics' });
   await topics.getByRole('link', { name: 'API', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'API', exact: true })).toBeVisible();
-  await expect(page.locator('.guide-code').first()).toContainText('organizationId');
+  const creationExample = page.locator('.guide-code:visible').filter({ hasText: 'curl --request POST' }).first();
+  await expect(creationExample).toBeVisible();
+  await expect(creationExample).toContainText('"organizationIds"');
+  const tokenInstructions = page.locator('details').filter({ has: page.getByText('Get a backend access token', { exact: true }) });
+  await expect(tokenInstructions).not.toHaveAttribute('open', '');
+  await tokenInstructions.locator('summary').click();
+  await expect(tokenInstructions.locator('.guide-code')).toBeVisible();
+  await expect(tokenInstructions.locator('.guide-code')).toContainText('grant_type=client_credentials');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Start here', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

@@ -37,7 +37,7 @@ jobs:
           npm --prefix admin-ui ci
           npm --prefix ui run verify
           npm --prefix admin-ui run verify
-          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs
+          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
           node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
       - name: Verify Java boundaries and package
         run: |

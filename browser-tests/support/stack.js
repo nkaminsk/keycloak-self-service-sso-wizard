@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { tlsProxy } from './tls.js';
+import { readMailbox } from './native-email.js';
 import net from 'node:net';
 const exec = promisify(execFile);
 const cwd = fileURLToPath(new URL('..', import.meta.url));
@@ -52,7 +53,7 @@ export async function startStack({ webhooks = false, database = process.env.IDP_
     const { stdout: providerHash } = await compose('exec', '-T', 'keycloak', 'sha256sum', `/opt/keycloak/providers/${providerFilename}`);
     if (!/^[a-f0-9]{64}\s/.test(providerHash)) throw new Error('Could not verify running provider JAR');
     console.log(`Running provider JAR SHA256 ${providerHash.split(/\s/)[0]}`);
-    return { base, path, project, compose, image: identity.trim(), stop: async () => {
+    return { base, path, project, compose, mailbox: () => readMailbox(compose), image: identity.trim(), stop: async () => {
       try { await compose('down', '-v', '--remove-orphans'); } finally { if (proxy) await proxy.close(); }
     },
       restart: async () => { await compose('restart', 'keycloak'); await ready(base); } };

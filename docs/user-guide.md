@@ -44,6 +44,8 @@ Open **Test details** under either result to inspect the user ID and all returne
 
 Saving the configuration prepares a test connection. Activation makes it available for ordinary application sign-in. After activation, verify your application's normal login separately.
 
+Keycloak can require email verification during normal organization sign-in. Your administrator configures that in Keycloak; setup-link tests do not create users or send verification emails.
+
 ## Profiles and settings
 
 In **Profiles → Edit → Setup page branding**, set the brand name, logo, accent/button color, header color and optional welcome heading/message. Header text switches to black or white for readability. Choose a logo that suits the header color; transparent PNGs display without a background box. Share an instance profile across realms or choose a realm profile for different branding. Each invitation keeps the profile version used when it was issued; edits affect new invitations. Native and external identity-provider sign-in pages keep their own themes.

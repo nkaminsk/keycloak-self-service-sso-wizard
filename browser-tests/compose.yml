@@ -1,5 +1,14 @@
 # Disposable acceptance environment. Never uses the interactive demo's database or project.
 services:
+  mail:
+    image: node:24-alpine
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    volumes: ['./support/mailbox.mjs:/fixture/mailbox.mjs:ro']
+    command: [node, /fixture/mailbox.mjs]
   postgres:
     image: postgres:16-alpine
     environment:
@@ -20,6 +29,8 @@ services:
     image: ${IDP_BROWSER_IMAGE:-keycloak-self-service-sso-wizard:browser-candidate}
     command: [start, --optimized]
     depends_on:
+      mail:
+        condition: service_started
       postgres:
         condition: service_healthy
     environment:

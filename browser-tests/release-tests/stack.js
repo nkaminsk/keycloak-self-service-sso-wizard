@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { readMailbox } from '../support/native-email.js';
 
 const exec = promisify(execFile);
 const cwd = fileURLToPath(new URL('..', import.meta.url));
@@ -94,7 +95,7 @@ export async function releaseStack({ cluster = false, exchangeLimit = 10000, ses
     if (cluster) { await startNode(2); await waitView([1, 2], 2); }
     if (outbox && cluster) await compose('--profile', 'second-node', 'up', '-d', 'receiver2');
     console.log(`Release fixture ${project}; image ${image}; nodes ${cluster ? 2 : 1}; origin ${origin}`);
-    return { base: origin, path: '', project, sql, compose, logs, waitView, stopNodes, startNode, stop,
+    return { base: origin, path: '', project, sql, compose, mailbox: () => readMailbox(compose), logs, waitView, stopNodes, startNode, stop,
       selectNode: node => { if (![1, 2].includes(node)) throw new Error('Unknown fixture node'); selected = node; },
       counts: () => [...counts],
       killNode: async node => { await compose('kill', '-s', 'SIGKILL', `node${node}`); },

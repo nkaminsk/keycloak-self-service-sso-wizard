@@ -187,29 +187,27 @@ test('retention expires old backlog and preserves referenced history and live le
   expect(foreign.expired).toBe(0); expect(foreign.leased).toBe(0);
 });
 
-test('owner UI explains delivery history and loads only the selected organization health', async ({ page, f, stack }) => {
+test('owner activity shows the realm notification destination and filters organization scope', async ({ page, f }) => {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const target = await hook(f);
-  await seed(f, stack, target.id, 1, { nextAt: seconds() + day });
+  const link = await f.issue();
   await issuerPanel(page, f, true);
-  await page.getByRole('button', { name: 'Organizations', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Manage organization' }).selectOption(f.org.id);
-  const loaded = page.waitForResponse(r => r.url().endsWith(`${scope(f)}/outbox`) && r.request().method() === 'GET');
-  await page.getByRole('button', { name: 'Integrations', exact: true }).click();
-  expect((await loaded).status()).toBe(200);
-  const health = page.getByRole('region', { name: 'Webhook delivery health', exact: true });
-  await expect(health).toBeVisible();
-  await expect(health).toContainText('30 days');
-  await expect(health).toContainText('7 days');
-  const changed = page.waitForResponse(r => r.url().endsWith(`/organizations/${f.other.id}/integrations/outbox`) && r.request().method() === 'GET');
-  await page.getByRole('combobox', { name: 'Manage organization' }).selectOption(f.other.id);
-  const emptyHealth = await (await changed).json();
-  expect(emptyHealth.pending).toBe(0);
-  expect(emptyHealth).toHaveProperty('oldestOutstandingAt', null);
-  await expect(health).toBeVisible();
-  await expect(health).toContainText('No outstanding deliveries.');
-  await expect(health).toContainText('History:');
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const grid = page.getByRole('grid', { name: 'Setup activity', exact: true });
+  await grid.getByRole('row').filter({ hasText: 'Link created' }).getByRole('button', { name: 'View event', exact: true }).click();
+  const detail = page.getByRole('complementary', { name: 'Activity details', exact: true });
+  await expect(detail).toContainText(f.realm);
+  await expect(detail).toContainText(f.org.id);
+  await expect(detail).toContainText(link.id);
+  await detail.locator('summary').filter({ hasText: 'Notification delivery' }).click();
+  await expect(detail).toContainText(target.url);
+  await expect(detail).toContainText(target.id);
+  const organization = page.getByRole('combobox', { name: 'Organization', exact: true });
+  await organization.fill(f.other.id);
+  await page.getByRole('option').filter({ has: page.getByText(f.other.name, { exact: true }) }).click();
+  await expect(page.getByText('No matching setup activity.', { exact: true })).toBeVisible();
+  await expect(detail).not.toBeVisible();
   expect(pageErrors).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

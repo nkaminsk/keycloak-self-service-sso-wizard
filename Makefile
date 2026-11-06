@@ -25,7 +25,7 @@ package:
 verify-ui:
 	cd ui && npm ci && npm run verify
 	cd admin-ui && npm ci && npm run verify
-	node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs
+	node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
 	node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
 
 verify: verify-ui

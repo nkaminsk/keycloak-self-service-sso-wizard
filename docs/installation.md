@@ -45,6 +45,8 @@ Delegated issuers need the `manage-idp-setup-links` realm role and native permis
 
 Connections created for organizations are listed on the login page only once their organization is known (Keycloak's `kc.org.broker.login.hide-when-org-unknown`), so one customer's button never appears to every tenant.
 
+Normal organization sign-in can require Keycloak's email verification. Configure the realm's SMTP settings before onboarding users who need that verification. Setup-link tests stop before account creation and do not send verification emails.
+
 ## Optional notifications
 
 Notifications can be left unconfigured. To enable them, set the shared `KC_IDP_SETUP_WEBHOOK_ENCRYPTION_KEY` (32-byte base64 key) and explicitly approve destination origins with `KC_IDP_SETUP_WEBHOOK_ORIGINS`. Then save the realm's notification URL in Settings. Save its shown-once signing secret and verify signatures at the receiver. Activity records setup events and delivery outcomes.

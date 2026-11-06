@@ -595,6 +595,12 @@ public class SetupAppResource {
             case "ambiguous_setup_session" -> "More than one setup is open. Reopen the saved URL for the connection you want to resume.";
             case "invalid_setup_session" -> "This setup link or session is unavailable. Completed links cannot be reused. If setup is unfinished, reopen the original invitation or request a new link.";
             case "setup_session_in_use" -> "Setup is open in another browser. Continue there, or reopen this invitation after it becomes inactive.";
+            case "retired_domain_policy" ->
+                    "This invitation uses retired DNS verification settings. Ask the person who sent it for a new setup link.";
+            case "retired_activation_policy" ->
+                    "This invitation uses an unsupported activation policy. Ask the person who sent it for a new setup link.";
+            case "retired_oidc_authentication" ->
+                    "This invitation uses an unsupported OIDC authentication method. Ask the person who sent it for a new setup link.";
             case "untested_risk_acknowledgement_required" ->
                     "Activation without a successful test requires explicit risk acknowledgement";
             case "two_successful_tests_required" ->

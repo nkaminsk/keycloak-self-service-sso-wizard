@@ -51,7 +51,6 @@ export type SetupContext = {
   completion?: { supportUrl?: string | null; returnUrl?: string | null };
   allowDraftCorrections?: boolean;
   allowedOidcAuthMethods?: OidcAuthMethod[];
-  domains?: { verificationRequired: boolean; routingPublicationAllowed: boolean };
   requiredClaimsPassed?: boolean | null;
   requiredClaimDiagnostics?: ClaimDiagnostic[];
 };

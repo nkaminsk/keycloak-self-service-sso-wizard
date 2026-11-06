@@ -57,20 +57,19 @@ it.each([false, true])("keeps domain aftercare and organization routing out of c
   expect(requested.some(path => path.includes("/session/domains"))).toBe(false);
 });
 
-it("stops a legacy DNS-required invitation before draft recovery and asks the issuer to replace it", async () => {
+it.each(["retired_domain_policy", "retired_activation_policy", "retired_oidc_authentication"])("shows replacement guidance for a rejected %s invitation before draft recovery", async error => {
   const requested: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     requested.push(input);
     if (input.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-    if (input.endsWith("/session")) return json({ purpose: "CREATE", organizationScoped: true,
-      allowedProviderTypes: ["oidc"], status: "DRAFT_CREATED",
-      draftCreated: true, allowDraftCorrections: true, domains: { verificationRequired: true, routingPublicationAllowed: true } });
+    if (input.endsWith("/session")) return json({ error,
+      errorDescription: "Ask the person who sent it for a new setup link." }, 409);
     throw new Error(`Unexpected legacy setup request: ${input}`);
   });
   await act(async () => root.render(<App />));
-  expect(container.textContent).toContain("This invitation requires DNS verification");
-  expect(container.textContent).toContain("Ask the person who sent it to issue a new setup link without DNS requirements");
+  expect(container.textContent).toContain("Setup unavailable");
+  expect(container.textContent).toContain("Ask the person who sent it for a new setup link.");
   expect(container.querySelector('[data-testid="next"]')).toBeNull();
   expect(container.querySelector('[aria-label="Domain ownership"]')).toBeNull();
   expect(requested.filter(path => !path.endsWith("/exchange") && !path.endsWith("/session"))).toEqual([]);

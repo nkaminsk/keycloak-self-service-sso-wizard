@@ -15,7 +15,7 @@ test('owner configuration is live on both nodes and reveals only configured secr
   expect(await f.call(`${f.links}/access`, { token: f.delegatedToken })).toEqual({ platformOwner: false });
   await f.call(`${f.links}/configuration`, { token: f.delegatedToken, status: 403 });
   const config = await f.call(`${f.links}/configuration`);
-  expect(config).toMatchObject({ schemaVersion: 1, keycloakVersion: '26.8.1', realmName: f.realm,
+  expect(config).toMatchObject({ schemaVersion: 1, keycloakVersion: '26.8.2', realmName: f.realm,
     setupBaseUrl: f.wizard, deployment: { sharedRateKeyConfigured: true,
       webhookEncryptionKeyConfigured: true, outbox: { enabledTargetLimit: 1 } } });
   expect(config.pluginVersion).toMatch(/^\d+\.\d+\.\d+/);

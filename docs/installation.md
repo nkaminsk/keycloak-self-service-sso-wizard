@@ -2,12 +2,12 @@
 
 ## Supported host
 
-Build and qualify against Keycloak **26.8.1**, using JDK 21 or later. The provider uses Keycloak's existing database connection and adds its own metadata tables through Liquibase. It does not need a separate database service in production.
+Build and qualify against Keycloak **26.8.2**, using JDK 21 or later. The provider uses Keycloak's existing database connection and adds its own metadata tables through Liquibase. It does not need a separate database service in production.
 
 Install the JAR before Keycloak augmentation:
 
 ```dockerfile
-FROM quay.io/keycloak/keycloak:26.8.1
+FROM quay.io/keycloak/keycloak:26.8.2
 COPY keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar /opt/keycloak/providers/
 RUN /opt/keycloak/bin/kc.sh build
 ```

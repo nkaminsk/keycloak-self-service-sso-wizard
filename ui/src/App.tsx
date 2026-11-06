@@ -93,7 +93,7 @@ export const App = () => {
   const authMethodExplicit = useRef(false);
   const activePopup = useRef<Window | null>(null);
   const [done, setDone] = useState(false);
-  useSetupActivity(client, Boolean(context && !requiresReplacementInvitation(context)) && !loading && !fatalError && !done, setFatalError);
+  useSetupActivity(client, Boolean(context) && !loading && !fatalError && !done, setFatalError);
   const [draftView, setDraftView] = useState<DraftView>();
   const [correcting, setCorrecting] = useState(false);
   const [testStartupFailed, setTestStartupFailed] = useState(false);
@@ -184,10 +184,6 @@ export const App = () => {
       .then(async (ctx) => {
         if (!active) return;
         setContext(ctx);
-        if (requiresReplacementInvitation(ctx)) {
-          setLoading(false);
-          return;
-        }
         let inspected: TargetInspection | undefined;
         if (ctx.purpose === "MAINTAIN") {
           try {
@@ -314,18 +310,6 @@ export const App = () => {
         </div>
       </AppFrame>
     );
-  }
-
-  if (requiresReplacementInvitation(context)) {
-    return <AppFrame organization={context.organizationDisplayName} branding={context.branding} apiBase={env.apiBase}>
-      <div className="sso-state"><Card isLarge className="sso-state-card"><CardBody>
-        <Title headingLevel="h1" className="pf-v5-u-mb-lg">A new setup invitation is needed</Title>
-        <Alert variant="warning" isInline title="This invitation requires DNS verification">
-          Ask the person who sent it to issue a new setup link without DNS requirements. DNS verification and
-          sign-in routing are managed separately by your administrator in Keycloak.
-        </Alert>
-      </CardBody></Card></div>
-    </AppFrame>;
   }
 
   const strictTesting = context.requireTwoSuccessfulTests === true;
@@ -1133,8 +1117,4 @@ function correctionPayload(data: WizardData, replace: boolean, rotation: boolean
 function safeActionUrl(value: string): string | undefined {
   try { const url = new URL(value, window.location.href); return url.protocol === "https:" ? url.href : undefined; }
   catch { return undefined; }
-}
-
-function requiresReplacementInvitation(context: SetupContext): boolean {
-  return context.purpose === "CREATE" && context.status !== "ACTIVATED" && context.domains?.verificationRequired === true;
 }

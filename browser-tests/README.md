@@ -1,6 +1,6 @@
 # Native browser tests
 
-These tests run the packaged extension on optimized Keycloak 26.8.1 with disposable PostgreSQL, synthetic identity providers and real OIDC/SAML sign-ins.
+These tests run the packaged extension on optimized Keycloak 26.8.2 with disposable PostgreSQL, synthetic identity providers and real OIDC/SAML sign-ins.
 
 ```sh
 npm ci

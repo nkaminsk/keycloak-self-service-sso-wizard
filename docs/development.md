@@ -1,6 +1,6 @@
 # Development and verification
 
-Use JDK 21+, Node.js 22+, npm and Docker with Compose v2. The pinned Keycloak baseline is 26.8.1.
+Use JDK 21+, Node.js 22+, npm and Docker with Compose v2. The pinned Keycloak baseline is 26.8.2.
 
 ## Local checks
 

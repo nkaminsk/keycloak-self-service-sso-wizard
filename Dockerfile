@@ -13,8 +13,8 @@
 # does (see src/test/.../e2e/KeycloakContainer.java).
 
 # Supported baseline. Override only for an intentional compatibility test, for
-# example: docker build --build-arg KEYCLOAK_VERSION=26.8.1 .
-ARG KEYCLOAK_VERSION=26.8.1
+# example: docker build --build-arg KEYCLOAK_VERSION=26.8.2 .
+ARG KEYCLOAK_VERSION=26.8.2
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
 ARG KEYCLOAK_HTTP_RELATIVE_PATH=/
 ARG KEYCLOAK_DB=postgres

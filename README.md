@@ -12,7 +12,7 @@ The extension includes:
 - Instance and realm profiles, completion links, activity history and optional notifications.
 - Searchable, paged invitation and connection lists, plus an illustrated user guide.
 
-Keycloak continues to manage accounts, sessions, organizations and access policies. The supported baseline is **Keycloak 26.8.1**. The extension uses private Keycloak SPIs; qualify version changes before deploying them.
+Keycloak continues to manage accounts, sessions, organizations and access policies. The supported baseline is **Keycloak 26.8.2**. The extension uses private Keycloak SPIs; qualify version changes before deploying them.
 
 ## Install
 

@@ -35,9 +35,9 @@
         <maven.compiler.release>17</maven.compiler.release>
 
         <!-- Keycloak release this extension is built and tested against. -->
-        <keycloak.version>26.8.1</keycloak.version>
+        <keycloak.version>26.8.2</keycloak.version>
         <!-- Quarkus version that the above Keycloak release ships with (provides the jakarta + RESTEasy Reactive APIs). -->
-        <quarkus.version>3.40.1</quarkus.version>
+        <quarkus.version>3.40.1.1</quarkus.version>
 
         <!-- Test dependencies -->
         <junit.version>4.13.2</junit.version>

@@ -2024,9 +2024,8 @@ public class IdentityProviderSetupService {
         if (baseUri == null) {
             return null;
         }
-        // The test login runs through the extension's dedicated public client (see SetupTestClient). It does
-        // not enforce PKCE, and the authorization code is never exchanged - kc_idp_hint routes straight to the
-        // draft provider and the probe authenticator redirects back to the wizard before any code is issued.
+        // The dedicated public client requires S256 PKCE with a discarded verifier. The probe authenticator
+        // returns to the wizard before account creation; the wizard never exchanges an authorization code.
         String redirectUri = SetupTestClient.redirectUri(baseUri, realm.getName());
         KeycloakUriBuilder builder = KeycloakUriBuilder.fromUri(baseUri)
                 .path("realms/{realm}/protocol/openid-connect/auth")

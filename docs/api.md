@@ -30,6 +30,8 @@ The response contains the invitation ID and shown-once `setupUrl`. Store and tra
 
 An update request supplies `targetIdentityProviderId`, the immutable provider ID, and a compatible profile when broader maintenance is requested. Use the connection catalogue or administrator panel to obtain the target ID. Its associations and configuration are rechecked before applying changes.
 
+For updates, omit `organizationId` and `organizationIds`: the link inherits every organization already attached to the connection. The connection also determines the protocol, so `allowedProviderTypes` is unnecessary.
+
 Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
 ## Optional settings

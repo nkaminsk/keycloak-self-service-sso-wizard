@@ -44,18 +44,7 @@ The bundled user guide contains current screenshots and field explanations. The 
 
 ## Local development
 
-```sh
-npm --prefix ui ci
-npm --prefix admin-ui ci
-npm --prefix ui run verify
-npm --prefix admin-ui run verify
-./mvnw package
-docker compose up --build -d
-```
-
-The local stack binds Keycloak to `http://localhost:8088`, with synthetic `admin` / `admin` credentials. Use it only for local development. `docker compose down` preserves its database.
-
-See [development](docs/development.md) for the isolated native sign-in tests. The repository contains the extension, its tests and current documentation; review notes and generated test reports stay outside the source tree.
+See [development](docs/development.md) for local setup, checks and native sign-in tests.
 
 ## License
 

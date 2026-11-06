@@ -146,8 +146,18 @@ public class SetupConfigurationResourceTest {
     }
     @Test public void developmentFallbackIsNotReportedAsConfiguredSharedKey(){
         assertFalse(SetupConfigurationResource.sharedRateKeyConfigured(null));
+        assertFalse(SetupConfigurationResource.sharedRateKeyConfigured(""));
+        assertFalse(SetupConfigurationResource.sharedRateKeyConfigured(" ".repeat(32)));
         assertFalse(SetupConfigurationResource.sharedRateKeyConfigured("too-short"));
-        assertTrue(SetupConfigurationResource.sharedRateKeyConfigured("a".repeat(32)));
+    }
+    @Test public void configuredSharedKeyRejectsRepetitivePlaceholder(){
+        assertFalse(SetupConfigurationResource.sharedRateKeyConfigured("a".repeat(32)));
+        assertTrue(SetupConfigurationResource.sharedRateKeyConfigured("q3Vw8Zr1Lk0pXy7TnBf4Hs9DjMa2Ge6U"));
+    }
+    @Test public void configuredSharedKeyUsesUtf8ByteLength(){
+        String multibyte = "\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u00e7";
+        assertFalse(SetupConfigurationResource.sharedRateKeyConfigured(multibyte));
+        assertTrue(SetupConfigurationResource.sharedRateKeyConfigured(multibyte.repeat(2)));
     }
     @Test public void notificationFailuresHaveStableStatusAndSafeCodes() throws Exception {
         var resource=new SetupConfigurationResource(null,()->null,Supplier::get,null);

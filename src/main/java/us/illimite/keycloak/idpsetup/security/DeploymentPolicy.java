@@ -85,14 +85,18 @@ public record DeploymentPolicy(
     }
 
     static byte[] requireRateLimitHmacKey(String configured, boolean developmentMode) {
-        // Reject short, low-variety placeholders. Operators must still generate a random key.
-        if (configured != null && configured.getBytes(StandardCharsets.UTF_8).length >= 32
-                && configured.chars().distinct().count() >= 8) {
+        if (isValidRateLimitHmacKey(configured)) {
             return configured.getBytes(StandardCharsets.UTF_8);
         }
         if (developmentMode) return DEVELOPMENT_HMAC_KEY.clone();
         throw new IllegalStateException(RATE_LIMIT_HMAC_KEY
                 + " must contain at least 32 random bytes in production");
+    }
+
+    /** Shared admission and status check; operators must still generate a random key. */
+    public static boolean isValidRateLimitHmacKey(String configured) {
+        return configured != null && configured.getBytes(StandardCharsets.UTF_8).length >= 32
+                && configured.chars().distinct().count() >= 8;
     }
 
     public int terminalRetentionDays() {

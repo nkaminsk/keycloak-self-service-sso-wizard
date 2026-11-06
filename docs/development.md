@@ -15,23 +15,21 @@ node --test scripts/*.test.mjs
 node scripts/check-layer-boundaries.mjs
 ```
 
-Use `mvnw.cmd` on Windows. `npm run verify` runs tests, TypeScript, ESLint and the frontend build. Rebuild and commit both hosted bundles when their sources change. Dependency notices are generated with the bundles. Java unit tests run during packaging.
+Use `mvnw.cmd` on Windows. `npm run verify` runs tests, TypeScript, ESLint and the frontend build. Rebuild and commit each hosted bundle when its source changes. Dependency notices are generated with the bundles. Java unit tests run during packaging.
+
+## Local server
+
+```sh
+docker compose up --build -d
+```
+
+After packaging, this starts Keycloak at `http://localhost:8088` with synthetic `admin` / `admin` credentials. Use it only for local development. `docker compose down` preserves its database.
 
 ## Native sign-in checks
 
-```sh
-cd browser-tests
-npx playwright install chromium firefox
-npm test -- --project=chromium --project=firefox
-```
+Follow the [browser-test guide](../browser-tests/README.md) for disposable OIDC/SAML fixtures, focused runs and deployment options. These tests exercise real sign-ins without using the persistent local demo database.
 
-The build helper packages the current source first. Tests start an isolated optimized Keycloak/PostgreSQL stack on a loopback port, create synthetic realms and identity providers, exercise real sign-ins, and remove their own stack afterward. They do not use the persistent local demo database.
-
-For a focused run after building, use `npx playwright test specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js --project=chromium --project=firefox`. This covers both protocols, failed/cancelled tests, matching identity proofs, metadata imports and application account reuse.
-
-The harness can test a deployment prefix with `IDP_BROWSER_RELATIVE_PATH=/auth`, and local TLS with `IDP_BROWSER_TLS=1`. Certificate exceptions and private HTTP endpoints in these fixtures are test-only. The URL-import fixture uses an explicit public hostname and dynamic backchannel so host browsers and container token exchanges reach the same synthetic provider.
-
-`./mvnw verify -Pe2e` runs the Java HTTP/container checks. The optional release harness has separate cluster/recovery tests under `browser-tests/release-tests`; consult its commands before running expensive qualification.
+`./mvnw verify -Pe2e` runs the Java HTTP/container checks. The [release-test guide](../browser-tests/release-tests/README.md) covers optional cluster, notification and recovery qualification.
 
 ## Changing the supported host
 

@@ -40,7 +40,7 @@ When two sign-ins are required, use the same provider account for both. The seco
 
 A different account, changing identifier or missing required claim blocks required confirmation. Correct the settings or restart the check and repeat the tests. Closing the sign-in window lets you retry. Confirmation lasts 15 minutes. Test sign-ins do not create or link Keycloak users.
 
-Open **Test details** under either result to inspect the user ID and all returned claims: decoded OIDC token claims and UserInfo, or SAML NameID and attributes. Details also appear when claim validation fails. If no verified response arrived, the page says so. Tokens and credentials are hidden; long or unsupported values are marked as truncated. Each test's details expire after 15 minutes and are cleared when its tests are reset or setup ends. Claim values are not included in activity logs or notifications.
+Open **Test details** under either result to inspect the user ID and available verified OIDC token claims and UserInfo, or SAML NameID and attributes. Details also appear when claim validation fails. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims from large responses. If no verified response was captured, no claim details are available. Each test's details expire after 15 minutes and are cleared when its tests are reset or setup ends. Claim values stay out of activity logs and notifications.
 
 Saving the configuration prepares a test connection. Activation makes it available for ordinary application sign-in. After activation, verify your application's normal login separately.
 

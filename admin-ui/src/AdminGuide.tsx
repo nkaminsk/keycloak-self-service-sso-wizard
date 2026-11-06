@@ -30,7 +30,7 @@ function SignInGuide({ protocol }: { protocol: "oidc" | "saml" }) {
       <GuideScreenshot src={testSignIn} caption="Example identity-provider sign-in" width={1280} height={720} />
     </details>
     <p>The test page shows missing required claims or a different account. Correct the settings or restart the check, then complete both sign-ins again. Closing the sign-in window lets you retry.</p>
-    <p>Open <strong>Test details</strong> under either result to inspect the user ID and returned claims, including when validation fails. Tokens and credentials are hidden. Each test's details expire after 15 minutes and stay out of activity logs and notifications. A timeout means no verified response was received.</p>
+    <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
     <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1459} height={protocol === "oidc" ? 1921 : 2033} />
     <p>A <strong>draft</strong> is the saved test version created by <strong>Create connection</strong>. It stays inactive until you choose <strong>Activate connection</strong>. When updating a connection, the current version stays live until you apply the tested changes. The sign-in confirmation lasts 15 minutes; saving changes requires fresh tests. Test sign-ins do not create or link Keycloak user accounts.</p>
     <p>After activation, try an ordinary application sign-in. Optional Support and Return links appear on the success screen when configured.</p>
@@ -526,8 +526,8 @@ Content-Type: application/json
                   <code>profileId</code>
                 </th>
                 <td>
-                  Saved profile <code>id</code>, not its name. Omitted: the realm default, or
-                  standard rules. <code>MAINTAIN</code> needs a saved profile, explicitly selected
+                  Saved profile <code>id</code>, not its name. Omitted: the realm default, then
+                  the instance default, then standard rules. <code>MAINTAIN</code> needs a saved profile, explicitly selected
                   or the default, with permitted changes and two-test enforcement.
                 </td>
               </tr>
@@ -584,7 +584,7 @@ Content-Type: application/json
           <summary>Allow other connection changes</summary>
           <p>
             Use <code>MAINTAIN</code> with a saved profile that permits those changes and requires
-            two tests. The realm’s saved default can also supply this policy. For example:
+            two tests. A realm or instance default can also supply this policy. For example:
           </p>
           <pre className="guide-code">
             <code>{`{
@@ -765,8 +765,8 @@ PUT /profiles/settings/mapping-fields
               <tr>
                 <th scope="row">Realm settings → Default profile</th>
                 <td>
-                  Selects the saved revision used for new invitations that omit a profile. Publish
-                  and select the latest revision to change that default.
+                  A realm-owned default uses the selected revision; select its latest revision
+                  after editing. Defaults using shared instance profiles follow the latest revision.
                 </td>
               </tr>
               <tr>
@@ -802,19 +802,7 @@ PUT /profiles/settings/mapping-fields
           one association can be Managed. Manage membership settings in Keycloak. Updating a shared
           connection requires permission for every linked organization and affects them all.
         </p>
-        <p>
-          Configure advanced organization and sign-in behavior in native Keycloak. In{" "}
-          <strong>Realm settings</strong>, the separate <strong>Deployment information</strong>{" "}
-          dropdown sits below <strong>Optional realm settings</strong>. It shows read-only server
-          configuration; your deployment operator changes those values on the server.
-        </p>
-        <div className="guide-note">
-          <strong>Keep the basic path simple.</strong>
-          <p>
-            If you only need a customer to configure a connection, create and share a setup link.
-            Configure advanced policies in native Keycloak when your organization needs them.
-          </p>
-        </div>
+        <p>Configure advanced organization and sign-in behavior in native Keycloak.</p>
       </>
     ),
   },

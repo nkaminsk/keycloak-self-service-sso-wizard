@@ -263,11 +263,7 @@ public class IdentityProviderSetupService {
         return organization;
     }
 
-    /**
-     * Configures a {@link SetupLinkPurpose#ROTATE_CREDENTIALS} link: it is bound to one existing, activated provider
-     * and locked to that provider's protocol. The target's existing organization is copied onto the link for
-     * authorization; request data can never select or change that scope.
-     */
+    /** Pins an update link to an activated connection and its existing organizations. */
     private OrganizationModel configureSecurityUpdateLink(
             CreateIdentityProviderSetupLinkRequest request,
             IdentityProviderSetupLink link,
@@ -320,7 +316,7 @@ public class IdentityProviderSetupService {
         link.setTargetProviderFingerprint(targetFingerprint(target));
         link.setTargetUpdateRevision(new TargetUpdateGuardRepository(session).snapshot(realm.getId(), targetId));
         link.setTargetProviderOrganizationId(targetOrganizationId);
-        // The update wizard is locked to the existing provider's protocol - it can only rotate, never re-point.
+        // Updates keep the existing connection's protocol and organization scope.
         link.setAllowedProviderTypes(List.of(target.getProviderId()));
         link.setOrganizationIds(targetOrganizationIds);
         link.setAllowedDomains(new ArrayList<>());

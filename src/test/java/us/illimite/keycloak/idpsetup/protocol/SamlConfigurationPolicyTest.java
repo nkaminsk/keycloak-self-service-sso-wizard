@@ -27,6 +27,22 @@ import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 public class SamlConfigurationPolicyTest {
 
     @Test
+    public void principalTypeNormalizationDoesNotDependOnDefaultLocale() {
+        var previous = java.util.Locale.getDefault();
+        var display = java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY);
+        var format = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+            var request = validSaml(); request.setPrincipalType("friendly_attribute"); request.setPrincipalAttribute("userId");
+            assertEquals("FRIENDLY_ATTRIBUTE", policy().create(request).get("principalType"));
+        } finally {
+            java.util.Locale.setDefault(previous);
+            java.util.Locale.setDefault(java.util.Locale.Category.DISPLAY, display);
+            java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, format);
+        }
+    }
+
+    @Test
     public void manualBindingIsTypedAndCorrectionsKeepItUnlessExplicitlyChanged() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         SamlConfigurationRequest request = validSaml();

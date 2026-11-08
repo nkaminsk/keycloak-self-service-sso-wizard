@@ -95,6 +95,52 @@ public class MaintenanceMapperPreservationTest {
             assertFalse(original.getConfig().containsKey("attribute.friendly.name"));
         }
     }
+    @Test public void samlUsernameMapperPreservesLiteralSourceThroughNativeLookupAndReadback() throws Exception {
+        String source = " employeeId ";
+        var generic = SetupPolicy.generic();
+        var rule = new SetupPolicy.MappingRule("employeeUsername", "Employee username", "username", true, false,
+                Map.of(SetupPolicy.Protocol.saml, new SetupPolicy.MappingSource(SetupPolicy.SourceKind.SAML_ATTRIBUTE_NAME, source)));
+        var policy = new SetupPolicy(1, Set.of(SetupPolicy.Protocol.saml), Set.of("generic-saml"), generic.allowedOidcAuthMethods(),
+                generic.defaultTtlSeconds(), generic.maxTtlSeconds(), false, true, List.of(rule), generic.branding(),
+                generic.completion(), Set.of(), generic.domains());
+        var submitted = new IdentityProviderSetupDraftRequest.SetupMapper();
+        submitted.setUserAttribute("username"); submitted.setAttributeName(source);
+        var stored = new ArrayList<IdentityProviderMapperModel>();
+        var storage = proxy(IdentityProviderStorageProvider.class, (p,m,a) -> {
+            if ("createMapper".equals(m.getName())) { stored.add((IdentityProviderMapperModel)a[0]); return a[0]; }
+            throw new UnsupportedOperationException(m.getName());
+        });
+        var context = proxy(KeycloakContext.class, (p,m,a) -> null);
+        var session = proxy(KeycloakSession.class, (p,m,a) -> switch(m.getName()) {
+            case "getContext" -> context;
+            case "identityProviders" -> storage;
+            default -> throw new UnsupportedOperationException(m.getName());
+        });
+        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+        var create = IdentityProviderSetupService.class.getDeclaredMethod("createDefaultMappers", String.class, String.class, List.class, SetupPolicy.class, boolean.class);
+        create.setAccessible(true); create.invoke(service, "draft", "saml", List.of(submitted), policy, true);
+        var mapper = stored.get(0);
+        assertNull(submitted.getSourceKind());
+        assertEquals(source, submitted.getAttributeName());
+        assertEquals("${ATTRIBUTE. employeeId }", mapper.getConfig().get("template"));
+        assertEquals(source, us.illimite.keycloak.idpsetup.profile.SetupMappingSelection.readDraftMappers(
+                policy, SetupPolicy.Protocol.saml, stored, Set.of(), true).get(0).getAttributeName());
+        var provider = new IdentityProviderModel(); provider.setProviderId("saml"); provider.setEnabled(true);
+        var broker = new org.keycloak.broker.provider.BrokeredIdentityContext("stable-id", provider);
+        var assertion = new org.keycloak.dom.saml.v2.assertion.AssertionType("assertion",
+                javax.xml.datatype.DatatypeFactory.newInstance().newXMLGregorianCalendar());
+        var statement = new org.keycloak.dom.saml.v2.assertion.AttributeStatementType();
+        var exact = new org.keycloak.dom.saml.v2.assertion.AttributeType(source); exact.addAttributeValue("employee-123");
+        var trimmed = new org.keycloak.dom.saml.v2.assertion.AttributeType("employeeId"); trimmed.addAttributeValue("wrong-employee");
+        statement.addAttribute(new org.keycloak.dom.saml.v2.assertion.AttributeStatementType.ASTChoiceType(exact));
+        statement.addAttribute(new org.keycloak.dom.saml.v2.assertion.AttributeStatementType.ASTChoiceType(trimmed));
+        assertion.addStatement(statement);
+        broker.getContextData().put(org.keycloak.broker.saml.SAMLEndpoint.SAML_ASSERTION, assertion);
+        new org.keycloak.broker.saml.mappers.UsernameTemplateMapper().preprocessFederatedIdentity(session, null, mapper, broker);
+        assertEquals("employee-123", broker.getModelUsername());
+        assertEquals("stable-id", broker.getId());
+    }
+
     static IdentityProviderMapperModel mapper(String id,String alias,String protocol,String mode) {
         var mapper=new IdentityProviderMapperModel();mapper.setId(id);mapper.setName("email");mapper.setIdentityProviderAlias(alias);
         mapper.setIdentityProviderMapper(protocol+"-user-attribute-idp-mapper");

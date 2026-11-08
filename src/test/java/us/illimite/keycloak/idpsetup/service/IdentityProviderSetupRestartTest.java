@@ -193,11 +193,84 @@ public class IdentityProviderSetupRestartTest {
         }
     }
 
+    @Test
+    public void maintenanceKeepDoesNotChangeSubmittedCredentialsOnSuccessOrFailure() throws Exception {
+        for (String protocol : java.util.List.of("oidc", "saml"))
+                for (String scenario : java.util.List.of("invalid_display", "unknown_field", "unknown_endpoint", "unknown_mapper", "valid")) {
+            boolean valid = "valid".equals(scenario);
+            var entity = new IdentityProviderSetupLinkEntity();
+            entity.setId("link"); entity.setRealmId("realm"); entity.setStatus("DRAFT_CREATED");
+            entity.setPurpose("MAINTAIN"); entity.setExpiresAt(Time.currentTime() + 3600);
+            entity.setPendingIdentityProviderAlias("draft");
+            var target = new IdentityProviderModel(); target.setProviderId(protocol);
+            target.setInternalId("live-id"); target.setAlias("live"); target.setEnabled(true);
+            String certificate;
+            try (var fixture = getClass().getResourceAsStream("/certificates/maintenance-old.pem")) {
+                certificate = us.illimite.keycloak.idpsetup.protocol.CertificateSetPolicy.parse(java.util.List.of(
+                        new String(fixture.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))).get(0).der();
+            }
+            target.setConfig("oidc".equals(protocol) ? Map.of("clientSecret", "live-secret")
+                    : Map.of("signingCertificate", certificate, "validateSignature", "true"));
+            var session = session(entity, null, target);
+            entity.setTargetProviderInternalId("live-id");
+            entity.setTargetProviderFingerprint(us.illimite.keycloak.idpsetup.security.TargetFingerprint.compute(target, Stream.empty(), java.util.List.of()));
+            var generic = SetupPolicy.generic();
+            var policy = new SetupPolicy(generic.schemaVersion(), generic.allowedProtocols(), generic.allowedProviderIds(),
+                    generic.allowedOidcAuthMethods(), generic.defaultTtlSeconds(), generic.maxTtlSeconds(), true, true,
+                    generic.mappings(), generic.branding(), generic.completion(),
+                    Set.of(SetupPolicy.MaintenanceCapability.CREDENTIAL_ROTATION, SetupPolicy.MaintenanceCapability.CERTIFICATE_RETIRE,
+                            SetupPolicy.MaintenanceCapability.DISPLAY_NAME), generic.domains());
+            entity.setPolicySnapshotJson(policy.canonicalJson()); entity.setPolicyHash(policy.hash());
+            entity.setMaintenancePlanJson(org.keycloak.util.JsonSerialization.writeValueAsString(
+                    new us.illimite.keycloak.idpsetup.protocol.MaintenanceDelta.Plan(false, Set.of(), Set.of(),
+                            "oidc".equals(protocol), "saml".equals(protocol) ? "RETIRE" : null)));
+            var submitted = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest();
+            submitted.setDisplayName("invalid_display".equals(scenario) ? " " : "Acme Workforce");
+            if ("unknown_field".equals(scenario)) submitted.captureUnknown("unsupported", "value");
+            if ("unknown_endpoint".equals(scenario)) {
+                var endpoints = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest.Endpoints();
+                endpoints.captureUnknown("unsupported", "value"); submitted.setEndpoints(endpoints);
+            }
+            if ("unknown_mapper".equals(scenario)) {
+                var mapper = new us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest.SetupMapper();
+                mapper.captureUnknown("unsupported", "value"); submitted.setMappers(java.util.List.of(mapper));
+            }
+            var input = new us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest();
+            input.setProviderType(protocol); input.setMaintenance(submitted);
+            var correction = new us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftCorrectionRequest();
+            correction.setCredentialAction("KEEP"); correction.setExpectedDraftRevision(1L); correction.setDraft(input);
+            var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+            if (valid) {
+                var view = service.correctDraftById("link", correction);
+                assertEquals(2L, view.getDraftRevision());
+                assertEquals("oidc".equals(protocol), view.isMaintenanceClientSecretSelected());
+                if ("oidc".equals(protocol)) {
+                    assertEquals("valid-secret", session.identityProviders().getByAlias("draft").getConfig().get("clientSecret"));
+                    org.junit.Assert.assertNull(view.getMaintenance().getClientSecret());
+                } else {
+                    assertEquals("RETIRE", view.getMaintenance().getCertificateOperation());
+                    assertEquals(java.util.List.of(certificate), view.getMaintenance().getSigningCertificates());
+                }
+            } else {
+                assertEquals("invalid_display".equals(scenario) ? "invalid_display_name" : "unknown_fields", org.junit.Assert.assertThrows(
+                        us.illimite.keycloak.idpsetup.protocol.ProtocolValidationException.class,
+                        () -> service.correctDraftById("link", correction)).getCode());
+            }
+            org.junit.Assert.assertNull(submitted.getClientSecret());
+            org.junit.Assert.assertNull(submitted.getSigningCertificates());
+            org.junit.Assert.assertNull(submitted.getCertificateOperation());
+        }
+    }
+
     private static KeycloakSession session(IdentityProviderSetupLinkEntity entity) {
         return session(entity, null);
     }
 
     private static KeycloakSession session(IdentityProviderSetupLinkEntity entity, String oidcSecret) {
+        return session(entity, oidcSecret, null);
+    }
+
+    private static KeycloakSession session(IdentityProviderSetupLinkEntity entity, String oidcSecret, IdentityProviderModel target) {
         SetupPolicy policy = SetupPolicy.generic();
         entity.setPolicySnapshotJson(policy.canonicalJson());
         entity.setPolicyHash(policy.hash());
@@ -241,6 +314,14 @@ public class IdentityProviderSetupRestartTest {
         Query update = proxy(Query.class, (p, m, a) -> switch (m.getName()) {
             case "setParameter" -> { parameters.put((String) a[0], a[1]); yield p; }
             case "executeUpdate" -> {
+                if (parameters.containsKey("nextGeneration")) {
+                    if (entity.getDraftRevision() != (Long) parameters.get("revision")
+                            || !entity.getProbeGeneration().equals(parameters.get("generation"))) yield 0;
+                    entity.setDraftRevision((Long) parameters.get("nextRevision"));
+                    entity.setProbeGeneration((String) parameters.get("nextGeneration"));
+                    entity.setTestConfigurationDigest(null); entity.setStatus((String) parameters.get("draft"));
+                    yield 1;
+                }
                 if (entity.getDraftRevision() != (Long) parameters.get("revision")
                         || !entity.getProbeGeneration().equals(parameters.get("expected"))) yield 0;
                 entity.setProbeGeneration((String) parameters.get("next"));
@@ -267,11 +348,13 @@ public class IdentityProviderSetupRestartTest {
         IdentityProviderModel draft = new IdentityProviderModel();
         draft.setAlias("draft");
         draft.setInternalId("provider-id");
-        draft.setProviderId("oidc");
+        draft.setProviderId(target == null ? "oidc" : target.getProviderId());
         draft.setEnabled(true);
         draft.setHideOnLogin(true);
         draft.setFirstBrokerLoginFlowId("flow-id");
-        draft.getConfig().put("clientSecret", oidcSecret == null ? "valid-secret" : oidcSecret);
+        if (target != null && "saml".equals(target.getProviderId()))
+            draft.setConfig(new HashMap<>(target.getConfig()));
+        else draft.getConfig().put("clientSecret", oidcSecret == null ? "valid-secret" : oidcSecret);
         draft.getConfig().put(IdentityProviderSetupService.SETUP_LINK_ID_CONFIG_KEY, "link");
         entity.setDraftRevision(1);
         entity.setProbeGeneration("old-generation");
@@ -279,6 +362,8 @@ public class IdentityProviderSetupRestartTest {
         entity.setTestConfigurationDigest(ProbeConfigurationFingerprint.compute(draft, Stream.empty()));
         IdentityProviderStorageProvider providers = proxy(IdentityProviderStorageProvider.class, (p, m, a) -> {
             if (m.getName().equals("getByAlias") && "draft".equals(a[0])) return draft;
+            if (m.getName().equals("getById") && target != null && target.getInternalId().equals(a[0])) return target;
+            if (m.getName().equals("update")) return null;
             if (m.getName().equals("getMappersByAliasStream")) return Stream.empty();
             throw new UnsupportedOperationException(m.getName());
         });
@@ -311,6 +396,7 @@ public class IdentityProviderSetupRestartTest {
                     (factory, method, args) -> new us.illimite.keycloak.idpsetup.maintenance.IdpSetupMaintenanceListenerFactory());
             case "identityProviders" -> providers;
             case "getProvider" -> {
+                if (a[0] == IdentityProviderStorageProvider.class) yield providers;
                 if (a[0] == SingleUseObjectProvider.class) yield memory;
                 if (a[0] == JpaConnectionProvider.class) yield jpa;
                 if (a[0] == HostnameProvider.class) yield hostname;

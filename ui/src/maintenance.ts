@@ -1,5 +1,5 @@
 import type { DraftMapper, DraftRequest, MaintenanceEndpoint, MaintenanceRequest, SetupContext, TargetInspection } from "./api";
-import { displayNameError, isLikelyCertificate } from "./validation";
+import { displayNameError, isLikelyCertificate, isValidHttpUrl } from "./validation";
 
 export const endpointLabels: Record<MaintenanceEndpoint, string> = {
   authorizationUrl: "Authorization URL", tokenUrl: "Token URL", userInfoUrl: "User info URL",
@@ -69,8 +69,9 @@ export function validateMaintenance(data: MaintenanceData, target: TargetInspect
   if (data.selectedEndpoints.length && !allowed.has("ENDPOINTS")) errors.endpoints = "Endpoint changes are unavailable.";
   for (const key of data.selectedEndpoints) {
     try {
-      const url = new URL(data.endpoints[key] ?? "");
-      if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.hash) throw Error();
+      const endpoint = data.endpoints[key] ?? "";
+      if (!isValidHttpUrl(endpoint)) throw Error();
+      const url = new URL(endpoint);
       if (target.providerType === "oidc") {
         let original: URL | undefined;
         try { original = new URL(target.endpoints[key] ?? ""); } catch { /* The owner must establish the endpoint first. */ }

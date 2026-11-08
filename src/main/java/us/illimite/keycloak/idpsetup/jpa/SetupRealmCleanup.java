@@ -4,8 +4,8 @@ import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.KeycloakSession;
 
 /** Removes only extension metadata as part of the native realm deletion transaction. */
-public final class EnterpriseRealmCleanup {
-    private EnterpriseRealmCleanup() {}
+public final class SetupRealmCleanup {
+    private SetupRealmCleanup() {}
     public static void remove(KeycloakSession session, String realmId) {
         if (realmId == null || realmId.isBlank()) throw new IllegalArgumentException("Realm required");
         var em = session.getProvider(JpaConnectionProvider.class).getEntityManager();

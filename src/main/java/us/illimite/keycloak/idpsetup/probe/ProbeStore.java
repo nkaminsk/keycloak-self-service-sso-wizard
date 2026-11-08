@@ -54,6 +54,7 @@ public class ProbeStore {
         String claim = PROBE_FIRST_KEY_PREFIX + key + ":claim";
         String proofKey = PROBE_FIRST_KEY_PREFIX + key;
         Map<String, String> first;
+        Map<String, String> proof = null;
         if (run == 1) {
             if (!values.putIfAbsent(claim, PROBE_TTL_SECONDS)) return null;
             first = null;
@@ -78,13 +79,12 @@ public class ProbeStore {
             if (run == 1) {
                 evaluateFirstLogin(result, providerType, !payload.samlNameIdPrincipal() ? null : transientFormat
                         ? JBossSAMLURIConstants.NAMEID_FORMAT_TRANSIENT.get() : configNameIdFormat);
-                Map<String, String> proof = new HashMap<>();
+                proof = new HashMap<>();
                 putIfPresent(proof, "subject", hashValue(payload.subject()));
                 putIfPresent(proof, "email", hashValue(payload.email()));
                 proof.put("transientFormat", Boolean.toString(transientFormat));
                 proof.put("forcedReauthentication", Boolean.toString(payload.forcedReauthentication()));
                 if (requiredClaims != null) proof.put("requiredClaimsPassed", Boolean.toString(requiredClaims.passed()));
-                values.put(proofKey, PROBE_TTL_SECONDS, proof);
             } else if (transientFormat || Boolean.parseBoolean(first.get("transientFormat"))) {
                 result.setVerdict(IdentityProviderSetupProbeResult.Verdict.TRANSIENT_FORMAT);
                 result.setMessageCode("transient_format");
@@ -113,6 +113,8 @@ public class ProbeStore {
             catch (RuntimeException ignored) { /* Preview availability cannot change the proof verdict. */ }
         }
         storeResult(key, result);
+        // Publish run-one proof last: consuming it permits run two to replace the result permanently.
+        if (proof != null) values.put(proofKey, PROBE_TTL_SECONDS, proof);
         return result;
     }
 

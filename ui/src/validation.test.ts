@@ -4,11 +4,30 @@ import {
   buildCreatePayload,
   buildRotationPayload,
   emptyWizardData,
+  policyMappersFor,
 } from "./wizard";
 import { isStrictProbeConfirmed, validateActivateStep, validateIdentityProviderStep, validateMappingStep, validateRotationStep } from "./validation";
 import type { ProbeResult, SetupContext } from "./api";
 
 describe("recipient field validation", () => {
+  it.each(["oidc", "saml"] as const)("preserves a literal fixed %s source through validation and submission", providerType => {
+    const rules = [{ id: "email", label: "Email", target: "email", required: true, sourceEditable: false,
+      defaultSourceByProtocol: {
+        oidc: { kind: "OIDC_CLAIM" as const, name: " email " },
+        saml: { kind: "SAML_ATTRIBUTE_NAME" as const, name: " email " },
+      } }];
+    const data = { ...emptyWizardData, providerType, mappers: policyMappersFor(providerType, rules) };
+    expect(validateMappingStep(data, rules)).toEqual({});
+    expect(buildCreatePayload(data).mappers?.[0].attributeName).toBe(" email ");
+    expect(validateMappingStep({ ...data, mappers: [{ ...data.mappers[0], attributeName: "email" }] }, rules))
+      .toHaveProperty("rule-email");
+  });
+
+  it.each(["\tmail", "mail\n", ` ${"a".repeat(256)}`])("checks the entire literal mapping source: %j", attributeName => {
+    expect(validateMappingStep({ ...emptyWizardData, mappers: [{ attributeName, userAttribute: "email" }] }))
+      .toHaveProperty("mapper-0");
+  });
+
   it("permits a tested single-organization connection without a domain", () => {
     const context = { purpose: "CREATE", organizationScoped: true } as SetupContext;
     expect(validateActivateStep(emptyWizardData, context, true)).toEqual({});

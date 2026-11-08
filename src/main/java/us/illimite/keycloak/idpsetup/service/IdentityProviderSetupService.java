@@ -948,17 +948,18 @@ public class IdentityProviderSetupService {
                 throw error(Status.BAD_REQUEST, "Use typed maintenance fields");
             var submitted = request.getMaintenance();
             if (submitted == null) throw error(Status.BAD_REQUEST, "Maintenance fields required");
+            var effectiveRequest = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest(submitted);
             if ("KEEP".equals(correction.getCredentialAction())) {
-                if (submitted.getClientSecret() != null || submitted.getSigningCertificates() != null || submitted.getCertificateOperation() != null)
+                if (effectiveRequest.getClientSecret() != null || effectiveRequest.getSigningCertificates() != null || effectiveRequest.getCertificateOperation() != null)
                     throw error(Status.BAD_REQUEST, "KEEP cannot submit credentials");
                 var prior = readMaintenancePlan(link);
-                if (prior.clientSecret()) submitted.setClientSecret(draft.getConfig().get("clientSecret"));
+                if (prior.clientSecret()) effectiveRequest.setClientSecret(draft.getConfig().get("clientSecret"));
                 if (prior.certificateOperation() != null) {
-                    submitted.setCertificateOperation(prior.certificateOperation());
-                    submitted.setSigningCertificates(List.of(draft.getConfig().get("signingCertificate").split(",")));
+                    effectiveRequest.setCertificateOperation(prior.certificateOperation());
+                    effectiveRequest.setSigningCertificates(List.of(draft.getConfig().get("signingCertificate").split(",")));
                 }
             }
-            maintenanceDelta = MaintenanceDelta.prepare(target, submitted, policy);
+            maintenanceDelta = MaintenanceDelta.prepare(target, effectiveRequest, policy);
             validateManagedMappers(target, policy, maintenanceDelta.plan());
             nextConfig = cloneTargetConfigForDraft(target);
             nextConfig.putAll(maintenanceDelta.probeReplacements());
@@ -1819,7 +1820,7 @@ public class IdentityProviderSetupService {
             model.setIdentityProviderAlias(alias);
             Map<String, String> config = new HashMap<>();
             if (saml && "username".equalsIgnoreCase(mapper.getUserAttribute())) {
-                String source = mapper.getAttributeName().trim();
+                String source = mapper.getAttributeName();
                 if (source.length() > 256 || mapper.getAttributeName().chars().anyMatch(c -> "${}|\r\n".indexOf(c) >= 0)) {
                     throw error(Status.BAD_REQUEST, "Invalid username source attribute");
                 }

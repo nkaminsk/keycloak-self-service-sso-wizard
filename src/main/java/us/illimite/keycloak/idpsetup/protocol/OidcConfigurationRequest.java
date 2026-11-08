@@ -29,6 +29,22 @@ public final class OidcConfigurationRequest {
     private String discoveryJson;
     private final Map<String, Object> unknown = new LinkedHashMap<>();
 
+    public OidcConfigurationRequest() { }
+
+    OidcConfigurationRequest(OidcConfigurationRequest original) {
+        this.issuer = original.issuer;
+        this.authorizationUrl = original.authorizationUrl;
+        this.tokenUrl = original.tokenUrl;
+        this.userInfoUrl = original.userInfoUrl;
+        this.jwksUrl = original.jwksUrl;
+        this.clientId = original.clientId;
+        this.clientSecret = original.clientSecret;
+        this.clientAuthMethod = original.clientAuthMethod;
+        this.jwtAudience = original.jwtAudience;
+        this.discoveryJson = original.discoveryJson;
+        this.unknown.putAll(original.unknown);
+    }
+
     @JsonAnySetter
     public void captureUnknown(String name, Object value) {
         unknown.put(name, value);

@@ -5,7 +5,7 @@ import { Alert, Button, Modal, ModalVariant, Spinner, Title } from "@patternfly/
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeAdminError, type AdminApi } from "./api";
-import { blankPolicy, policyFieldErrors } from "./profilePolicy";
+import { blankPolicy, newCustomMapping, policyFieldErrors } from "./profilePolicy";
 import { loadAllPages } from "./pagination";
 import {
   MAINTENANCE_CAPABILITIES,
@@ -856,17 +856,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
                   variant="secondary"
                   onClick={() =>
                     change((current) => {
-                      current.mappings.push({
-                        id: `custom${current.mappings.length + 1}`,
-                        label: "Custom attribute",
-                        target: `custom${current.mappings.length + 1}`,
-                        required: false,
-                        sourceEditable: true,
-                        defaultSourceByProtocol: {
-                          oidc: { kind: "OIDC_CLAIM", name: "custom" },
-                          saml: { kind: "SAML_ATTRIBUTE_NAME", name: "custom" },
-                        },
-                      });
+                      current.mappings = [...current.mappings, newCustomMapping(current.mappings)];
                     })
                   }
                 >

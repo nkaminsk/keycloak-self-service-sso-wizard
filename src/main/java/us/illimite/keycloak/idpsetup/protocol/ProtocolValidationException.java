@@ -31,7 +31,7 @@ public final class ProtocolValidationException extends IdentityProviderSetupExce
 
     public static ProtocolValidationException invalid(String field) {
         String safeField = field == null ? "request" : field.replaceAll("[^A-Za-z0-9]+", "_")
-                .replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+                .replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT);
         return new ProtocolValidationException("invalid_" + safeField, "A protocol configuration field is invalid");
     }
 

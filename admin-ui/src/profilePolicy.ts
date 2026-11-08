@@ -9,6 +9,20 @@ const mapping = (id: string, label: string, oidc: string): MappingRule => ({
   },
 });
 
+export function newCustomMapping(mappings: readonly MappingRule[]): MappingRule {
+  const usedNames = new Set(mappings.flatMap(rule => [rule.id, rule.target]));
+  let suffix = mappings.length + 1;
+  while (usedNames.has(`custom${suffix}`)) suffix++;
+  return {
+    id: `custom${suffix}`, label: "Custom attribute", target: `custom${suffix}`,
+    required: false, sourceEditable: true,
+    defaultSourceByProtocol: {
+      oidc: { kind: "OIDC_CLAIM", name: "custom" },
+      saml: { kind: "SAML_ATTRIBUTE_NAME", name: "custom" },
+    },
+  };
+}
+
 export function blankPolicy(): SetupPolicy {
   return {
     schemaVersion: 1, allowedProtocols: ["saml", "oidc"],

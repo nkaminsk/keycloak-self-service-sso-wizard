@@ -67,7 +67,7 @@ public class IdpSetupMaintenanceListenerFactory implements EventListenerProvider
         DeploymentPolicy.fromEnvironment().rateLimitHmacKey();
         factory.register(event -> {
             if (event instanceof RealmModel.RealmRemovedEvent removed) {
-                us.illimite.keycloak.idpsetup.jpa.EnterpriseRealmCleanup.remove(
+                us.illimite.keycloak.idpsetup.jpa.SetupRealmCleanup.remove(
                         removed.getKeycloakSession(), removed.getRealm().getId());
                 new SetupLinkRepository(removed.getKeycloakSession()).removeByRealm(removed.getRealm().getId());
                 SetupAuditService.removeByRealm(removed.getKeycloakSession(), removed.getRealm().getId());

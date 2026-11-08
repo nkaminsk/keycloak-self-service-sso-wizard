@@ -30,6 +30,22 @@ public final class SamlConfigurationRequest {
     private String metadataXml;
     private final Map<String, Object> unknown = new LinkedHashMap<>();
 
+    public SamlConfigurationRequest() { }
+
+    SamlConfigurationRequest(SamlConfigurationRequest original) {
+        this.entityId = original.entityId;
+        this.singleSignOnServiceUrl = original.singleSignOnServiceUrl;
+        this.singleLogoutServiceUrl = original.singleLogoutServiceUrl;
+        this.nameIdPolicyFormat = original.nameIdPolicyFormat;
+        this.principalType = original.principalType;
+        this.principalAttribute = original.principalAttribute;
+        this.signAuthnRequests = original.signAuthnRequests;
+        this.requestBinding = original.requestBinding;
+        this.metadataXml = original.metadataXml;
+        this.signingCertificates = original.signingCertificates == null ? null : new java.util.ArrayList<>(original.signingCertificates);
+        this.unknown.putAll(original.unknown);
+    }
+
     @JsonAnySetter
     public void captureUnknown(String name, Object value) {
         unknown.put(name, value);

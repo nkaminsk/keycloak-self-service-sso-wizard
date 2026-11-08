@@ -40,19 +40,31 @@ export function actionTokenUrl(raw, f) {
 
 export async function waitForApplicationCallback(page, f, { cursor, email, timeout = 30_000 }) {
   const callback = new URL(`${f.base}/app-callback`);
+  const nativeActions = `${new URL(f.base).pathname.replace(/\/$/, '')}/realms/${encodeURIComponent(f.realm)}/login-actions/`;
+  const atCallback = url => url.origin === callback.origin && url.pathname === callback.pathname;
   const deadline = Date.now() + timeout;
   let followed = false, navigationFailed = false;
   do {
     const current = new URL(page.url());
-    if (current.origin === callback.origin && current.pathname === callback.pathname) return;
+    if (atCallback(current)) return;
     if (!followed) {
       const { messages } = await f.stack.mailbox();
       const message = messages.find(item => item.id > cursor && item.to.includes(email.toLowerCase()));
       if (message) {
         const action = actionTokenUrl(message.raw, f);
+        // SMTP can deliver before the native broker redirect commits its verification document.
+        try {
+          await page.waitForURL(url => atCallback(url) ||
+            (url.origin === callback.origin && url.pathname.startsWith(nativeActions)),
+          { waitUntil: 'domcontentloaded', timeout: Math.max(1, deadline - Date.now()) });
+          if (atCallback(new URL(page.url()))) return;
+          await page.getByRole('heading', { name: 'Email verification', exact: true })
+            .waitFor({ state: 'visible', timeout: Math.max(1, deadline - Date.now()) });
+        } catch { break; }
+        if (Date.now() >= deadline) break;
         followed = true; // Never replay a consumed token, even if native sign-in fails.
         // Preserve the original browser authentication session so Keycloak resumes its broker flow.
-        try { await page.goto(action, { waitUntil: 'commit' }); }
+        try { await page.goto(action, { waitUntil: 'commit', timeout: Math.max(1, deadline - Date.now()) }); }
         // Native verification can interrupt this navigation while resuming the broker flow.
         catch { navigationFailed = true; }
         continue;

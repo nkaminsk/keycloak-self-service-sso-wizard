@@ -70,7 +70,7 @@ final class SpaResources {
      * {@code application/octet-stream}.
      */
     static String contentType(String path) {
-        String lower = path.toLowerCase();
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
         if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "text/javascript";
         if (lower.endsWith(".css")) return "text/css";
         if (lower.endsWith(".svg")) return "image/svg+xml";

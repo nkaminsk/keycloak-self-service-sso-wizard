@@ -71,7 +71,7 @@ public final class SamlConfigurationPolicy implements ProtocolConfigurationPolic
             throw ProtocolValidationException.invalid("nameIdPolicyFormat");
         }
         String principalType = request.getPrincipalType() == null || request.getPrincipalType().isBlank()
-                ? "SUBJECT" : request.getPrincipalType().trim().toUpperCase();
+                ? "SUBJECT" : request.getPrincipalType().trim().toUpperCase(java.util.Locale.ROOT);
         if (!PRINCIPAL_TYPES.contains(principalType)) {
             throw ProtocolValidationException.invalid("principalType");
         }

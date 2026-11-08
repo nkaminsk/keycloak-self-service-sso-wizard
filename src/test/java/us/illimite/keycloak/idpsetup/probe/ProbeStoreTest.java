@@ -262,6 +262,51 @@ public class ProbeStoreTest {
         }
     }
 
+    @Test
+    public void overlappingCallbacksCannotReplaceSecondRunVerdictWithFirstRun() throws Exception {
+        for (boolean strict : new boolean[] {false, true}) {
+            for (boolean sameUser : new boolean[] {false, true}) {
+                ProbeScope scope = scope("overlap");
+                String proofKey = "idp-setup-probe-first:" + scope.storageKey();
+                var published = new java.util.concurrent.CountDownLatch(1);
+                var resumeFirst = new java.util.concurrent.CountDownLatch(1);
+                Map<String, Map<String, String>> values = new ConcurrentHashMap<>() {
+                    @Override public Map<String, String> put(String key, Map<String, String> value) {
+                        var previous = super.put(key, value);
+                        if (key.equals(proofKey)) {
+                            published.countDown();
+                            try {
+                                if (!resumeFirst.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                                    throw new AssertionError("Second callback did not complete");
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt(); throw new AssertionError(interrupted);
+                            }
+                        }
+                        return previous;
+                    }
+                };
+                ProbeStore probes = store(values);
+                var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+                var first = worker.submit(() -> record(probes, scope, 1, "oidc", null, true, strict));
+                try {
+                    assertTrue("First proof was not published", published.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    var second = probes.recordScoped(scope, 2, "oidc", null,
+                            new ProbePayload("stable-subject", sameUser ? "same@example.test" : "other@example.test", null, true), strict);
+                    assertEquals(sameUser ? Verdict.STABLE_CONFIRMED : Verdict.DIFFERENT_USER, second.getVerdict());
+                    resumeFirst.countDown();
+                    first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    assertEquals("The completed second run must survive the first callback's return",
+                            sameUser ? Verdict.STABLE_CONFIRMED : Verdict.DIFFERENT_USER, probes.read(scope).getVerdict());
+                    assertEquals(sameUser, ProbeActivationPolicy.isSuccessful(probes.read(scope), strict));
+                    assertNull(record(probes, scope, 1, "oidc", null, true, strict));
+                    assertNull(record(probes, scope, 2, "oidc", null, true, strict));
+                } finally {
+                    resumeFirst.countDown(); worker.shutdownNow();
+                }
+            }
+        }
+    }
+
     private static ProbeScope scope(String generation) {
         return new ProbeScope("realm", "link", 1, generation, "provider", "a".repeat(64));
     }

@@ -11,6 +11,18 @@ public final class MaintenanceRequest {
     private List<SetupMapper> mappers;
     private List<String> signingCertificates;
     private final Set<String> unknown = new HashSet<>();
+    public MaintenanceRequest() { }
+
+    public MaintenanceRequest(MaintenanceRequest original) {
+        this.displayName = original.displayName;
+        this.clientSecret = original.clientSecret;
+        this.certificateOperation = original.certificateOperation;
+        this.endpoints = original.endpoints;
+        this.mappers = original.mappers == null ? null : new java.util.ArrayList<>(original.mappers);
+        this.signingCertificates = original.signingCertificates == null ? null : new java.util.ArrayList<>(original.signingCertificates);
+        this.unknown.addAll(original.unknown);
+    }
+
     @JsonAnySetter public void captureUnknown(String name,Object value) { unknown.add(name); }
     public void validate() {
         if (!unknown.isEmpty()) throw ProtocolValidationException.unknownFields(unknown);

@@ -19,9 +19,9 @@ export const layerPolicy = {
       owner: 'rest/SetupWorkspaceResource.java', consumers: ['service/IdentityProviderSetupService.java'],
     },
     'profile/SetupProfileRepository.java': { owner: 'profile/SetupProfileService.java' },
-    'jpa/EnterpriseRealmCleanup.java': { owner: 'maintenance/IdpSetupMaintenanceListenerFactory.java' },
+    'jpa/SetupRealmCleanup.java': { owner: 'maintenance/IdpSetupMaintenanceListenerFactory.java' },
     'integration/OutboxEventRepository.java': {
-      owner: 'integration/OutboxService.java', consumers: ['jpa/EnterpriseRealmCleanup.java'],
+      owner: 'integration/OutboxService.java', consumers: ['jpa/SetupRealmCleanup.java'],
     },
     'integration/OutboxStore.java': {
       owner: 'integration/OutboxDispatcher.java',

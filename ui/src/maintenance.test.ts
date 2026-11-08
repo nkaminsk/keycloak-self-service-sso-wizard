@@ -14,6 +14,13 @@ const context: SetupContext = { purpose: "MAINTAIN", organizationScoped: true, a
     defaultSourceByProtocol: { oidc: { kind: "OIDC_CLAIM", name: "email" } } }] };
 
 describe("maintenance request boundary", () => {
+  it.each(["https://old.example/a\\b", "https://old.example/%zz", "https://old.example/a b"])(
+    "rejects malformed same-origin endpoint syntax: %s", tokenUrl => {
+      const data = { ...emptyMaintenance(target), selectedEndpoints: ["tokenUrl" as const], endpoints: { tokenUrl } };
+      expect(validateMaintenance(data, target, context, false, false).tokenUrl).toBeDefined();
+    },
+  );
+
   it("preserves the literal secret for creation and explicit replacement, and omits it for KEEP", () => {
     const data = { ...emptyMaintenance(target), clientSecretSelected: true, clientSecret: " replacement-secret " };
     expect(buildMaintenancePayload("oidc", data).maintenance?.clientSecret).toBe(" replacement-secret ");

@@ -250,8 +250,8 @@ export function validateMappingStep(data: WizardData, rules?: SetupContext["mapp
       errors[`mapper-${index}`] =
         "Enter both the claim/attribute and the user field, or remove the row.";
     }
-    if (hasAttribute && (mapper.attributeName.trim().length > 256 ||
-      [...mapper.attributeName.trim()].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) >= 127 && character.charCodeAt(0) <= 159 || '<>${}|\\'.includes(character)))) {
+    if (hasAttribute && (mapper.attributeName.length > 256 ||
+      [...mapper.attributeName].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) >= 127 && character.charCodeAt(0) <= 159 || '<>${}|\\'.includes(character)))) {
       errors[`mapper-${index}`] = "Enter one source name (up to 256 characters), without control characters or template expressions.";
     }
     const target = mapper.userAttribute.trim();
@@ -264,7 +264,7 @@ export function validateMappingStep(data: WizardData, rules?: SetupContext["mapp
     const selected = data.mappers.find(mapper => mapper.userAttribute.trim() === rule.target);
     const source = rule.defaultSourceByProtocol[data.providerType];
     if (rule.required && !selected) errors[`rule-${rule.id}`] = `Include the required ${rule.label} mapping.`;
-    else if (selected && (!source || isBlank(selected.attributeName) || !rule.sourceEditable && selected.attributeName.trim() !== source.name))
+    else if (selected && (!source || isBlank(selected.attributeName) || !rule.sourceEditable && selected.attributeName !== source.name))
       errors[`rule-${rule.id}`] = `Enter the ${rule.label} source allowed by this setup link.`;
   });
   return errors;

@@ -148,7 +148,7 @@ export function buildCreatePayload(
       )
       .map((mapper) => ({
         name: optional(mapper.name ?? ""),
-        attributeName: mapper.attributeName.trim(),
+        attributeName: mapper.attributeName,
         userAttribute: mapper.userAttribute.trim(),
       })),
   } satisfies Omit<DraftRequest, "saml" | "oidc" | "rotation">;

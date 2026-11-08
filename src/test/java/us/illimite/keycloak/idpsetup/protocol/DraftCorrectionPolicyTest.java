@@ -140,6 +140,66 @@ public class DraftCorrectionPolicyTest {
                         samlReadbackWithoutCredential(existing), "KEEP")).getCode());
     }
 
+    @Test
+    public void oidcKeepDoesNotChangeSubmittedFieldsOnSuccessOrFailure() {
+        for (boolean valid : new boolean[] {true, false}) {
+            var request = OidcConfigurationPolicyTest.validOidc();
+            request.setClientAuthMethod("client_secret_jwt"); request.setClientSecret(null);
+            if (!valid) request.setIssuer(null);
+            var existing = Map.of("clientSecret", "0123456789abcdef0123456789abcdef",
+                    "issuer", "https://issuer.example", "clientAssertionAudience", "https://issuer.example");
+            if (valid) {
+                var result = DraftCorrectionPolicy.oidc(policy, existing, request, "KEEP");
+                assertEquals("https://issuer.example", result.get("clientAssertionAudience"));
+                org.junit.Assert.assertNull(request.getClientSecret());
+                org.junit.Assert.assertNull(request.getJwtAudience());
+                assertEquals(result, DraftCorrectionPolicy.oidc(policy, existing, request, "KEEP"));
+            } else {
+                assertEquals("invalid_issuer", assertThrows(ProtocolValidationException.class,
+                        () -> DraftCorrectionPolicy.oidc(policy, existing, request, "KEEP")).getCode());
+            }
+            org.junit.Assert.assertNull(request.getClientSecret());
+            org.junit.Assert.assertNull(request.getJwtAudience());
+        }
+    }
+
+    @Test
+    public void samlKeepDoesNotChangeSubmittedFieldsOnSuccessOrFailure() {
+        for (boolean valid : new boolean[] {true, false}) {
+            var existing = new java.util.HashMap<>(postOnlyMetadataConfig());
+            existing.put(SamlConfigurationPolicy.REQUEST_SIGNING_REQUIRED_CONFIG_KEY, "true");
+            var request = samlReadbackWithoutCredential(existing);
+            if (!valid) request.setEntityId(null);
+            if (valid) {
+                var result = DraftCorrectionPolicy.saml(samlPolicy, existing, request, "KEEP");
+                assertEquals("true", result.get("wantAuthnRequestsSigned"));
+                org.junit.Assert.assertNull(request.getSigningCertificates());
+                org.junit.Assert.assertNull(request.getSignAuthnRequests());
+                assertEquals(result, DraftCorrectionPolicy.saml(samlPolicy, existing, request, "KEEP"));
+            } else {
+                assertEquals("invalid_entity_id", assertThrows(ProtocolValidationException.class,
+                        () -> DraftCorrectionPolicy.saml(samlPolicy, existing, request, "KEEP")).getCode());
+            }
+            org.junit.Assert.assertNull(request.getSigningCertificates());
+            org.junit.Assert.assertNull(request.getSignAuthnRequests());
+        }
+    }
+
+    @Test
+    public void copiedCorrectionsStillRejectUnknownFields() {
+        var oidc = OidcConfigurationPolicyTest.validOidc();
+        oidc.setClientAuthMethod("client_secret_post"); oidc.setClientSecret(null);
+        oidc.captureUnknown("unsupported", "value");
+        assertEquals("unknown_fields", assertThrows(ProtocolValidationException.class,
+                () -> DraftCorrectionPolicy.oidc(policy, Map.of("clientSecret", "retained"), oidc, "KEEP")).getCode());
+        org.junit.Assert.assertNull(oidc.getClientSecret());
+        var existing = postOnlyMetadataConfig();
+        var saml = samlReadbackWithoutCredential(existing); saml.captureUnknown("unsupported", "value");
+        assertEquals("unknown_fields", assertThrows(ProtocolValidationException.class,
+                () -> DraftCorrectionPolicy.saml(samlPolicy, existing, saml, "KEEP")).getCode());
+        org.junit.Assert.assertNull(saml.getSigningCertificates());
+    }
+
     private Map<String, String> postOnlyMetadataConfig() {
         SamlConfigurationRequest request = SamlConfigurationPolicyTest.validSaml();
         request.setMetadataXml(samlMetadata("HTTP-POST"));

@@ -656,6 +656,24 @@ it("can omit a malformed stored source for a disabled protocol while retaining o
   expect(published.mappings[1].defaultSourceByProtocol).toEqual(blankPolicy().mappings[1].defaultSourceByProtocol);
 });
 
+it("generates unique mapping IDs and targets after a custom mapping is removed", async () => {
+  const createProfile = vi.fn().mockResolvedValue(profileView());
+  const api = { listProfiles: vi.fn().mockResolvedValue([]), getProfileSettings: vi.fn().mockResolvedValue({ completionOrigins: [] }), createProfile } as unknown as AdminApi;
+  const user = userEvent.setup();
+  render(<ProfileWorkspace api={api} />);
+  await user.click(screen.getByRole("button", { name: "New profile" }));
+  await user.type(screen.getByRole("textbox", { name: "Profile name" }), "Customer rules");
+  await user.click(screen.getByRole("button", { name: "Add mapping" }));
+  await user.click(screen.getByRole("button", { name: "Add mapping" }));
+  await user.click(screen.getAllByRole("button", { name: "Remove Custom attribute mapping" })[0]);
+  await user.click(screen.getByRole("button", { name: "Add mapping" }));
+  await user.click(screen.getByRole("button", { name: "Save profile" }));
+  expect(createProfile).toHaveBeenCalledOnce();
+  const rules = createProfile.mock.calls[0][1].mappings;
+  expect(new Set(rules.map((rule: { id: string }) => rule.id)).size).toBe(rules.length);
+  expect(new Set(rules.map((rule: { target: string }) => rule.target)).size).toBe(rules.length);
+});
+
 function profileView() { return { id: "old", name: "Old", enabled: true, version: 1, revision: 1, policy: blankPolicy(), policyHash: "hash" }; }
 
 it("shows inherited destinations without storing them in a new profile and accepts derived default hosts", async () => {

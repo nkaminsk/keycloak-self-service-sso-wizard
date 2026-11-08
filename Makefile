@@ -32,7 +32,7 @@ verify: verify-ui
 	node --test scripts/check-layer-boundaries.test.mjs
 	node scripts/check-layer-boundaries.mjs
 	$(MVNW) clean package
-	node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+	node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0.jar
 
 browser:
 	cd browser-tests && npm ci && npm test -- --project=chromium --project=firefox

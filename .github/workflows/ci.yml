@@ -44,11 +44,11 @@ jobs:
           node --test scripts/check-layer-boundaries.test.mjs
           node scripts/check-layer-boundaries.mjs
           ./mvnw -B -ntp clean package
-          node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+          node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0.jar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sso-wizard-provider
-          path: target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+          path: target/keycloak-self-service-sso-wizard-1.0.0.jar
           if-no-files-found: error
           retention-days: 7
   dependencies:

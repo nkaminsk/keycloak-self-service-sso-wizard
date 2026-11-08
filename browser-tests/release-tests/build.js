@@ -11,7 +11,7 @@ run(process.execPath, ['browser-tests/support/build.js']);
 const currentVersion = readFileSync(path.join(root, 'pom.xml'), 'utf8').match(/<keycloak.version>([^<]+)<\/keycloak.version>/)[1];
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 const sourceDirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim());
-const jar = readFileSync(path.join(root, 'target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar'));
+const jar = readFileSync(path.join(root, 'target/keycloak-self-service-sso-wizard-1.0.0.jar'));
 const jarSha256 = createHash('sha256').update(jar).digest('hex');
 const image = `keycloak-idp-release:current-${jarSha256.slice(0, 12)}`;
 run('docker', ['build', '-f', path.join(root, 'Dockerfile'), '--build-arg', `KEYCLOAK_VERSION=${currentVersion}`, '-t', image, root]);

@@ -21,7 +21,7 @@ The invitation works until it expires, is revoked or setup completes. Active wor
 
 When editing a saved OIDC draft, its imported provider URLs are under **Advanced**. Keep the saved credential unless replacing it. Claim-mapping changes do not require re-entering provider endpoints.
 
-[Registration](../admin-ui/src/guide-images/oidc-registration.jpg) · [Configuration](../admin-ui/src/guide-images/oidc-configuration.jpg) · [Mappings](../admin-ui/src/guide-images/oidc-mappings.jpg) · [Tests](../admin-ui/src/guide-images/oidc-tests.jpg)
+[Registration](../admin-ui/src/guide-images/oidc-registration.png) · [Configuration](../admin-ui/src/guide-images/oidc-configuration.png) · [Mappings](../admin-ui/src/guide-images/oidc-mappings.png) · [Tests](../admin-ui/src/guide-images/oidc-tests.png)
 
 ## SAML setup
 
@@ -30,7 +30,7 @@ When editing a saved OIDC draft, its imported provider URLs are under **Advanced
 3. **Map claims:** select a stable NameID or identity attribute, then review the permitted user-field mappings. **Add mapping** and **Remove** change the optional fields for this connection; required fields stay included. A transient NameID needs a separate stable identity attribute. Email and username mappings do not replace the account identifier.
 4. **Test sign-in:** save the configuration, complete the required tests and activate on the same page. Downloadable SP metadata is also available there.
 
-[Registration](../admin-ui/src/guide-images/saml-registration.jpg) · [Configuration](../admin-ui/src/guide-images/saml-configuration.jpg) · [Mappings](../admin-ui/src/guide-images/saml-mappings.jpg) · [Tests](../admin-ui/src/guide-images/saml-tests.jpg)
+[Registration](../admin-ui/src/guide-images/saml-registration.png) · [Configuration](../admin-ui/src/guide-images/saml-configuration.png) · [Mappings](../admin-ui/src/guide-images/saml-mappings.png) · [Tests](../admin-ui/src/guide-images/saml-tests.png)
 
 ## Testing and activation
 

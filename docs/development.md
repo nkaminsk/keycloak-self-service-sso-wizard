@@ -20,7 +20,7 @@ Use `mvnw.cmd` on Windows. `npm run verify` runs tests, TypeScript, ESLint and t
 Check the packaged inventory before distributing it:
 
 ```sh
-node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0.jar
 ```
 
 ## Local server

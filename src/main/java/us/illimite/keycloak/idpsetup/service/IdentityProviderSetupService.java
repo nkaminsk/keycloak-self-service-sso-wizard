@@ -586,6 +586,9 @@ public class IdentityProviderSetupService {
             throw error(Status.NOT_FOUND, "Setup link not found");
         }
         requireActorScope(link, actor);
+        if (link.getStatus().isTerminal()) {
+            return;
+        }
         removePendingProvider(link);
         clearProbe(link);
         link.setStatus(IdentityProviderSetupStatus.REVOKED);
@@ -1097,6 +1100,7 @@ public class IdentityProviderSetupService {
                 link.getProbeGeneration(), generation, idp.getInternalId(), link.getTestConfigurationDigest())) {
             throw error(Status.CONFLICT, "Probe was restarted concurrently");
         }
+        new ProbeStore(session).remove(oldScope);
         link = loadById(link.getId());
         ProbeScope scope = currentProbeScope(link, idp);
         audit(SetupAuditEventType.TEST_STARTED, link, null);

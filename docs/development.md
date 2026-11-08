@@ -10,12 +10,18 @@ npm --prefix admin-ui ci
 npm --prefix browser-tests ci
 npm --prefix ui run verify
 npm --prefix admin-ui run verify
-./mvnw package
+./mvnw clean package
 node --test scripts/*.test.mjs
 node scripts/check-layer-boundaries.mjs
 ```
 
-Use `mvnw.cmd` on Windows. `npm run verify` runs tests, TypeScript, ESLint and the frontend build. Rebuild and commit each hosted bundle when its source changes. Dependency notices are generated with the bundles. Java unit tests run during packaging.
+Use `mvnw.cmd` on Windows. `npm run verify` runs tests, TypeScript, ESLint and the frontend build. Rebuild and commit each hosted bundle when its source changes. Dependency notices are generated with the bundles. Java unit tests run during packaging. Use clean packaging so removed classes and assets cannot remain in the JAR; keep evidence and backups outside the disposable `target/` directory.
+
+Check the packaged inventory before distributing it:
+
+```sh
+node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
+```
 
 ## Local server
 
@@ -29,7 +35,7 @@ After packaging, this starts Keycloak at `http://localhost:8088` with synthetic 
 
 Follow the [browser-test guide](../browser-tests/README.md) for disposable OIDC/SAML fixtures, focused runs and deployment options. These tests exercise real sign-ins without using the persistent local demo database.
 
-`./mvnw verify -Pe2e` runs the Java HTTP/container checks. The [release-test guide](../browser-tests/release-tests/README.md) covers optional cluster, notification and recovery qualification.
+`./mvnw clean verify -Pe2e` runs the Java HTTP/container checks. The [release-test guide](../browser-tests/release-tests/README.md) covers optional cluster, notification and recovery qualification.
 
 ## Changing the supported host
 

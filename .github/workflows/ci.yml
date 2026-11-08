@@ -37,13 +37,14 @@ jobs:
           npm --prefix admin-ui ci
           npm --prefix ui run verify
           npm --prefix admin-ui run verify
-          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
+          node --test scripts/check-generated-bundles.test.mjs scripts/check-distribution.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
           node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
       - name: Verify Java boundaries and package
         run: |
           node --test scripts/check-layer-boundaries.test.mjs
           node scripts/check-layer-boundaries.mjs
-          ./mvnw -B -ntp package
+          ./mvnw -B -ntp clean package
+          node scripts/check-distribution.mjs target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sso-wizard-provider

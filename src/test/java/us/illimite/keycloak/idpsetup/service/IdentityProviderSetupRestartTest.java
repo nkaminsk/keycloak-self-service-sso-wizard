@@ -37,6 +37,8 @@ import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
 import us.illimite.keycloak.idpsetup.probe.ProbeActivationPolicy;
 import us.illimite.keycloak.idpsetup.probe.ProbePayload;
 import us.illimite.keycloak.idpsetup.probe.ProbeStore;
+import us.illimite.keycloak.idpsetup.probe.ProbeDetails;
+import us.illimite.keycloak.idpsetup.probe.ProbeDetailsStore;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
@@ -173,6 +175,11 @@ public class IdentityProviderSetupRestartTest {
                         probes.recordScoped(old, 2, "oidc", null, proof, true), true));
             }
             assertTrue(probes.read(old).isAvailable());
+            var details = new ProbeDetailsStore(session);
+            for (int run : new int[] { 1, 2 }) details.record(old,
+                    new ProbeDetails(run, Time.currentTime(), "OIDC subject (sub)", "subject",
+                            java.util.List.of(), false, null, null));
+            assertEquals(2, details.read(old).size());
 
             var restarted = new IdentityProviderSetupService(session, new DeploymentPolicy(false))
                     .startTestForLink("link");
@@ -186,11 +193,40 @@ public class IdentityProviderSetupRestartTest {
             ProbeScope current = new ProbeScope("realm", "link", entity.getDraftRevision(), entity.getProbeGeneration(),
                     entity.getPendingProviderInternalId(), entity.getTestConfigurationDigest());
             assertFalse(old.equals(current));
+            assertFalse("Restart must erase the previous proof", probes.read(old).isAvailable());
+            assertTrue("Restart must erase both previous claim previews", details.read(old).isEmpty());
             assertFalse(probes.read(current).isAvailable());
             var first = probes.recordScoped(current, 1, "oidc", null, proof, true);
             assertEquals(1, first.getRun());
             assertFalse(ProbeActivationPolicy.isSuccessful(first, true));
         }
+    }
+
+    @Test
+    public void failedGenerationRotationPreservesExistingProofAndBothPreviews() {
+        var entity = new IdentityProviderSetupLinkEntity();
+        entity.setId("link"); entity.setRealmId("realm"); entity.setStatus("TEST_SUCCEEDED");
+        entity.setExpiresAt(Time.currentTime() + 3600); entity.setPendingIdentityProviderAlias("draft");
+        var session = session(entity, null, null, true);
+        var scope = new ProbeScope("realm", "link", entity.getDraftRevision(), entity.getProbeGeneration(),
+                entity.getPendingProviderInternalId(), entity.getTestConfigurationDigest());
+        var probes = new ProbeStore(session);
+        var proof = new ProbePayload("subject", "same@example.test", null, true);
+        probes.recordScoped(scope, 1, "oidc", null, proof, true);
+        probes.recordScoped(scope, 2, "oidc", null, proof, true);
+        var details = new ProbeDetailsStore(session);
+        for (int run : new int[] { 1, 2 }) details.record(scope,
+                new ProbeDetails(run, Time.currentTime(), "OIDC subject (sub)", "subject",
+                        java.util.List.of(), false, null, null));
+
+        var failure = org.junit.Assert.assertThrows(IdentityProviderSetupException.class,
+                () -> new IdentityProviderSetupService(session, new DeploymentPolicy(false)).startTestForLink("link"));
+
+        assertEquals(jakarta.ws.rs.core.Response.Status.CONFLICT, failure.getStatus());
+        assertEquals("old-generation", entity.getProbeGeneration());
+        assertEquals("TEST_SUCCEEDED", entity.getStatus());
+        assertTrue(ProbeActivationPolicy.isSuccessful(probes.read(scope), true));
+        assertEquals(2, details.read(scope).size());
     }
 
     @Test
@@ -271,6 +307,11 @@ public class IdentityProviderSetupRestartTest {
     }
 
     private static KeycloakSession session(IdentityProviderSetupLinkEntity entity, String oidcSecret, IdentityProviderModel target) {
+        return session(entity, oidcSecret, target, false);
+    }
+
+    private static KeycloakSession session(IdentityProviderSetupLinkEntity entity, String oidcSecret,
+            IdentityProviderModel target, boolean rejectRotation) {
         SetupPolicy policy = SetupPolicy.generic();
         entity.setPolicySnapshotJson(policy.canonicalJson());
         entity.setPolicyHash(policy.hash());
@@ -322,6 +363,7 @@ public class IdentityProviderSetupRestartTest {
                     entity.setTestConfigurationDigest(null); entity.setStatus((String) parameters.get("draft"));
                     yield 1;
                 }
+                if (rejectRotation) yield 0;
                 if (entity.getDraftRevision() != (Long) parameters.get("revision")
                         || !entity.getProbeGeneration().equals(parameters.get("expected"))) yield 0;
                 entity.setProbeGeneration((String) parameters.get("next"));

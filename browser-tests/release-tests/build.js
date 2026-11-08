@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const evidence = path.join(root, 'target', 'release-validation');
-mkdirSync(evidence, { recursive: true });
 const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, stdio: 'inherit', timeout: 600_000 });
 run(process.execPath, ['browser-tests/support/build.js']);
 const currentVersion = readFileSync(path.join(root, 'pom.xml'), 'utf8').match(/<keycloak.version>([^<]+)<\/keycloak.version>/)[1];
@@ -18,5 +17,6 @@ const image = `keycloak-idp-release:current-${jarSha256.slice(0, 12)}`;
 run('docker', ['build', '-f', path.join(root, 'Dockerfile'), '--build-arg', `KEYCLOAK_VERSION=${currentVersion}`, '-t', image, root]);
 const id = execFileSync('docker', ['image', 'inspect', image, '--format', '{{.Id}}'], { encoding: 'utf8' }).trim();
 const manifest = { current: { image, id, keycloak: currentVersion, sourceCommit, sourceDirty, jarSha256 } };
+mkdirSync(evidence, { recursive: true });
 writeFileSync(path.join(evidence, 'images.json'), JSON.stringify(manifest, null, 2));
 console.log(JSON.stringify(manifest, null, 2));

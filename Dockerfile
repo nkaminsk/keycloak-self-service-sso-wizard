@@ -1,8 +1,8 @@
 # Official Keycloak image with the self-service IdP provider baked in.
 #
 # Prerequisite: build the provider jar first so target/ contains it:
-#     ./mvnw package        (Linux/macOS)
-#     .\mvnw.cmd package     (Windows)
+#     ./mvnw clean package        (Linux/macOS)
+#     .\mvnw.cmd clean package     (Windows)
 #
 # Why bake the jar and run `kc.sh build`: this extension contributes JAX-RS
 # routes, SPI factories, a JPA entity and an event listener. Keycloak only wires

@@ -19,7 +19,7 @@ Keycloak continues to manage accounts, sessions, organizations and access polici
 Build with JDK 21 or later:
 
 ```sh
-./mvnw package
+./mvnw clean package
 ```
 
 On Windows, use `mvnw.cmd`. Both frontend bundles are included; Node.js is needed only to change or rebuild them.

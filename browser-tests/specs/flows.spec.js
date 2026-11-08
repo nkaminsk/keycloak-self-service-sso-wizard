@@ -68,6 +68,9 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       expect(await reopened.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })))
         .toEqual({ local: {}, session: {} });
       await activate(reopened);
+      await f.call(`${f.links}/${link.id}`, { method: 'DELETE', status: 204 });
+      const history = await f.call(`${f.links}?status=ACTIVATED`);
+      expect(history.items.find(item => item.id === link.id)?.status).toBe('ACTIVATED');
       await reopened.reload();
       await expect(reopened.getByTestId('activate')).toHaveCount(0);
       expect((await sessionRequest(reopened, f, '')).body.status).toBe('ACTIVATED');

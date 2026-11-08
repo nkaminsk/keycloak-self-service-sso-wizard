@@ -55,8 +55,10 @@ test('a domainless organization connects through minimum requests without publis
   expect(await f.call(`/admin/realms/${f.realm}/organizations/${f.other.id}/identity-providers`)).toHaveLength(0);
   expect((await f.call(organizationPath)).domains ?? []).toEqual([]);
   expect(provider).not.toHaveProperty('organizationDomain');
+  expect(provider.config['kc.setup.delegated-updates']).toBe('true');
+  expect(provider.config['kc.org.broker.login.hide-when-org-unknown']).toBe('true');
   for (const key of ['organizationDomain', 'kc.org.domain', 'kc.org.broker.redirect.mode.email-matches',
-    'kc.org.broker.login.hide-when-org-unknown', 'kc.setup.selected.domain', 'kc.setup.link.id']) {
+    'kc.setup.selected.domain', 'kc.setup.link.id']) {
     expect(provider.config).not.toHaveProperty(key);
   }
   await page.reload();

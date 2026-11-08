@@ -2,6 +2,7 @@ package us.illimite.keycloak.idpsetup.profile;
 
 import java.util.*;
 import java.util.function.*;
+import org.keycloak.Config;
 import org.keycloak.models.*;
 import org.keycloak.organization.OrganizationProvider;
 import org.keycloak.userprofile.UserProfileProvider;
@@ -459,7 +460,7 @@ public final class SetupProfileService {
     }
     private static RealmModel nativeMaster(KeycloakSession session) {
         var realms = session.realms();
-        return realms == null ? null : realms.getRealmByName("master");
+        return realms == null ? null : realms.getRealmByName(Config.getAdminRealm());
     }
     private static ProfileReference defaultReference(RealmModel realm) {
         return defaultReference(realm, false);

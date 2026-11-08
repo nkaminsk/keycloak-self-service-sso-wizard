@@ -137,7 +137,10 @@ public class IdpSetupE2EIT {
         assertEquals(403, rest.postJson(profiles, delegatedToken, Rest.json(Map.of("name", "Denied", "policy", policy))).status);
         assertEquals(403, rest.get(profiles + "/settings", delegatedToken).status);
         Resp settings=rest.get(profiles + "/settings", token);assertStatus(200,settings,"fresh settings");
-        assertStatus(204,rest.putJson(profiles + "/settings",token,settings.body),"settings read/write roundtrip");
+        assertStatus(400,rest.putJson(profiles + "/settings",token,settings.body),"read-only settings fields cannot be written");
+        ObjectNode settingsWrite = (ObjectNode) settings.json().deepCopy();
+        settingsWrite.retain("completionOrigins", "defaultProfileId", "defaultProfileRevision", "supportUrl", "returnUrl", "approvedMappingFields");
+        assertStatus(204,rest.putJson(profiles + "/settings",token,settingsWrite.toString()),"writable settings roundtrip");
         String preview = Rest.json(Map.of("organizationId", acmeOrganizationId, "revision", 1));
         assertStatus(200, rest.postJson(profiles + "/" + id + "/preview", delegatedToken, preview), "delegated profile preview");
         assertEquals(403, rest.postJson(profiles + "/" + id + "/preview", delegatedToken,
@@ -643,7 +646,7 @@ public class IdpSetupE2EIT {
     }
 
     @Test
-    public void samlRotationChangesCertificatesAndNothingStructural() {
+    public void samlRotationRequiresProofAndKeepsLiveCertificateUntouched() {
         // 1. Provision and activate a SAML provider the normal way.
         String ticket = createLink(List.of("saml"), 3600).get("ticket").asText();
         String alias = aliasOf(createDraft(ticket).json());
@@ -697,26 +700,25 @@ public class IdpSetupE2EIT {
         assertEquals("BROKER_ID", draftMappers.get(0).path("config").path("target").asText());
         assertEquals(draftAlias, draftMappers.get(0).path("identityProviderAlias").asText());
 
-        // 4. Activate and prove every structural/provider-identity field remained unchanged.
+        // Native browser tests exercise successful signed probes; this HTTP fixture cannot bypass them.
         Resp activate = publicPost(updTicket, "/activate", "{\"acceptUntestedRisk\":true}");
-        assertEquals(200, activate.status);
-        assertEquals("ACTIVATED", activate.json().get("status").asText());
+        assertEquals(409, activate.status);
 
         JsonNode after = providerByAlias(alias);
         assertProviderStructureUnchanged(before, after, List.of(
                 "idpEntityId", "singleSignOnServiceUrl", "singleLogoutServiceUrl",
                 "nameIDPolicyFormat", "principalType"));
-        assertNotEquals("verification certificate must rotate", originalCertificate,
+        assertEquals("an untested update must preserve live verification trust", originalCertificate,
                 after.get("config").get("signingCertificate").asText());
         assertEquals("rotation must preserve mappers", mapperCount, mapperCount(alias));
         assertTrue("the live provider must never carry the draft marker",
                 after.get("config").get("kc.setup.link.id") == null);
-        assertEquals("the draft clone must be removed after activation", 404,
+        assertEquals("the draft remains available for testing", 200,
                 rest.get("/admin/realms/" + REALM + "/identity-provider/instances/" + draftAlias, token).status);
     }
 
     @Test
-    public void oidcRotationChangesClientSecretAndNothingStructural() {
+    public void oidcRotationRequiresProofAndKeepsLiveConfigurationUntouched() {
         String createTicket = createLink(List.of("oidc"), 3600).path("ticket").asText();
         Resp createdDraft = createOidcDraft(createTicket, "initial-oidc-secret-e2e");
         assertEquals("create OIDC draft, body=" + createdDraft.body, 200, createdDraft.status);
@@ -757,7 +759,7 @@ public class IdpSetupE2EIT {
                 providerByAlias(aliasOf(rotationDraft.json())).path("config").path("prompt").asText());
 
         Resp activate = publicPost(rotationTicket, "/activate", "{\"acceptUntestedRisk\":true}");
-        assertEquals("activate OIDC rotation, body=" + activate.body, 200, activate.status);
+        assertEquals("untested OIDC rotation must be refused, body=" + activate.body, 409, activate.status);
 
         JsonNode after = providerByAlias(alias);
         assertProviderStructureUnchanged(before, after, List.of(
@@ -765,6 +767,7 @@ public class IdpSetupE2EIT {
                 "clientId", "defaultScope", "clientAuthMethod", "validateSignature", "useJwksUrl", "prompt"));
         assertEquals("Keycloak admin APIs must keep the rotated secret masked", "**********",
                 after.path("config").path("clientSecret").asText());
+        assertEquals("an untested update must preserve all live configuration", before.path("config"), after.path("config"));
         assertEquals("rotation must preserve mappers", mapperCount, mapperCount(alias));
     }
 
@@ -903,6 +906,8 @@ public class IdpSetupE2EIT {
                 com.fasterxml.jackson.databind.json.JsonMapper.builder().build().valueToTree(Map.of("name","department",
                         "displayName","Department","permissions",Map.of("view",List.of("admin","user"),"edit",List.of("admin")))));
         assertStatus(200,rest.putJson("/admin/realms/"+REALM+"/users/profile",token,Rest.json(nativeProfile)),"declare native profile target");
+        assertStatus(204,rest.putJson(ADMIN_LINKS+"/profiles/settings/mapping-fields",token,
+                Rest.json(Map.of("approvedMappingFields",List.of("department")))),"approve native profile target for invitations");
         var policyMapper=com.fasterxml.jackson.databind.json.JsonMapper.builder().build();
         ObjectNode policy=policyMapper.valueToTree(us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic());
         var rules=(com.fasterxml.jackson.databind.node.ArrayNode)policy.path("mappings");

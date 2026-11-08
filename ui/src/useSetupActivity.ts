@@ -12,7 +12,7 @@ export function useSetupActivity(
       lastAttempt = Date.now(); pending = true;
       client.keepAlive!().catch((error: unknown) => {
         if (!disposed && error instanceof SetupApiError && (error.status === 404 || error.status === 410)) {
-          onExpired("This setup session ended. Reopen your original invitation to start again.");
+          onExpired("This setup session ended. Reopen your original invitation if setup is unfinished. Completed links cannot be reused.");
         }
       }).finally(() => { pending = false; });
     };

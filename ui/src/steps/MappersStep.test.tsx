@@ -18,7 +18,8 @@ it("keeps required mappings visible and locked without a remove control", async 
     expect(help.closest("label")).toBeNull();
     expect(host.textContent).not.toContain("Required mappings and locked fields");
     expect(host.querySelector<HTMLInputElement>("#rule-email")!.disabled).toBe(true);
-    expect(host.querySelector<HTMLInputElement>("#rule-email-target")!.readOnly).toBe(true);
+    expect(host.querySelector("input#rule-email-target")).toBeNull();
+    expect(host.querySelector("#rule-email-target")!.textContent).toBe("email");
     await act(async () => help.click());
     expect(host.querySelector('[role="tooltip"]')?.textContent).toContain("cannot be omitted");
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
@@ -55,7 +56,7 @@ it.each(["oidc", "saml"] as const)("adds and removes approved custom %s mappings
       name: "Employee ID", userAttribute: "employeeId", attributeName: "employeeNumber", sourceKind: providerType === "oidc" ? "OIDC_CLAIM" : "SAML_ATTRIBUTE_FRIENDLY_NAME",
     }]);
     expect(document.activeElement?.id).toBe("rule-employee");
-    expect(host.querySelector<HTMLInputElement>('#rule-employee-target')!.readOnly).toBe(true);
+    expect(host.querySelector('#rule-employee-target')!.textContent).toBe("employeeId");
     expect(Array.from(host.querySelector<HTMLSelectElement>('#add-mapping-field')!.options, option => option.value)).toEqual(["", "department"]);
     const employeeSource = host.querySelector<HTMLInputElement>('#rule-employee')!;
     await act(async () => {
@@ -67,6 +68,7 @@ it.each(["oidc", "saml"] as const)("adds and removes approved custom %s mappings
     expect(current!.mappers).toEqual([{ attributeName: "mail", userAttribute: "email" }]);
     expect(host.querySelector('#rule-employee')).toBeNull();
     await add("department");
+    expect(document.activeElement?.id).toBe("rule-department-target");
     expect(host.querySelector<HTMLInputElement>('#rule-department')!.disabled).toBe(true);
     expect(host.querySelector<HTMLInputElement>('#rule-department')!.value).toBe("dept");
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Remove Department mapping"]')!.click());

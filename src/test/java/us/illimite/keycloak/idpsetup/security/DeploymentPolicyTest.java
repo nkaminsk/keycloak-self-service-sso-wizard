@@ -50,10 +50,29 @@ public class DeploymentPolicyTest {
     }
 
     @Test
+    public void productionRejectsLongButRepetitivePlaceholderKeys() {
+        for (String placeholder : new String[] {"a".repeat(40), "ab".repeat(20), "changeme".repeat(5)}) {
+            assertThrows(placeholder, IllegalStateException.class,
+                    () -> DeploymentPolicy.requireRateLimitHmacKey(placeholder, false));
+        }
+        DeploymentPolicy.requireRateLimitHmacKey("q3Vw8Zr1Lk0pXy7TnBf4Hs9DjMa2Ge6U", false);
+    }
+
+    @Test
+    public void productionUsesUtf8ByteLengthWithoutChangingConfiguredMaterial() {
+        String multibyte = "\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u00e7";
+        assertThrows(IllegalStateException.class,
+                () -> DeploymentPolicy.requireRateLimitHmacKey(multibyte, false));
+        assertArrayEquals(multibyte.repeat(2).getBytes(StandardCharsets.UTF_8),
+                DeploymentPolicy.requireRateLimitHmacKey(multibyte.repeat(2), false));
+    }
+
+    @Test
     public void developmentModeUsesOneProcessEphemeralKey() {
         byte[] first = DeploymentPolicy.requireRateLimitHmacKey(null, true);
         byte[] second = DeploymentPolicy.requireRateLimitHmacKey(null, true);
         assertEquals(32, first.length);
         assertArrayEquals(first, second);
+        assertArrayEquals(first, DeploymentPolicy.requireRateLimitHmacKey("a".repeat(32), true));
     }
 }

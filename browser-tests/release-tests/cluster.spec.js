@@ -46,7 +46,7 @@ for (const provider of ['oidc', 'saml']) {
       expect(await f.federation()).toEqual(before);
       const session = (await sessionRequest(wizard, f, '')).session;
       const results = await Promise.all([1, 2].map(node => recipient.request.post(`${f.wizard}/session/activate`, {
-        data: { domain: 'acme.example', acceptUntestedRisk: false },
+        data: { acceptUntestedRisk: false },
         headers: { 'X-IDP-Setup-CSRF': session.csrfToken, 'x-release-fixture-node': String(node) },
       })));
       expect(results.map(r => r.status())).toContain(200);
@@ -104,11 +104,11 @@ test('hard node loss preserves a strict proof pair and recovered session on the 
   await (await probe(page, 2)).close();
   expect((await sessionRequest(page, f, '/probe-result')).body.verdict).toBe('STABLE_CONFIRMED');
   expect(await f.users()).toHaveLength(1);
-  expect((await sessionRequest(page, f, '/activate', { domain: 'acme.example' })).status).toBe(200);
+  expect((await sessionRequest(page, f, '/activate', {})).status).toBe(200);
   await stack.startNode(1);
   await stack.waitView([1, 2], 2);
   stack.selectNode(1);
-  expect((await sessionRequest(page, f, '/activate', { domain: 'acme.example' })).status).toBe(200);
+  expect((await sessionRequest(page, f, '/activate', {})).status).toBe(200);
   expect(await f.providers()).toHaveLength(1);
 });
 

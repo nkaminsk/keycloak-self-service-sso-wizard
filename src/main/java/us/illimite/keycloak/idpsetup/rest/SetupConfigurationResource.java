@@ -2,7 +2,6 @@ package us.illimite.keycloak.idpsetup.rest;
 
 import java.io.InputStream;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.*;
 import jakarta.ws.rs.*;
@@ -62,7 +61,7 @@ public final class SetupConfigurationResource {
         try{return WebhookTargets.parseApprovedOrigins(System.getenv("KC_IDP_SETUP_WEBHOOK_ORIGINS"),development);}
         catch(IllegalArgumentException unavailable){return Set.of();}
     }
-    static boolean sharedRateKeyConfigured(String configured){return configured!=null&&configured.getBytes(StandardCharsets.UTF_8).length>=32;}
+    static boolean sharedRateKeyConfigured(String configured){return DeploymentPolicy.isValidRateLimitHmacKey(configured);}
     private static String pluginVersion(){
         try(InputStream stream=SetupConfigurationResource.class.getResourceAsStream("/META-INF/maven/us.illimite.keycloak/keycloak-self-service-sso-wizard/pom.properties")){
             if(stream!=null){var properties=new Properties();properties.load(stream);return properties.getProperty("version","unknown");}

@@ -2,6 +2,8 @@
 
 Use a Keycloak administrator or service account with the required native realm/organization permissions. The realm name is in the path; organization IDs are in the request body. An invitation cannot grant authority the issuer does not have.
 
+Keycloak 26.8.2 also requires the native `kc-admin-api` scope and the realm Admin API audience in administrator access tokens. Add the built-in `kc-admin-api` client scope to your backend client as a default scope, or as an optional scope requested when obtaining the token. Its mapper supplies the audience. This does not grant roles or organization permissions. Missing scope or audience returns HTTP 401.
+
 ```http
 POST /admin/realms/{realm}/idp-setup-links
 Authorization: Bearer <access-token>
@@ -23,10 +25,14 @@ The response contains the invitation ID and shown-once `setupUrl`. Store and tra
 | `purpose` | Behavior |
 | --- | --- |
 | `CREATE` | Create a new connection. This is the default. |
-| `ROTATE_CREDENTIALS` | Replace an OIDC client secret or SAML verification certificate on a fixed existing target. |
+| `ROTATE_CREDENTIALS` | Replace an OIDC client secret or SAML verification certificate on a fixed existing target. Requires a successful sign-in test. |
 | `MAINTAIN` | Apply only the update operations allowed by the selected profile. Requires two successful sign-ins. |
 
 An update request supplies `targetIdentityProviderId`, the immutable provider ID, and a compatible profile when broader maintenance is requested. Use the connection catalogue or administrator panel to obtain the target ID. Its associations and configuration are rechecked before applying changes.
+
+For updates, omit `organizationId` and `organizationIds`: the link inherits every organization already attached to the connection. The connection also determines the protocol, so `allowedProviderTypes` is unnecessary.
+
+Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
 ## Optional settings
 
@@ -87,3 +93,5 @@ The list accepts up to 32 existing custom fields; an empty list clears it. This 
 - `GET /admin/realms/{realm}/idp-setup-links/workspace/connections` provides the searchable connection catalogue.
 
 The bundled guide's API page documents current filters, pagination, profile selection and accepted update settings. Customer-session endpoints are driven by the recipient wizard and do not use the administrator bearer token.
+
+The session's probe result can include `details` for both sign-ins. Claims use `valueJson` (JSON text) to preserve exact values, including large numbers. These redacted previews expire after 900 seconds and are removed with their tests. Link-creation responses, activity events and notifications do not include claim values; invitation request fields are unchanged.

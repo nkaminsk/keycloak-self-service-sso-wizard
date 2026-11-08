@@ -25,9 +25,20 @@ x-server: &server
     KC_IDP_SETUP_EXCHANGE_RATE_LIMIT: ${IDP_RELEASE_EXCHANGE_LIMIT:-10000}
     KC_IDP_SETUP_SESSION_RATE_LIMIT: ${IDP_RELEASE_SESSION_LIMIT:-10000}
   depends_on:
+    mail:
+      condition: service_started
     postgres:
       condition: service_healthy
 services:
+  mail:
+    image: node:24-alpine
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    volumes: ['./support/mailbox.mjs:/fixture/mailbox.mjs:ro']
+    command: [node, /fixture/mailbox.mjs]
   postgres:
     image: postgres:16-alpine
     mem_limit: 256m

@@ -80,10 +80,21 @@ export function isLikelyOidcDiscovery(value: string): boolean {
 
 const INVALID_URL = "Enter an HTTP or HTTPS URL (up to 2048 characters), without spaces, credentials or a fragment.";
 
+export const MAX_DISPLAY_NAME_LENGTH = 100;
+
+/** Matches the server rule: at most 100 characters and no control or invisible formatting characters. */
+export function displayNameError(value: string): string | undefined {
+  if (value.length > MAX_DISPLAY_NAME_LENGTH || /[\p{Cc}\p{Cf}]/u.test(value) || (value !== "" && isBlank(value)))
+    return `Use up to ${MAX_DISPLAY_NAME_LENGTH} visible characters, without line breaks or hidden formatting.`;
+  return undefined;
+}
+
 export function validateIdentityProviderStep(data: WizardData): FieldErrors {
-  return data.providerType === "oidc"
+  const errors = data.providerType === "oidc"
     ? validateOidcStep(data)
     : validateSamlStep(data);
+  const nameError = displayNameError(data.displayName ?? "");
+  return nameError ? { ...errors, displayName: nameError } : errors;
 }
 
 function validateSamlStep(data: WizardData): FieldErrors {
@@ -265,8 +276,12 @@ export function validateActivateStep(
   probeSuccessful = false,
 ): FieldErrors {
   const errors: FieldErrors = {};
+  const updatesExistingConnection = context.purpose === "ROTATE_CREDENTIALS" || context.purpose === "MAINTAIN";
   if (context.requireTwoSuccessfulTests && !probeSuccessful) {
     errors.requiredTests = "Complete two successful sign-ins as the same person with a stable identifier before activation.";
+  } else if (updatesExistingConnection && !probeSuccessful) {
+    // Updates replace trust for every user already linked to the connection; the server never accepts the risk.
+    errors.requiredTests = "Complete a successful sign-in test through the updated connection before applying it.";
   } else if (!probeSuccessful && !data.acceptUntestedRisk) {
     errors.acceptUntestedRisk =
       "Confirm that you accept the risk of activating without a successful test.";

@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
 import { password } from './fixtures.js';
+import { waitForApplicationCallback } from './native-email.js';
 
 export async function login(page, username, pass = password) {
   await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
@@ -43,6 +44,7 @@ export async function issuerPanel(page, f, master = false) {
 export async function selectWorkspaceRealm(page, realm, scope = page) {
   const picker = scope.getByRole('combobox', { name: 'Realm', exact: true });
   const realmScope = scope.getByRole('radio', { name: /^Realm (profiles|settings)$/ });
+  await expect(picker.or(realmScope).first()).toBeVisible();
   if (await realmScope.count()) await realmScope.check();
   await picker.fill(realm);
   const escaped = realm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -260,11 +262,13 @@ export async function applicationLogin(browser, f, alias) {
     const params = new URLSearchParams({ client_id: 'fixture-app', response_type: 'code', scope: 'openid email profile',
       redirect_uri: `${f.base}/app-callback`, kc_idp_hint: alias, state,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+    const { cursor } = await f.stack.mailbox();
     await page.goto(`${f.base}/realms/${f.realm}/protocol/openid-connect/auth?${params}`);
     await login(page, 'fixture-user');
-    await page.waitForURL(`${f.base}/app-callback*`);
+    await waitForApplicationCallback(page, f, { cursor, email: f.fixtureUser.email });
     const callback = new URL(page.url());
     expect(callback.searchParams.get('state')).toBe(state);
+    expect(callback.searchParams.has('error')).toBe(false);
     const response = await fetch(`${f.base}/realms/${f.realm}/protocol/openid-connect/token`, { method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
         grant_type: 'authorization_code', client_id: 'fixture-app', code: callback.searchParams.get('code'),

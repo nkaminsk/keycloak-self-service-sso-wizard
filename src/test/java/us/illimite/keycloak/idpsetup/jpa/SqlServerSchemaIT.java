@@ -57,7 +57,7 @@ public class SqlServerSchemaIT {
                         exerciseProfileUnicode(connection);
                         // A second startup is idempotent on the fresh schema.
                         initialize(SetupSchemaTest.parse(database), database);
-                        assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
+                        assertEquals(4, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
                     });
                 } finally {
                     execute(control, "ALTER DATABASE " + fixtureDatabase + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE");

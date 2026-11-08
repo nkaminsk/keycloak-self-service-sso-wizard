@@ -19,6 +19,36 @@ public class InstanceProfilesTest {
     private final SetupLinkActor owner = new SetupLinkActor("owner",true,o->false);
     private final SetupLinkActor issuer = new SetupLinkActor("issuer",false,o->true);
 
+    @Test public void customAdministrationRegistryOwnsSharedDefaultsCompletionAndAssets() throws Exception {
+        String previous = System.getProperty("keycloak.admin.realm");
+        try {
+            System.setProperty("keycloak.admin.realm", "control");
+            try (var db = new Database("control")) {
+                var instance = db.instance();
+                var shared = instance.create(owner, "Shared", SetupPolicy.generic().canonicalJson());
+                instance.setDefault(owner, shared.id(), null);
+                db.attributes.computeIfAbsent("master-id", key -> new HashMap<>())
+                        .put(SetupProfileService.INSTANCE_RETURN_URL_ATTRIBUTE, "https://trusted.example/done");
+                db.attributes.computeIfAbsent("ordinary-master-id", key -> new HashMap<>())
+                        .put(SetupProfileService.INSTANCE_RETURN_URL_ATTRIBUTE, "https://tenant.example/done");
+                assertEquals(shared.id(), db.service("a").resolve(owner, null, null, null, null, null, null).profileId());
+                assertEquals("https://trusted.example/done", db.service("a").resolve(owner, null, null, null, null, null, null)
+                        .policy().completion().returnUrl());
+                var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+                var bytes = new ByteArrayOutputStream(); ImageIO.write(image, "png", bytes);
+                var asset = instance.uploadAsset(owner, bytes.toByteArray());
+                assertEquals(2, db.service("a").publicAsset(asset.id()).width());
+                var tenantInstance = new SetupProfileService(db.session("ordinary-master-id"),
+                        db.realm("ordinary-master-id"), true, () -> true);
+                assertThrows(SetupLinkActor.AccessDeniedException.class,
+                        () -> tenantInstance.create(owner, "Forbidden", SetupPolicy.generic().canonicalJson()));
+            }
+        } finally {
+            if (previous == null) System.clearProperty("keycloak.admin.realm");
+            else System.setProperty("keycloak.admin.realm", previous);
+        }
+    }
+
     @Test public void twoRealmsReuseOneSharedDefaultAndOldInvitationsKeepTheirRevision() {
         try(var db=new Database()) {
             var shared=db.instance().create(owner,"Shared",SetupPolicy.generic().canonicalJson());
@@ -210,13 +240,20 @@ public class InstanceProfilesTest {
         final Map<String,Map<String,String>> attributes=new HashMap<>();
         final Map<String,Set<String>> nativeAttributes=new HashMap<>();
         boolean instanceAuthority=true;
-        public Database(){em.getTransaction().begin();}
-        public RealmModel realm(String id){return InstanceProfileSettingsTest.realm(id,attributes.computeIfAbsent(id,k->new HashMap<>()));}
+        final String adminRealmName;
+        public Database(){this("master");}
+        public Database(String adminRealmName){this.adminRealmName=adminRealmName;em.getTransaction().begin();}
+        public RealmModel realm(String id){return InstanceProfileSettingsTest.realm(id,attributes.computeIfAbsent(id,k->new HashMap<>()),
+                id.equals("master-id") ? adminRealmName : id.equals("ordinary-master-id") ? "master" : id);}
         public SetupProfileService service(String id){return new SetupProfileService(session(id),realm(id));}
         public SetupProfileService instance(){return new SetupProfileService(session("master-id"),realm("master-id"),true,()->instanceAuthority);}
         public KeycloakSession session(String id) {
             var context=InstanceProfileSettingsTest.proxy(KeycloakContext.class,(p,m,a)->m.getName().equals("getRealm")?realm(id):null);
-            var realms=InstanceProfileSettingsTest.proxy(RealmProvider.class,(p,m,a)->m.getName().equals("getRealmByName")?realm("master-id"):null);
+            var realms=InstanceProfileSettingsTest.proxy(RealmProvider.class,(p,m,a)-> {
+                if (!m.getName().equals("getRealmByName")) return null;
+                if (adminRealmName.equals(a[0])) return realm("master-id");
+                return "master".equals(a[0]) ? realm("ordinary-master-id") : null;
+            });
             var jpa=InstanceProfileSettingsTest.proxy(org.keycloak.connections.jpa.JpaConnectionProvider.class,(p,m,a)->em);
             var profiles=InstanceProfileSettingsTest.proxy(UserProfileProvider.class,(p,m,a)->{
                 var config=new UPConfig(); var fields=new ArrayList<UPAttribute>();

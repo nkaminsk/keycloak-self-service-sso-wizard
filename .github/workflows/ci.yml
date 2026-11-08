@@ -1,6 +1,7 @@
 name: Verify SSO Setup Links
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -36,7 +37,7 @@ jobs:
           npm --prefix admin-ui ci
           npm --prefix ui run verify
           npm --prefix admin-ui run verify
-          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs
+          node --test scripts/check-generated-bundles.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
           node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
       - name: Verify Java boundaries and package
         run: |
@@ -93,7 +94,7 @@ jobs:
           FULL_SUITE: ${{ inputs.full_browser_suite }}
           BROWSER: ${{ matrix.browser }}
         run: |
-          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/enterprise-wizard.spec.js)
+          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/delegated-updates.spec.js specs/saml-signing.spec.js specs/usability.spec.js specs/admin-regressions.spec.js specs/enterprise-wizard.spec.js)
           if [ "$FULL_SUITE" = true ]; then specs=(); fi
           npx playwright test "${specs[@]}" --project="$BROWSER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -38,9 +38,17 @@ A **draft** is the saved test version of a connection. It stays inactive until a
 
 When two sign-ins are required, use the same provider account for both. The second requests fresh authentication. Both responses must contain the same user ID; these checks compare returned identities rather than attesting how the provider authenticated the person.
 
+For SAML, **First sign-in received** means the first response arrived and the second sign-in is the next step. **Stable identifier confirmed** means both sign-ins returned the same ID.
+
 A different account, changing identifier or missing required claim blocks required confirmation. Correct the settings or restart the check and repeat the tests. Closing the sign-in window lets you retry. Confirmation lasts 15 minutes. Test sign-ins do not create or link Keycloak users.
 
+Open **Test details** under either result to inspect the user ID and available verified OIDC token claims and UserInfo, or SAML NameID and attributes. Details also appear when claim validation fails. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims from large responses. If no verified response was captured, no claim details are available. Each test's details expire after 15 minutes and are cleared when its tests are reset or setup ends. Claim values stay out of activity logs and notifications.
+
+Use **Copy JSON** to copy the displayed response, including any redaction or truncation.
+
 Saving the configuration prepares a test connection. Activation makes it available for ordinary application sign-in. After activation, verify your application's normal login separately.
+
+Keycloak can require email verification during normal organization sign-in. Your administrator configures that in Keycloak; setup-link tests do not create users or send verification emails.
 
 ## Profiles and settings
 

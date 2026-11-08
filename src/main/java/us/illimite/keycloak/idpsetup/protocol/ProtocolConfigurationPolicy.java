@@ -33,14 +33,27 @@ public interface ProtocolConfigurationPolicy {
         return value.trim();
     }
 
+    int MAX_DISPLAY_NAME_LENGTH = 100;
+
+    /**
+     * Recipient-chosen login button text. Control and invisible formatting characters (including bidirectional
+     * overrides and zero-width characters) are rejected so the rendered name cannot disguise its real text.
+     */
+    static String requireDisplayName(String value) {
+        if (value == null || value.isBlank() || value.length() > MAX_DISPLAY_NAME_LENGTH
+                || value.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) {
+            throw ProtocolValidationException.invalid("displayName");
+        }
+        return value;
+    }
+
     /** Recipient credentials must be literals, never instructions to Keycloak's native Vault resolver. */
     static String requireLiteralOidcSecret(String value) {
-        String secret = requireText(value, "clientSecret", 8192);
-        // Match the whole-string grammar used by Keycloak's DefaultVaultTranscriber, after normalization.
-        if (isOidcVaultReference(secret)) {
+        // Validate the literal without changing the bytes sent to the identity provider.
+        if (value == null || value.isBlank() || value.length() > 8192 || isOidcVaultReference(value)) {
             throw ProtocolValidationException.invalid("clientSecret");
         }
-        return secret;
+        return value;
     }
 
     static boolean isOidcVaultReference(String value) {

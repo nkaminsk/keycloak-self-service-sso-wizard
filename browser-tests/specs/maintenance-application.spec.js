@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { test, expect } from '../support/fixtures.js';
 import { openLink, login, probe, sessionRequest } from '../support/ui.js';
 import { maintenancePolicy, seedNativeTarget } from '../support/scoped-flows.js';
+import { waitForApplicationCallback } from '../support/native-email.js';
 
 // Unlike applicationLogin(), return the application's actual claims, not just its subject.
 // Each call starts with an empty context, completes native authorization-code/PKCE login,
@@ -19,9 +20,11 @@ async function applicationClaims(browser, f, alias, username) {
     const params = new URLSearchParams({ client_id: 'fixture-app', response_type: 'code',
       scope: 'openid email profile', redirect_uri: `${f.base}/app-callback`, kc_idp_hint: alias, state,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+    const { cursor } = await f.stack.mailbox();
     await page.goto(`${f.base}/realms/${f.realm}/protocol/openid-connect/auth?${params}`);
     await login(page, username);
-    await page.waitForURL(`${f.base}/app-callback*`);
+    await waitForApplicationCallback(page, f, { cursor,
+      email: username === 'second-user' ? f.secondUser.email : f.fixtureUser.email });
     const callback = new URL(page.url());
     expect(callback.searchParams.get('state')).toBe(state);
     expect(callback.searchParams.has('error')).toBe(false);
@@ -53,7 +56,7 @@ for (const provider of ['oidc', 'saml']) for (const mode of ['IMPORT', 'FORCE'])
     const jarSha256 = hashOutput.split(/\s/)[0];
     expect(jarSha256).toMatch(/^[a-f0-9]{64}$/);
     if (process.env.IDP_ACCEPTANCE_EXPECTED_JAR_SHA256) expect(jarSha256).toBe(process.env.IDP_ACCEPTANCE_EXPECTED_JAR_SHA256);
-    const target = await seedNativeTarget(f, provider);
+    const target = await seedNativeTarget(f, provider, `native-${provider}`, { delegatedUpdates: true });
     const path = `/admin/realms/${f.realm}/identity-provider/instances/${target.alias}`;
     const mappers = await f.call(`${path}/mappers`);
     const mapper = mappers.find(item => item.config['user.attribute'] === 'firstName');

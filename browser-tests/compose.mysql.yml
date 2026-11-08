@@ -17,6 +17,8 @@ services:
       args:
         KEYCLOAK_DB: mysql
     depends_on: !override
+      mail:
+        condition: service_started
       mysql:
         condition: service_healthy
     environment:

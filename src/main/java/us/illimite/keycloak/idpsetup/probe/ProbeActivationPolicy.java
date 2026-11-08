@@ -44,6 +44,25 @@ public final class ProbeActivationPolicy {
         }
     }
 
+    /**
+     * Update links replace a live connection's trust material for every user already linked to it, so they never
+     * accept an untested-risk acknowledgement. Create links keep the explicit acknowledgement path.
+     */
+    public static void requireActivationProof(IdentityProviderSetupProbeResult result, boolean acknowledged,
+            boolean requireTwoSuccessfulTests, boolean securityUpdate) {
+        if (securityUpdate && !requireTwoSuccessfulTests && !isSuccessful(result)) {
+            throw new UpdateTestRequiredException();
+        }
+        requireSafeOrAcknowledged(result, acknowledged && !securityUpdate, requireTwoSuccessfulTests);
+    }
+
+    public static final class UpdateTestRequiredException extends IdentityProviderSetupException {
+        public UpdateTestRequiredException() {
+            super("update_test_required",
+                    "Updating an existing connection requires a current successful sign-in test", Status.CONFLICT);
+        }
+    }
+
     public static final class TwoSuccessfulTestsRequiredException extends IdentityProviderSetupException {
         public TwoSuccessfulTestsRequiredException() {
             super("two_successful_tests_required",

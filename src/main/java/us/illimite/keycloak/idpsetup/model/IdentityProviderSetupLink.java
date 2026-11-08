@@ -28,7 +28,12 @@ public class IdentityProviderSetupLink {
     /** Marks a provider as an invitation-owned draft, including when the value is empty. */
     public static final String SETUP_LINK_ID_CONFIG_KEY = "kc.setup.link.id";
     public static final String NETWORK_GUARD_CONFIG_KEY = "idp.setup.networkGuard";
-
+    /**
+     * Marks a live connection whose trust was established through a setup link. Organization issuers without
+     * native identity-provider authority may issue update links only for connections carrying this marker.
+     * Realm owners can add or remove it natively to opt a connection in or out of delegated updates.
+     */
+    public static final String DELEGATED_UPDATES_CONFIG_KEY = "kc.setup.delegated-updates";
 
     private String id;
     private String realmId;

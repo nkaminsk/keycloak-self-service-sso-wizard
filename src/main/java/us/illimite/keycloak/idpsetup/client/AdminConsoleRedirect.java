@@ -44,8 +44,21 @@ public final class AdminConsoleRedirect {
 
     /** Keycloak's built-in admin console client. */
     public static final String ADMIN_CONSOLE_CLIENT_ID = "security-admin-console";
+    /**
+     * Client attribute recording that this extension registered the panel redirects. Once set, an anonymous shell
+     * request never re-adds redirects an administrator removed: removing them natively disables the panel.
+     */
+    public static final String REGISTRATION_ATTRIBUTE = "idp.setup.admin.panel.redirects";
+    private static final String REGISTRATION_VERSION = "v1";
 
     private AdminConsoleRedirect() {
+    }
+
+    /** The panel redirects were registered by this extension and later removed in the native console. */
+    public static final class RemovedByAdministratorException extends IllegalStateException {
+        RemovedByAdministratorException() {
+            super("The IdP setup panel redirect was removed from security-admin-console");
+        }
     }
 
     /**
@@ -61,11 +74,18 @@ public final class AdminConsoleRedirect {
             return;
         }
         String path = relativeRedirect(session, adminConsole, realm);
-        for (String uri : new String[] { path, path + "/*" }) {
-            if (!adminConsole.getRedirectUris().contains(uri)) {
-                adminConsole.addRedirectUri(uri);
+        String[] required = { path, path + "/*" };
+        boolean complete = java.util.Arrays.stream(required).allMatch(adminConsole.getRedirectUris()::contains);
+        if (REGISTRATION_VERSION.equals(adminConsole.getAttribute(REGISTRATION_ATTRIBUTE))) {
+            if (!complete) throw new RemovedByAdministratorException();
+            return;
+        }
+        if (!complete) {
+            for (String uri : required) {
+                if (!adminConsole.getRedirectUris().contains(uri)) adminConsole.addRedirectUri(uri);
             }
         }
+        adminConsole.setAttribute(REGISTRATION_ATTRIBUTE, REGISTRATION_VERSION);
     }
 
     /**

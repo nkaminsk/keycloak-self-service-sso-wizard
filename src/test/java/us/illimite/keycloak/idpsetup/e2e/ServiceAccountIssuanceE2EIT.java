@@ -71,8 +71,25 @@ public class ServiceAccountIssuanceE2EIT {
         var orgs = rest.get(links + "/organizations", issuer.token()); status(200, orgs);
         assertEquals(1, orgs.json().size()); assertEquals(organization, orgs.json().get(0).path("id").asText());
         var targets = rest.get(links + "/targets?organizationId=" + organization, issuer.token()); status(200, targets);
-        assertEquals("acme-oidc", targets.json().get(0).path("alias").asText());
-        assertFalse(targets.body.contains("native-provider-secret")); assertFalse(targets.body.contains("https://idp.example.com"));
+        assertEquals("Native connections require owner approval for delegated updates", 0, targets.json().size());
+        String targetPath = api + "/identity-provider/instances/acme-oidc";
+        var nativeTarget = rest.get(targetPath, admin).json();
+        String rotation = Rest.json(Map.of("purpose", "ROTATE_CREDENTIALS",
+                "targetIdentityProviderId", nativeTarget.path("internalId").asText()));
+        status(403, rest.postJson(links, issuer.token(), rotation));
+        var optedIn = (com.fasterxml.jackson.databind.node.ObjectNode) nativeTarget.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode) optedIn.path("config")).put("kc.setup.delegated-updates", "true");
+        try {
+            status(204, rest.putJson(targetPath, admin, optedIn.toString()));
+            targets = rest.get(links + "/targets?organizationId=" + organization, issuer.token()); status(200, targets);
+            assertEquals(1, targets.json().size());
+            assertEquals("acme-oidc", targets.json().get(0).path("alias").asText());
+            assertFalse(targets.body.contains("native-provider-secret")); assertFalse(targets.body.contains("https://idp.example.com"));
+            var update = rest.postJson(links, issuer.token(), rotation); status(201, update);
+            status(204, rest.delete(links + "/" + update.json().path("id").asText(), issuer.token()));
+        } finally {
+            status(204, rest.putJson(targetPath, admin, nativeTarget.toString()));
+        }
         status(403, rest.get(api + "/identity-provider/instances", issuer.token()));
         status(403, rest.get(links + "/profiles", issuer.token()));
         status(204, rest.delete(links + "/" + id, issuer.token()));

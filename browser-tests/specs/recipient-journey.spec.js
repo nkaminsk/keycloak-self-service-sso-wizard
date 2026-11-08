@@ -158,6 +158,11 @@ for (const provider of ['oidc', 'saml']) {
     await (await probe(page, 2)).close();
     const proof = (await sessionRequest(page, f, '/probe-result')).body;
     expect(proof).toMatchObject({ requiredClaimsPassed: false, messageCode: 'required_claims_missing' });
+    expect(proof.details.map(details => details.run)).toEqual([1, 2]);
+    expect(JSON.stringify(proof.details)).toContain('person@acme.example');
+    const failedDetails = page.locator('details.sso-test-details').last();
+    await expect(failedDetails).toHaveAttribute('open', '');
+    await expect(failedDetails).toContainText('person@acme.example');
     await expect(page.getByTestId('probe-2-result')).toContainText(/required.*(claim|mapping)/i);
     await expect(page.getByTestId('probe-2-result')).not.toContainText('The test completed.');
     await expect(page.getByTestId('activate')).toBeDisabled();
@@ -173,6 +178,7 @@ for (const provider of ['oidc', 'saml']) {
     const correction = page.waitForResponse(r => r.url().endsWith('/session/draft') && r.request().method() === 'PUT');
     await page.getByTestId('next').click();
     expect((await correction).status()).toBe(200);
+    expect((await sessionRequest(page, f, '/probe-result')).body.details ?? []).toEqual([]);
     await (await probe(page, 1)).close();
     await (await probe(page, 2)).close();
     expect((await sessionRequest(page, f, '/probe-result')).body).toMatchObject({

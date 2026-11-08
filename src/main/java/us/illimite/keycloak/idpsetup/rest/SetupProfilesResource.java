@@ -6,6 +6,7 @@ import java.util.function.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
+import org.keycloak.Config;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.events.admin.OperationType;
 import org.keycloak.events.admin.ResourceType;
@@ -140,7 +141,7 @@ public final class SetupProfilesResource {
         });
     }
     private SetupProfileService service() {
-        var realm = instanceManagement ? session.realms().getRealmByName("master") : session.getContext().getRealm();
+        var realm = instanceManagement ? session.realms().getRealmByName(Config.getAdminRealm()) : session.getContext().getRealm();
         if (realm == null) throw new SetupLinkActor.AccessDeniedException("Instance profile administration denied");
         return new SetupProfileService(session, realm, instanceManagement, instanceAdmin);
     }

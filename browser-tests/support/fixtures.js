@@ -57,6 +57,7 @@ export class Fixture {
     await this.call('/admin/realms', { method: 'POST', status: 201, data: {
       realm: this.realm, enabled: true, sslRequired: 'none', organizationsEnabled: organizations,
       adminPermissionsEnabled: true, registrationAllowed: false,
+      smtpServer: { host: 'mail', port: '2525', from: 'fixture@example.test', auth: 'false', ssl: 'false', starttls: 'false' },
     } });
     await this.call('/admin/realms', { method: 'POST', status: 201, data: {
       realm: this.idpRealm, enabled: true, sslRequired: 'none', registrationAllowed: false,

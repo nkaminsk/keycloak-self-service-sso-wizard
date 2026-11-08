@@ -1,5 +1,6 @@
 import { ContextHelp } from "./ContextHelp";
 import { useSetupActivity } from "./useSetupActivity";
+import { TestDetails } from "./ProbeDetails";
 import {
   ActionGroup,
   Alert,
@@ -20,7 +21,6 @@ import {
   SetupApiError,
   type ActivationRequest,
   type ProbeResult,
-  type ProbeVerdict,
   type SetupContext,
   type DraftView,
   type DraftRequest,
@@ -92,7 +92,7 @@ export const App = () => {
   const authMethodExplicit = useRef(false);
   const activePopup = useRef<Window | null>(null);
   const [done, setDone] = useState(false);
-  useSetupActivity(client, Boolean(context && !requiresReplacementInvitation(context)) && !loading && !fatalError && !done, setFatalError);
+  useSetupActivity(client, Boolean(context) && !loading && !fatalError && !done, setFatalError);
   const [draftView, setDraftView] = useState<DraftView>();
   const [correcting, setCorrecting] = useState(false);
   const [testStartupFailed, setTestStartupFailed] = useState(false);
@@ -119,19 +119,24 @@ export const App = () => {
   const [probe2, setProbe2] = useState<ProbeResult>();
   const [probing, setProbing] = useState<0 | 1 | 2>(0);
   const [probeError, setProbeError] = useState<string>();
+  const [probeNoResponse, setProbeNoResponse] = useState(false);
   const [probeClock, setProbeClock] = useState(() => Math.floor(Date.now() / 1000));
 
   // Optional links also need to offer retesting or explicit risk acceptance when proof expires.
   useEffect(() => {
     const result = probe2 ?? probe1;
-    if (result?.recordedAt === undefined) return;
-    setProbeClock(Math.floor(Date.now() / 1000));
+    if (!result) return;
+    const now = Math.floor(Date.now() / 1000);
+    setProbeClock(now);
+    const expiries = [result.recordedAt, ...(result.details ?? []).map(details => details.recordedAt)]
+      .filter((at): at is number => at !== undefined && Number.isFinite(at)).map(at => at + 900).filter(at => at > now);
+    if (!expiries.length) return;
     const timer = window.setTimeout(
       () => setProbeClock(Math.floor(Date.now() / 1000)),
-      Math.max(0, (result.recordedAt + 900) * 1000 - Date.now()),
+      Math.max(0, Math.min(...expiries) * 1000 - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [probe1, probe2]);
+  }, [probe1, probe2, probeClock]);
 
   // When a test login completes, the server redirects the popup back here with ?probe=complete (and no ticket).
   const probeComplete = useMemo(
@@ -178,10 +183,6 @@ export const App = () => {
       .then(async (ctx) => {
         if (!active) return;
         setContext(ctx);
-        if (requiresReplacementInvitation(ctx)) {
-          setLoading(false);
-          return;
-        }
         let inspected: TargetInspection | undefined;
         if (ctx.purpose === "MAINTAIN") {
           try {
@@ -310,21 +311,11 @@ export const App = () => {
     );
   }
 
-  if (requiresReplacementInvitation(context)) {
-    return <AppFrame organization={context.organizationDisplayName} branding={context.branding} apiBase={env.apiBase}>
-      <div className="sso-state"><Card isLarge className="sso-state-card"><CardBody>
-        <Title headingLevel="h1" className="pf-v5-u-mb-lg">A new setup invitation is needed</Title>
-        <Alert variant="warning" isInline title="This invitation requires DNS verification">
-          Ask the person who sent it to issue a new setup link without DNS requirements. DNS verification and
-          sign-in routing are managed separately by your administrator in Keycloak.
-        </Alert>
-      </CardBody></Card></div>
-    </AppFrame>;
-  }
-
   const strictTesting = context.requireTwoSuccessfulTests === true;
   const latestProbe = probe2 ?? probe1;
   const probeExpired = latestProbe?.recordedAt !== undefined && probeClock - latestProbe.recordedAt >= 900;
+  const restartTests = probeExpired || ["DIFFERENT_USER", "TRANSIENT_FORMAT", "TRANSIENT_CONFIRMED"].includes(latestProbe?.verdict ?? "") ||
+    ["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"].includes(latestProbe?.messageCode ?? "");
   const probeSuccessful = strictTesting
     ? isStrictProbeConfirmed(probe2, probeClock)
     : latestProbe?.available === true && latestProbe.recordedAt !== undefined && !probeExpired &&
@@ -662,6 +653,7 @@ export const App = () => {
     // Reserve the tab during the click gesture, before awaiting the first-test reset.
     const popup = window.open("about:blank", "_blank");
     if (!popup) {
+      setProbeNoResponse(true);
       setProbeError("Allow popups for this setup page, then run the sign-in test again.");
       return;
     }
@@ -670,10 +662,12 @@ export const App = () => {
     const attemptId = ++probeAttempt.current;
     const previous = probe2 ?? probe1;
     setProbeError(undefined);
+    setProbeNoResponse(false);
     setStepError(undefined);
     if (run === 1) setProbe1(undefined);
     setProbe2(undefined);
     setProbing(run);
+    let receivedResponse = false;
     try {
       if (run === 1) {
         const started = await client.startTest();
@@ -685,8 +679,10 @@ export const App = () => {
       if (probeAttempt.current !== attemptId) return;
       popup.location.replace(url);
       const result = await pollProbe(run, attemptId, popup, run === 1 ? undefined : previous);
+      receivedResponse = result !== undefined;
       if (probeAttempt.current !== attemptId) return;
       if (!result) {
+        setProbeNoResponse(true);
         setProbeError(
           "We didn't detect a completed test login. Finish signing in (and close the popup), then try again.",
         );
@@ -703,7 +699,10 @@ export const App = () => {
       if (probeAttempt.current === attemptId) setContext(refreshed);
     } catch (error: unknown) {
       popup.close();
-      if (probeAttempt.current === attemptId) setProbeError(error instanceof Error && error.message === "probe_cancelled" ? "Sign-in was cancelled. Run the test again when you are ready." : describeError(error));
+      if (probeAttempt.current === attemptId) {
+        setProbeNoResponse(!receivedResponse);
+        setProbeError(error instanceof Error && error.message === "probe_cancelled" ? "Sign-in was cancelled. Run the test again when you are ready." : describeError(error));
+      }
     } finally {
       if (probeAttempt.current === attemptId) { setProbing(0); activePopup.current = null; }
     }
@@ -739,7 +738,7 @@ export const App = () => {
                 {isRotation ? "Test the replacement credential" : isMaintenance ? "Test the connection updates" : "Test the connection"}
                 <ContextHelp label="saved test connection">A draft is the saved test version. It stays inactive until you activate it. Saving changes clears earlier test results. When updating a connection, the current version stays live until you apply the tested changes.</ContextHelp>
               </Title>
-              {context.allowDraftCorrections && draftView && <Button variant="link" isDisabled={busy || probing !== 0} onClick={() => editDraft(IDP_STEP)}>Edit draft settings</Button>}
+              {context.allowDraftCorrections && draftView && <Button variant="secondary" isDisabled={busy || probing !== 0} onClick={() => editDraft(IDP_STEP)}>Edit draft settings</Button>}
             </div>
             {testStartupFailed && (
               <Button variant="secondary" isDisabled={busy} onClick={() => void startSavedTest()}>
@@ -769,12 +768,12 @@ export const App = () => {
             )}
             {redirectUri && <BrokerDetails providerType={data.providerType} redirectUri={redirectUri} updating={isRotation || isMaintenance} />}
 
-            <FormGroup className="sso-probe-card" label="Step 1: sign in once" fieldId="probe-1">
+            <FormGroup className={`sso-probe-card${probing === 1 || (!probe1 && !probe2) || restartTests ? " sso-probe-card-active" : ""}`} label="Step 1: Sign In Once" fieldId="probe-1">
               <p className="pf-v5-u-mb-sm">
                 Sign in with an account in your identity provider.
               </p>
               <Button
-                variant="secondary"
+                variant={(!probe1 && !probe2) || restartTests ? "primary" : "secondary"}
                 onClick={() => runProbe(1)}
                 isLoading={probing === 1}
                 isDisabled={probing !== 0 || !testUrl}
@@ -785,27 +784,30 @@ export const App = () => {
               {probe1 && (
                 <div className="pf-v5-u-mt-md" data-testid="probe-1-result">
                   <Alert
-                    variant={verdictVariant(probe1.verdict)}
+                    variant={verdictVariant(probe1)}
                     isInline
                     title={verdictTitle(probe1)}
                   >
-                    {verdictMessage(probe1.messageCode)}
+                    {probe2?.verdict === "STABLE_CONFIRMED" && ["second_login_required", "oidc_stable_likely"].includes(probe1.messageCode ?? "")
+                      ? "This response was compared with your second sign-in below." : verdictMessage(probe1.messageCode)}
                   </Alert>
                 </div>
               )}
+              {(probe1 || latestProbe?.details?.some(details => details.run === 1)) &&
+                <TestDetails details={latestProbe?.details?.find(details => details.run === 1)} now={probeClock} />}
             </FormGroup>
 
             {(probe1 || probe2 || probing === 2) && probe1?.verdict !== "TRANSIENT_FORMAT" && (
               <FormGroup
-                className="sso-probe-card"
-                label="Step 2: confirm with a second sign-in"
+                className={`sso-probe-card${!probe2 && !restartTests ? " sso-probe-card-active" : ""}`}
+                label="Step 2: Confirm With a Second Sign-In"
                 fieldId="probe-2"
               >
                 <p className="pf-v5-u-mb-sm">
                   Sign in again with <strong>the same identity-provider account</strong> to compare user IDs.
                 </p>
                 {!probe2 && <Button
-                  variant="secondary"
+                  variant={restartTests ? "secondary" : "primary"}
                   onClick={() => runProbe(2)}
                   isLoading={probing === 2}
                   isDisabled={probing !== 0 || !testReauthUrl}
@@ -816,7 +818,7 @@ export const App = () => {
                 {probe2 && (
                   <div className="pf-v5-u-mt-md" data-testid="probe-2-result">
                     <Alert
-                      variant={verdictVariant(probe2.verdict)}
+                      variant={verdictVariant(probe2)}
                       isInline
                       title={verdictTitle(probe2)}
                     >
@@ -824,16 +826,19 @@ export const App = () => {
                     </Alert>
                   </div>
                 )}
+                {probe2 && <TestDetails details={latestProbe?.details?.find(details => details.run === 2)} now={probeClock} />}
               </FormGroup>
             )}
 
             {probing !== 0 && <Button variant="link" data-testid="cancel-probe" onClick={() => {
               probeAttempt.current++; activePopup.current?.close(); activePopup.current = null;
-              setProbing(0); setProbeError("Sign-in was cancelled. Run the test again when you are ready.");
+              setProbing(0); setProbeNoResponse(true); setProbeError("Sign-in was cancelled. Run the test again when you are ready.");
             }}>Cancel sign-in test</Button>}
             {context.requiredClaimsPassed === false && <Alert variant="danger" isInline title="Required claims did not pass">Send every required claim with exactly one nonempty value, then edit the draft mappings if needed and restart the tests.</Alert>}
             {probeError && (
-              <Alert variant="warning" isInline title={probeError} />
+              <Alert variant="warning" isInline title={probeError}>
+                {probeNoResponse && <TestDetails now={probeClock} noResponse />}
+              </Alert>
             )}
 
             <ActivateStep {...stepProps} />
@@ -958,7 +963,8 @@ export const App = () => {
                       variant="primary"
                       onClick={activate}
                       isLoading={busy}
-                      isDisabled={busy || probing !== 0 || context.requiredClaimsPassed === false || (strictTesting && !probeSuccessful)}
+                      isDisabled={busy || probing !== 0 || context.requiredClaimsPassed === false ||
+                        ((strictTesting || isRotation || isMaintenance) && !probeSuccessful)}
                       data-testid="activate"
                     >
                       {isRotation ? "Activate replacement" : isMaintenance ? "Apply tested changes" : "Activate connection"}
@@ -1001,9 +1007,10 @@ function fieldId(field: string): string | undefined {
 }
 
 function verdictVariant(
-  verdict: ProbeVerdict,
+  result: ProbeResult,
 ): "success" | "info" | "warning" | "danger" {
-  switch (verdict) {
+  if (result.messageCode === "second_login_required") return "info";
+  switch (result.verdict) {
     case "STABLE_CONFIRMED":
       return "success";
     case "STABLE_LIKELY":
@@ -1020,6 +1027,7 @@ function verdictVariant(
 }
 
 function verdictTitle(result: ProbeResult): string {
+  if (result.messageCode === "second_login_required") return "First sign-in received";
   switch (result.verdict) {
     case "STABLE_CONFIRMED":
       return "Stable identifier confirmed";
@@ -1111,8 +1119,4 @@ function correctionPayload(data: WizardData, replace: boolean, rotation: boolean
 function safeActionUrl(value: string): string | undefined {
   try { const url = new URL(value, window.location.href); return url.protocol === "https:" ? url.href : undefined; }
   catch { return undefined; }
-}
-
-function requiresReplacementInvitation(context: SetupContext): boolean {
-  return context.purpose === "CREATE" && context.status !== "ACTIVATED" && context.domains?.verificationRequired === true;
 }

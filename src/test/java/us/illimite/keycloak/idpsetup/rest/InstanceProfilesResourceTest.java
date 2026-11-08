@@ -19,6 +19,32 @@ public class InstanceProfilesResourceTest {
     @BeforeClass public static void runtime(){SetupIntegrationsResourceTest.responseRuntime();}
     @AfterClass public static void restore(){SetupIntegrationsResourceTest.restoreRuntime();}
 
+    @Test public void customAdministrationRealmCanWriteItsRegistryAndOrdinaryMasterCannot() {
+        String previous = System.getProperty("keycloak.admin.realm");
+        try {
+            System.setProperty("keycloak.admin.realm", "control");
+            try (var db = new InstanceProfilesTest.Database("control")) {
+                var workspace = workspace(db, db.realm("master-id"), true);
+                assertTrue(((SetupWorkspaceResource.Access) workspace.access().getEntity()).instanceAdmin());
+                var profiles = workspace.profiles();
+                var created = profiles.create(input("{\"name\":\"Shared\",\"policy\":" + SetupPolicy.generic().canonicalJson() + "}"));
+                var view = (SetupProfileService.ProfileView) created.getEntity();
+                profiles.settings(input("{\"completionOrigins\":[],\"defaultProfileId\":\"" + view.id()
+                        + "\",\"supportUrl\":\"https://trusted.example/help\"}"));
+                assertEquals(view.id(), db.realm("master-id").getAttribute(SetupProfileService.INSTANCE_DEFAULT_PROFILE_ATTRIBUTE));
+                assertNull(db.realm("ordinary-master-id").getAttribute(SetupProfileService.INSTANCE_DEFAULT_PROFILE_ATTRIBUTE));
+                assertEquals("https://trusted.example/help", db.service("b").settings(new SetupLinkActor("owner", true, o -> false)).inheritedSupportUrl());
+                var tenant = workspace(db, db.realm("ordinary-master-id"), true);
+                assertFalse(((SetupWorkspaceResource.Access) tenant.access().getEntity()).instanceAdmin());
+                assertThrows(SetupLinkActor.AccessDeniedException.class, () -> tenant.profiles().create(unreadable()));
+                assertThrows(SetupLinkActor.AccessDeniedException.class, () -> tenant.profiles().settings(unreadable()));
+            }
+        } finally {
+            if (previous == null) System.clearProperty("keycloak.admin.realm");
+            else System.setProperty("keycloak.admin.realm", previous);
+        }
+    }
+
     @Test public void nativeMasterAuthorityPermitsTheWorkspaceCatalogueAndWritesToMasterRegistryOnly() {
         try(var db=new InstanceProfilesTest.Database()) {
             var workspace=workspace(db,true,true);
@@ -86,7 +112,10 @@ public class InstanceProfilesResourceTest {
         }
     }
     private static SetupWorkspaceResource workspace(InstanceProfilesTest.Database db,boolean master,boolean full) {
-        var session=db.session("a");var realm=master?db.realm("master-id"):db.realm("a");
+        return workspace(db, master ? db.realm("master-id") : db.realm("a"), full);
+    }
+    private static SetupWorkspaceResource workspace(InstanceProfilesTest.Database db,RealmModel realm,boolean full) {
+        var session=db.session("a");
         var user=proxy(UserModel.class,(p,m,a)->m.getName().equals("getId")?"owner":null);
         var auth=new AdminAuth(realm,new AccessToken(),user,null){
             @Override public boolean hasRealmRole(String role){return full&&"admin".equals(role);}

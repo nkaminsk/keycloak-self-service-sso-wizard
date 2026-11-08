@@ -1,6 +1,6 @@
 # Native browser tests
 
-These tests run the packaged extension on optimized Keycloak 26.8.1 with disposable PostgreSQL, synthetic identity providers and real OIDC/SAML sign-ins.
+These tests run the packaged extension on optimized Keycloak 26.8.2 with disposable PostgreSQL, synthetic identity providers and real OIDC/SAML sign-ins.
 
 ```sh
 npm ci
@@ -9,6 +9,8 @@ npm test -- --project=chromium --project=firefox
 ```
 
 `npm test` rebuilds both frontend bundles, runs Java unit tests and packages the provider before starting browsers. Each worker owns a random loopback-bound Compose project and removes its fixtures afterward. The persistent developer demo is not used.
+
+A disposable internal mailbox completes Keycloak's native email verification during organization sign-in. Its ports are not published, and the fixtures keep account-linking and email-verification checks enabled.
 
 For a focused run after packaging:
 

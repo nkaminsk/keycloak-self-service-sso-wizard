@@ -23,6 +23,21 @@ public class IdentityProviderSetupDraftRequestTest {
     }
 
     @Test
+    public void loginButtonNameRejectsControlFormattingAndOverlongValues() {
+        for (String unsafe : new String[] {"", "   ", "Acme\nSSO", "Acme‮SSO", "Acme​SSO", "x".repeat(101)}) {
+            var request = new IdentityProviderSetupDraftRequest();
+            request.setProviderType("oidc");
+            request.setDisplayName(unsafe);
+            var failure = assertThrows(unsafe, ProtocolValidationException.class, request::validateNoUnknownFields);
+            assertEquals("invalid_display_name", failure.getCode());
+        }
+        var accepted = new IdentityProviderSetupDraftRequest();
+        accepted.setProviderType("oidc");
+        accepted.setDisplayName("Acme Corporation (Entra ID) – Zürich");
+        accepted.validateNoUnknownFields();
+    }
+
+    @Test
     public void correctionRejectsNullMapperAsFieldValidation() throws Exception {
         var request = json.readValue("""
                 {"expectedDraftRevision":1,"credentialAction":"KEEP",

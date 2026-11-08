@@ -27,7 +27,7 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
         Map<String,String> values=new HashMap<>(); Set<String> endpoints=new HashSet<>(), names=new HashSet<>();
         if(request.getDisplayName()!=null){
             require(policy,MaintenanceCapability.DISPLAY_NAME);
-            if(request.getDisplayName().isBlank()||request.getDisplayName().length()>255||request.getDisplayName().chars().anyMatch(Character::isISOControl))throw invalid();
+            ProtocolConfigurationPolicy.requireDisplayName(request.getDisplayName());
         }
         if(request.getEndpoints()!=null){
             require(policy,MaintenanceCapability.ENDPOINTS);

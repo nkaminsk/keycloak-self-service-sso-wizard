@@ -71,6 +71,7 @@ for (const operation of ['ADD', 'REPLACE', 'RETIRE']) {
     const native = `/admin/realms/${f.realm}/identity-provider/instances`;
     await f.call(native, { method: 'POST', status: 201, data: { alias, providerId: 'saml', enabled: true,
       config: { idpEntityId: f.saml.entityId, singleSignOnServiceUrl: f.saml.singleSignOnServiceUrl,
+        'kc.setup.delegated-updates': 'true', // Native owner opts in this synthetic setup-established target.
         signingCertificate: operation === 'RETIRE' ? `${oldCertificate},${key.certificate}` : oldCertificate,
         validateSignature: 'true', principalType: 'SUBJECT', postBindingAuthnRequest: 'true' } } });
     await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}/identity-providers`, { method: 'POST', status: 204, data: alias });

@@ -59,6 +59,7 @@ public final class SetupLinkAuthorization {
         return new SetupLinkActor(
                 user.getId(),
                 platformAdmin,
+                realmPermissions != null && realmPermissions.canManageIdentityProviders(),
                 organization -> organizationPermissions != null
                         && organizationPermissions.canManage(organization));
     }

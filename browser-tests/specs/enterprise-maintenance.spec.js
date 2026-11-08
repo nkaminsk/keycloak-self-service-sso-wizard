@@ -46,7 +46,9 @@ async function targetAndLink(f, provider, capabilities, config) {
   const profile = await f.call(`${f.links}/profiles`, { method: 'POST', status: 201,
     data: { name: `Maintenance ${provider}`, policy: policy(provider, capabilities, config.clientAuthMethod) } });
   await f.call(`/admin/realms/${f.realm}/identity-provider/instances`, { method: 'POST', status: 201,
-    data: { alias, providerId: provider, enabled: true, displayName: 'Existing connection', config } });
+    // The owner explicitly opts this synthetic setup-established target into delegated updates.
+    data: { alias, providerId: provider, enabled: true, displayName: 'Existing connection',
+      config: { ...config, 'kc.setup.delegated-updates': 'true' } } });
   await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}/identity-providers`, {
     method: 'POST', status: 204, data: alias });
   const target = await f.call(`/admin/realms/${f.realm}/identity-provider/instances/${alias}`);

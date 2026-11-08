@@ -39,9 +39,12 @@ public class InstanceProfileSettingsTest {
         return new SetupProfileService(session,realm);
     }
     static RealmModel realm(String id,Map<String,String> attributes) {
+        return realm(id, attributes, id.equals("master-id") ? "master" : id);
+    }
+    static RealmModel realm(String id,Map<String,String> attributes,String name) {
         return proxy(RealmModel.class,(p,m,a)->switch(m.getName()) {
             case "getId" -> id;
-            case "getName" -> id.equals("master-id") ? "master" : id;
+            case "getName" -> name;
             case "isOrganizationsEnabled" -> true;
             case "getAttribute" -> attributes.get(a[0]);
             case "setAttribute" -> {attributes.put((String)a[0],(String)a[1]);yield null;}

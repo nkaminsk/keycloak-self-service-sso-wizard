@@ -15,11 +15,14 @@ export function maintenancePolicy(provider) {
     domains: { verificationRequired: false, routingPublicationAllowed: false } };
 }
 
-export async function seedNativeTarget(f, provider, alias = `native-${provider}`) {
+export async function seedNativeTarget(f, provider, alias = `native-${provider}`, { delegatedUpdates = false } = {}) {
   const config = provider === 'oidc'
     ? { ...f.oidc, clientAuthMethod: 'client_secret_post', validateSignature: 'true', useJwksUrl: 'true' }
     : { idpEntityId: f.saml.entityId, singleSignOnServiceUrl: f.saml.singleSignOnServiceUrl,
       signingCertificate: f.saml.signingCertificates[0], validateSignature: 'true', principalType: 'SUBJECT', postBindingAuthnRequest: 'true' };
+  // Only the native owner opts synthetic setup-established targets into delegated maintenance.
+  // Ordinary native targets remain unmarked so authorization tests exercise the native boundary.
+  if (delegatedUpdates) config['kc.setup.delegated-updates'] = 'true';
   await f.call(nativePath(f), { method: 'POST', status: 201,
     data: { alias, providerId: provider, enabled: true, displayName: `Existing ${provider.toUpperCase()} connection`, config } });
   for (const [attribute, oidcClaim] of [['email', 'email'], ['firstName', 'given_name'], ['lastName', 'family_name']]) {
@@ -116,6 +119,9 @@ async function applyChanges(page, f, purpose) {
     : purpose === 'MAINTAIN' ? 'Your connection is updated.' : 'Your credential is current.', exact: true })).toBeVisible();
   await expect(page.getByText(/SCIM|provisioning/i)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Domain ownership', exact: true })).toHaveCount(0);
+  expect((await sessionRequest(page, f, '')).body.status).toBe('ACTIVATED');
+  expect((await sessionRequest(page, f, '/test', {})).status).toBe(409);
+  expect((await sessionRequest(page, f, '/draft', { providerType: 'oidc' })).status).toBe(409);
 }
 
 async function verifyNativeScope(f, target) {
@@ -152,9 +158,12 @@ export async function runCreation({ owner, wizard, browser, f, provider, nativeO
   const target = targets[0];
   expect(target.internalId).toBe(pending.internalId);
   expect(target.config['kc.setup.link.id']).toBeUndefined();
+  expect(target.config['kc.setup.delegated-updates']).toBe('true');
   if (provider === 'oidc') expect(target.config['idp.setup.networkGuard']).toBe('true');
-  for (const key of ['organizationDomain', 'kc.org.domain', 'kc.org.broker.redirect.mode.email-matches',
-    'kc.org.broker.login.hide-when-org-unknown']) expect(target.config).not.toHaveProperty(key);
+  for (const key of ['organizationDomain', 'kc.org.domain', 'kc.org.broker.redirect.mode.email-matches'])
+    expect(target.config).not.toHaveProperty(key);
+  if (f.org) expect(target.config['kc.org.broker.login.hide-when-org-unknown']).toBe('true');
+  else expect(target.config).not.toHaveProperty('kc.org.broker.login.hide-when-org-unknown');
   await verifyNativeScope(f, target);
   const firstUser = await applicationLogin(browser, f, target.alias);
   const afterLogin = await f.federation();
@@ -185,7 +194,7 @@ async function replacementCredential(f, provider) {
 }
 
 export async function runUpdate({ owner, wizard, browser, f, provider, purpose, nativeOwner = !f.org }) {
-  const target = await seedNativeTarget(f, provider);
+  const target = await seedNativeTarget(f, provider, `native-${provider}`, { delegatedUpdates: !nativeOwner });
   const account = await applicationLogin(browser, f, target.alias);
   const before = await f.federation();
   const mapperPath = `${nativePath(f)}/${target.alias}/mappers`;

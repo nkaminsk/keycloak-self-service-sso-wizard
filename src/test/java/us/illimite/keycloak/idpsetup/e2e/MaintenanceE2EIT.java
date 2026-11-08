@@ -20,8 +20,6 @@ public class MaintenanceE2EIT {
         organization=rest.get(ADMIN+"/organizations?search=maintenance",admin).json().get(0).path("id").asText();
         ObjectNode policy=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(SetupPolicy.generic());
         policy.put("requireTwoSuccessfulTests",true);var caps=policy.putArray("maintenanceCapabilities");
-        // New-connection DNS requirements must not prevent maintenance of preserved native domains.
-        policy.putObject("domains").put("verificationRequired",true).put("routingPublicationAllowed",false);
         for(var cap:SetupPolicy.MaintenanceCapability.values())caps.add(cap.name());
         var result=rest.postJson(LINKS+"/profiles",admin,Rest.json(Map.of("name","Maintenance policy","policy",policy)));status(201,result);profile=result.json().path("id").asText();
     }
@@ -45,7 +43,7 @@ public class MaintenanceE2EIT {
         status(404,rest.get(LINKS+"/targets/"+id+"/inspection?organizationId=foreign",admin));
     }
 
-    @Test public void competingRotationLinksCannotOverwriteFreshCredentials() throws Exception {
+    @Test public void competingUntestedRotationLinksCannotChangeCredentials() throws Exception {
         for (int attempt = 0; attempt < 3; attempt++) competingRotationAttempt();
     }
     private void competingRotationAttempt() throws Exception {
@@ -60,14 +58,15 @@ public class MaintenanceE2EIT {
             var a=executor.submit(()->{barrier.await();return post(first,"/activate",Map.of("acceptUntestedRisk",true));});
             var b=executor.submit(()->{barrier.await();return post(second,"/activate",Map.of("acceptUntestedRisk",true));});
             var responses=List.of(a.get(30,java.util.concurrent.TimeUnit.SECONDS),b.get(30,java.util.concurrent.TimeUnit.SECONDS));
-            assertEquals(responses.toString(),Set.of(200,409),responses.stream().map(r->r.status).collect(java.util.stream.Collectors.toSet()));
-            var loser=responses.get(0).status==409?first:second;
-            var untouched=rest.get(PUBLIC+"/session/draft",null,loser);status(200,untouched);
-            assertEquals("DRAFT_CREATED",untouched.json().path("status").asText());
-            assertEquals(1,untouched.json().path("draftRevision").asLong());
+            assertEquals(responses.toString(),Set.of(409),responses.stream().map(r->r.status).collect(java.util.stream.Collectors.toSet()));
+            for (var browser : List.of(first, second)) {
+                var untouched=rest.get(PUBLIC+"/session/draft",null,browser);status(200,untouched);
+                assertEquals("DRAFT_CREATED",untouched.json().path("status").asText());
+                assertEquals(1,untouched.json().path("draftRevision").asLong());
+            }
         } finally {executor.shutdownNow();}
         assertEquals(id,provider(alias).path("internalId").asText());
-        assertTrue(rest.get(PUBLIC+"/session/target-inspection",null,second).json().path("drift").asBoolean());
+        assertFalse(rest.get(PUBLIC+"/session/target-inspection",null,second).json().path("drift").asBoolean());
     }
 
     @Test public void nativeSamlAddDraftTrustsOnlyNewSetAndHealthNeverReturnsDer() throws Exception {

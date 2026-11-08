@@ -6,7 +6,7 @@ package us.illimite.keycloak.idpsetup.representations;
 import java.util.List;
 import us.illimite.keycloak.idpsetup.profile.RequiredClaimEvaluator;
 
-/** PII-free verdict from a broker-login stability probe. */
+/** Probe verdict with optional session-only previews; stored proofs contain no claim values. */
 public class IdentityProviderSetupProbeResult {
     public enum Verdict {
         NONE, TRANSIENT_FORMAT, STABLE_LIKELY, SUSPECT, STABLE_CONFIRMED,
@@ -23,6 +23,9 @@ public class IdentityProviderSetupProbeResult {
     private Integer recordedAt;
     private Boolean requiredClaimsPassed;
     private List<RequiredClaimEvaluator.Diagnostic> requiredClaimDiagnostics;
+    private List<us.illimite.keycloak.idpsetup.probe.ProbeDetails> details;
+    public List<us.illimite.keycloak.idpsetup.probe.ProbeDetails> getDetails() { return details; }
+    public void setDetails(List<us.illimite.keycloak.idpsetup.probe.ProbeDetails> value) { details = value; }
     public Boolean getRequiredClaimsPassed() { return requiredClaimsPassed; }
     public void setRequiredClaimsPassed(Boolean value) { requiredClaimsPassed = value; }
     public List<RequiredClaimEvaluator.Diagnostic> getRequiredClaimDiagnostics() { return requiredClaimDiagnostics; }

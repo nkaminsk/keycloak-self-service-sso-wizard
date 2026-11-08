@@ -51,6 +51,7 @@ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
 import org.keycloak.util.TokenUtil;
 
 import us.illimite.keycloak.idpsetup.probe.ProbePayload;
+import us.illimite.keycloak.idpsetup.probe.ProbeDetails;
 import us.illimite.keycloak.idpsetup.probe.ProbeStore;
 import us.illimite.keycloak.idpsetup.probe.ProbeAttemptService;
 import us.illimite.keycloak.idpsetup.probe.ProbeScope;
@@ -163,9 +164,12 @@ public class SetupProbeAuthenticator implements Authenticator {
             }
         }
 
+        ProbeDetails details = null;
+        try { details = ProbeDetails.capture(brokerContext, payload, attempt.orElseThrow().run()); }
+        catch (RuntimeException ignored) { /* A diagnostic preview is independent of authentication proof. */ }
         IdentityProviderSetupProbeResult result = new ProbeStore(context.getSession())
                 .recordScoped(scope, attempt.orElseThrow().run(), providerType, configNameIdFormat,
-                        payload, requireTwoSuccessfulTests, requiredClaims);
+                        payload, requireTwoSuccessfulTests, requiredClaims, details);
         // The cluster-safe claim covers concurrent refreshes. Keep a session marker and remove the raw
         // broker context too, so this callback cannot count again after the short-lived claim expires.
         authSession.setAuthNote(PROBE_CONSUMED_NOTE, "true");

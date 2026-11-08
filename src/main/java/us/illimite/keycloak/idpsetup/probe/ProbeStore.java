@@ -42,6 +42,12 @@ public class ProbeStore {
     public IdentityProviderSetupProbeResult recordScoped(ProbeScope scope, int run, String providerType,
             String configNameIdFormat, ProbePayload payload, boolean strict,
             RequiredClaimEvaluator.Result requiredClaims) {
+        return recordScoped(scope, run, providerType, configNameIdFormat, payload, strict, requiredClaims, null);
+    }
+
+    public IdentityProviderSetupProbeResult recordScoped(ProbeScope scope, int run, String providerType,
+            String configNameIdFormat, ProbePayload payload, boolean strict,
+            RequiredClaimEvaluator.Result requiredClaims, ProbeDetails details) {
         if (run != 1 && run != 2) throw new IllegalArgumentException("Invalid probe run");
         SingleUseObjectProvider values = singleUseStore();
         String key = scope.storageKey();
@@ -102,6 +108,10 @@ public class ProbeStore {
                 result.setMessageCode("required_claims_missing");
             }
         }
+        if (details != null && details.run() == run) {
+            try { new ProbeDetailsStore(session).record(scope, details.withResult(result)); }
+            catch (RuntimeException ignored) { /* Preview availability cannot change the proof verdict. */ }
+        }
         storeResult(key, result);
         return result;
     }
@@ -109,6 +119,7 @@ public class ProbeStore {
     public IdentityProviderSetupProbeResult read(ProbeScope scope) { return readResult(scope.storageKey()); }
 
     public void remove(ProbeScope scope) {
+        new ProbeDetailsStore(session).remove(scope);
         SingleUseObjectProvider values = singleUseStore();
         String key = scope.storageKey();
         values.remove(PROBE_FIRST_KEY_PREFIX + key);

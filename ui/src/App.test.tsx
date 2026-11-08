@@ -57,20 +57,19 @@ it.each([false, true])("keeps domain aftercare and organization routing out of c
   expect(requested.some(path => path.includes("/session/domains"))).toBe(false);
 });
 
-it("stops a legacy DNS-required invitation before draft recovery and asks the issuer to replace it", async () => {
+it.each(["retired_domain_policy", "retired_activation_policy", "retired_oidc_authentication"])("shows replacement guidance for a rejected %s invitation before draft recovery", async error => {
   const requested: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     requested.push(input);
     if (input.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-    if (input.endsWith("/session")) return json({ purpose: "CREATE", organizationScoped: true,
-      allowedProviderTypes: ["oidc"], status: "DRAFT_CREATED",
-      draftCreated: true, allowDraftCorrections: true, domains: { verificationRequired: true, routingPublicationAllowed: true } });
+    if (input.endsWith("/session")) return json({ error,
+      errorDescription: "Ask the person who sent it for a new setup link." }, 409);
     throw new Error(`Unexpected legacy setup request: ${input}`);
   });
   await act(async () => root.render(<App />));
-  expect(container.textContent).toContain("This invitation requires DNS verification");
-  expect(container.textContent).toContain("Ask the person who sent it to issue a new setup link without DNS requirements");
+  expect(container.textContent).toContain("Setup unavailable");
+  expect(container.textContent).toContain("Ask the person who sent it for a new setup link.");
   expect(container.querySelector('[data-testid="next"]')).toBeNull();
   expect(container.querySelector('[aria-label="Domain ownership"]')).toBeNull();
   expect(requested.filter(path => !path.endsWith("/exchange") && !path.endsWith("/session"))).toEqual([]);
@@ -766,6 +765,58 @@ describe("required two-test wizard flow", () => {
     expect(container.textContent).toContain("Credentials rotated");
     expect(container.querySelector('[data-testid="next"]')).toBeNull();
   });
+  it("restores both sign-ins' returned claims without altering strict activation proof", async () => {
+    const snapshot = (run: number) => ({ run, recordedAt: now, identitySource: "OIDC subject (sub)", userId: "person-123", truncated: false,
+      sources: [{ label: "ID token claims", claims: [{ name: "department", valueJson: `"Department ${run}"` }] }] });
+    await openDraft("CREATE", "oidc", true, { available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now,
+      subjectStable: true, sameUser: true, details: [snapshot(1), snapshot(2)] });
+    expect(container.querySelectorAll(".sso-test-details")).toHaveLength(2);
+    expect(container.textContent).toContain("Department 1"); expect(container.textContent).toContain("Department 2");
+    expect(button("activate").disabled).toBe(false);
+  });
+  it("expires each sign-in's displayed details at its own deadline", async () => {
+    const snapshot = (run: number, recordedAt: number) => ({ run, recordedAt, identitySource: "OIDC subject (sub)", userId: "person-123", truncated: false,
+      sources: [{ label: "ID token claims", claims: [{ name: "department", valueJson: `"Department ${run}"` }] }] });
+    await openDraft("CREATE", "oidc", true, { available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now,
+      subjectStable: true, sameUser: true, details: [snapshot(1, now - 120), snapshot(2, now)] });
+    await act(async () => vi.advanceTimersByTimeAsync(780_000));
+    expect(container.textContent).not.toContain("Department 1"); expect(container.textContent).toContain("Department 2");
+    expect(button("activate").disabled).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(container.textContent).not.toContain("Department 2"); expect(button("activate").disabled).toBe(true);
+  });
+  it("keeps a received test result distinct from a later context refresh failure", async () => {
+    const session = await openDraft("CREATE", "oidc", true, { available: true, run: 1, verdict: "STABLE_LIKELY", recordedAt: now });
+    session.setResult({ available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now + 2, subjectStable: true, sameUser: true });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => input.endsWith("/session")
+      ? Promise.resolve(json({ errorDescription: "Refresh temporarily unavailable" }, 503)) : originalFetch(input, init));
+    await act(async () => button("run-probe-2").click());
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Stable identifier confirmed"); expect(container.textContent).toContain("Refresh temporarily unavailable");
+    expect(container.textContent).not.toContain("No verified response was received");
+  });
+  it("treats the first SAML sign-in as progress and clears the pending message after confirmation", async () => {
+    const session = await openDraft("CREATE", "saml", true, { available: true, run: 1, providerType: "saml", verdict: "SUSPECT", messageCode: "second_login_required", recordedAt: now });
+    const first = () => container.querySelector('[data-testid="probe-1-result"]')!;
+    expect(first().querySelector(".pf-m-warning")).toBeNull();
+    expect(first().textContent).toContain("First sign-in received");
+    expect(button("run-probe-2").disabled).toBe(false);
+    expect(button("activate").disabled).toBe(true);
+    session.setResult({ available: true, run: 2, providerType: "saml", verdict: "STABLE_CONFIRMED", messageCode: "stable_confirmed", subjectStable: true, sameUser: true, recordedAt: now + 2 });
+    await act(async () => button("run-probe-2").click());
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(first().textContent).not.toContain("Sign in again");
+    expect(container.querySelector(".sso-probe-card-complete")).toBeNull();
+    expect(container.querySelector('[data-testid="probe-2-result"] .pf-m-success')).not.toBeNull();
+    expect(button("activate").disabled).toBe(false);
+  });
+  it.each(["invalid_identifier", "required_claims_missing", "first_login_reauthentication_required", "second_login_reauthentication_required"])("keeps restarting both tests prominent after %s", async messageCode => {
+    await openDraft("CREATE", "oidc", true, { available: true, run: 1, providerType: "oidc", verdict: "SUSPECT", messageCode, recordedAt: now });
+    expect(button("run-probe-1").classList.contains("pf-m-primary")).toBe(true);
+    expect(button("run-probe-2").classList.contains("pf-m-secondary")).toBe(true);
+    expect(button("activate").disabled).toBe(true);
+  });
   it.each([
     ["CREATE", "saml"], ["CREATE", "oidc"], ["ROTATE_CREDENTIALS", "saml"], ["ROTATE_CREDENTIALS", "oidc"],
   ] as const)("%s %s restores the draft protocol and permits activation only after a second stable sign-in", async (purpose, protocol) => {
@@ -781,6 +832,23 @@ describe("required two-test wizard flow", () => {
     await act(async () => button("activate").click());
     expect(session.activation()).toMatchObject({ acceptUntestedRisk: false });
     expect(container.textContent).toContain(purpose === "CREATE" ? "Single sign-on activated" : "Credentials rotated");
+  });
+
+  it.each(["oidc", "saml"] as const)("optional %s rotation enables Apply only after its first successful sign-in", async protocol => {
+    const session = await openDraft("ROTATE_CREDENTIALS", protocol, false,
+      { available: false, run: 0, verdict: "NONE" });
+    expect(button("activate").disabled).toBe(true);
+    expect(container.querySelector("#accept-untested-risk")).toBeNull();
+    await act(async () => button("activate").click());
+    expect(session.activation()).toBeUndefined();
+
+    await act(async () => button("run-probe-1").click());
+    expect(button("activate").disabled).toBe(true);
+    session.setResult({ available: true, run: 1, providerType: protocol, verdict: "STABLE_LIKELY", recordedAt: now });
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(button("activate").disabled).toBe(false);
+    await act(async () => button("activate").click());
+    expect(session.activation()).toMatchObject({ acceptUntestedRisk: false });
   });
 
   it.each(["DIFFERENT_USER", "TRANSIENT_CONFIRMED"] as const)("keeps %s second results blocked", async (verdict) => {

@@ -76,7 +76,7 @@ public final class OutboxStore {
             if(d==null||!"LEASED".equals(d.state)||!lease.token().equals(d.leaseToken)) return null;
             IntegrationEventEntity e=em.find(IntegrationEventEntity.class,d.eventId);
             WebhookTargetEntity t=em.find(WebhookTargetEntity.class,d.webhookId);
-            if(e==null||t==null||!t.enabled||!t.realmWide||t.organizationId!=null||!d.realmId.equals(t.realmId)
+            if(e==null||t==null||!t.enabled||t.organizationId!=null||!d.realmId.equals(t.realmId)
                     || !d.realmId.equals(e.realmId)||!Objects.equals(d.organizationId,e.organizationId)) return null;
             return new Delivery(e.toEvent(),URI.create(t.targetUrl),t.approvedOrigin,t.keyCiphertext,t.id,t.realmId,d.organizationId);
         });

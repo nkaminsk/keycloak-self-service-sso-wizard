@@ -101,7 +101,7 @@ test('a missing organization prevents partial shared activation', async ({ page,
   await openLink(page, link);
   await wizardDraft(page, f);
   await f.call(`/admin/realms/${f.realm}/organizations/${f.other.id}`, { method: 'DELETE', status: 204 });
-  expect((await sessionRequest(page, f, '/activate', { hideOnLogin: true, acceptUntestedRisk: true })).status).not.toBe(200);
+  expect((await sessionRequest(page, f, '/activate', { acceptUntestedRisk: true })).status).not.toBe(200);
   expect(await linkedProviders(f, f.org.id)).toHaveLength(0);
   const providers = await f.providers();
   expect(providers.every(item => item.hideOnLogin === true)).toBe(true);

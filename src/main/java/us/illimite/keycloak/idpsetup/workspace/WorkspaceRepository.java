@@ -24,12 +24,12 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditEventEntity;
 import us.illimite.keycloak.idpsetup.integration.WebhookDeliveryEntity;
 import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
+import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupLinkRepresentation;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
 import us.illimite.keycloak.idpsetup.representations.SetupLinkPurpose;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderConnectionSummary;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
-import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.workspace.WorkspaceModels.*;
 
 /** Paged SQL reads; metadata enrichment is limited to the identifiers on the returned page. */
@@ -38,17 +38,24 @@ public final class WorkspaceRepository {
     private final EntityManager em;
     private final Predicate<String> organizationsAvailable;
     private final DeploymentPolicy deploymentPolicy;
+    private final boolean provisioning;
 
     public WorkspaceRepository(KeycloakSession session) {
         this(session.getProvider(JpaConnectionProvider.class).getEntityManager(), realmId -> {
             var realm = session.realms().getRealm(realmId);
             return realm != null && realm.isOrganizationsEnabled()
                     && session.getProvider(org.keycloak.organization.OrganizationProvider.class) != null;
-        }, DeploymentPolicy.fromEnvironment());
+        }, DeploymentPolicy.fromEnvironment(), us.illimite.keycloak.scim.ProvisioningFeature.available(session));
     }
     WorkspaceRepository(EntityManager em) { this(em, realmId -> false, DeploymentPolicy.fromEnvironment()); }
     WorkspaceRepository(EntityManager em, Predicate<String> organizationsAvailable, DeploymentPolicy deploymentPolicy) {
+        this(em, organizationsAvailable, deploymentPolicy, false);
+    }
+    /** Provisioning tables exist only while the feature is on, so they are never queried otherwise. */
+    WorkspaceRepository(EntityManager em, Predicate<String> organizationsAvailable, DeploymentPolicy deploymentPolicy,
+            boolean provisioning) {
         this.em = em; this.organizationsAvailable = organizationsAvailable; this.deploymentPolicy = deploymentPolicy;
+        this.provisioning = provisioning;
     }
 
     /** Owner-only native catalogue. No provider models or configuration values are materialized. */
@@ -97,18 +104,43 @@ public final class WorkspaceRepository {
             organizations.computeIfAbsent(provider, id -> new ArrayList<>()).add(new Organization(
                     (String) row[1], (String) row[2], (String) row[3], realms.get(orgRealm)));
         });
+        Map<String, Provisioning> provisioned = provisioning(providerIds);
         List<Connection> items = rows.stream().map(row -> {
             String id = (String) row[0]; String providerRealm = (String) row[1];
             List<Organization> orgs = List.copyOf(organizations.getOrDefault(id, List.of()));
             boolean enabled = (boolean) row[5]; boolean orgsEnabled = availability.get(providerRealm);
             boolean allScopesManaged = !invalidAssociations.contains(id) && (orgs.isEmpty() || orgsEnabled);
+            Provisioning status = provisioned.get(id);
+            boolean blocksSharing = status != null && ("ACTIVE".equals(status.state()) || "DRAFT".equals(status.state()));
             var summary = new IdentityProviderConnectionSummary(id, (String) row[2], (String) row[3], (String) row[4],
                     orgs.stream().map(Organization::id).toList(), orgs.size() > 1,
                     allScopesManaged && (!orgs.isEmpty() || deploymentPolicy.allowRealmWideLinks()),
-                    enabled, allScopesManaged && enabled);
+                    enabled, allScopesManaged && enabled && !blocksSharing,
+                    status == null ? null : status.state(), status == null ? null : status.tokenExpiresAt());
             return new Connection(summary, realms.get(providerRealm), orgs, orgsEnabled);
         }).toList();
         return new Page<>(items, total, first, limit(max));
+    }
+
+    private record Provisioning(String state, Long tokenExpiresAt) {}
+
+    /** The most recently changed provisioning connection per provider on this page, with its newest live token expiry. */
+    private Map<String, Provisioning> provisioning(Set<String> providerIds) {
+        if (!provisioning || providerIds.isEmpty()) return Map.of();
+        Map<String, Object[]> latest = new LinkedHashMap<>();
+        em.createQuery("select c.targetProviderId,c.id,c.state from ProvisioningConnectionEntity c"
+                        + " where c.targetProviderId in :ids order by c.stateChangedAt desc,c.id", Object[].class)
+                .setParameter("ids", providerIds).setMaxResults(10_000).getResultList()
+                .forEach(row -> latest.putIfAbsent((String) row[0], row));
+        if (latest.isEmpty()) return Map.of();
+        Map<String, Long> expiry = new HashMap<>();
+        em.createQuery("select c.connectionId,max(c.expiresAt) from ProvisioningCredentialEntity c"
+                        + " where c.connectionId in :ids and c.revoked=false group by c.connectionId", Object[].class)
+                .setParameter("ids", latest.values().stream().map(row -> (String) row[1]).toList()).getResultList()
+                .forEach(row -> expiry.put((String) row[0], (Long) row[1]));
+        Map<String, Provisioning> result = new HashMap<>();
+        latest.forEach((provider, row) -> result.put(provider, new Provisioning((String) row[2], expiry.get((String) row[1]))));
+        return result;
     }
 
     public Page<Realm> realms(Scope scope, String search, int first, int max) {

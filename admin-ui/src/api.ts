@@ -111,7 +111,10 @@ export class AdminApi {
     this.profileScope = profileScope;
   }
 
-  getAccess(): Promise<{ platformOwner: boolean; realmWideAllowed: boolean; organizationsEnabled: boolean }> { return this.request("/access"); }
+  getAccess(): Promise<{ platformOwner: boolean; realmWideAllowed: boolean; organizationsEnabled: boolean; provisioningAvailable?: boolean }> { return this.request("/access"); }
+  disableProvisioning(connectionId: string): Promise<void> {
+    return authedFetch<void>(this.#keycloak, `${this.#linksUrl}/connections/${encodeURIComponent(connectionId)}/provisioning/disable`, { method: "POST" });
+  }
   getConfiguration(): Promise<PluginConfiguration> { return this.request("/configuration"); }
   saveNotification(body: NotificationUpdate): Promise<{ notification: RealmNotificationState; secret: string | null }> { return this.request("/configuration/notification", "PUT", body); }
 

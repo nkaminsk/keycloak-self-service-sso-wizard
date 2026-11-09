@@ -16,6 +16,7 @@
 package us.illimite.keycloak.idpsetup.security;
 
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import org.keycloak.models.OrganizationModel;
@@ -29,17 +30,29 @@ public record SetupLinkActor(
         String userId,
         boolean platformAdmin,
         boolean identityProviderManager,
-        Predicate<OrganizationModel> organizationManager) {
+        Predicate<OrganizationModel> organizationManager,
+        BooleanSupplier userManagement) {
+
+    /** Only provisioning operations evaluate native user-management authority. */
+    public boolean userManager() {
+        return userManagement.getAsBoolean();
+    }
 
     public SetupLinkActor {
         userId = Objects.requireNonNull(userId, "userId");
         organizationManager = Objects.requireNonNull(organizationManager, "organizationManager");
         identityProviderManager = identityProviderManager || platformAdmin;
+        userManagement = Objects.requireNonNull(userManagement, "userManagement");
     }
 
     /** Platform administrators hold native identity-provider authority; other issuers do not. */
     public SetupLinkActor(String userId, boolean platformAdmin, Predicate<OrganizationModel> organizationManager) {
         this(userId, platformAdmin, platformAdmin, organizationManager);
+    }
+
+    public SetupLinkActor(String userId, boolean platformAdmin, boolean identityProviderManager,
+            Predicate<OrganizationModel> organizationManager) {
+        this(userId, platformAdmin, identityProviderManager, organizationManager, () -> false);
     }
 
     public void requireIdentityProviderManagement() {

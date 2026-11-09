@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { inspectDistribution } from '../../scripts/check-distribution.mjs';
 const cwd = fileURLToPath(new URL('../..', import.meta.url));
-for (const app of ['ui', 'admin-ui']) {
+for (const app of ['ui', 'admin-ui', 'addons/scim/admin-ui']) {
   const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', `npm.cmd --prefix ${app} run build`]
     : ['--prefix', app, 'run', 'build'];

@@ -69,6 +69,11 @@ export function policyFieldErrors(policy: SetupPolicy, origins?: string[]): Fiel
   if (policy.branding.headerColor != null && !/^#[a-f0-9]{6}$/i.test(policy.branding.headerColor)) errors["profile-header-color"] = "Header color must be a six-digit hex color, for example #26292C.";
   if (policy.branding.welcomeHeading?.trim() && !plainText(policy.branding.welcomeHeading, 80)) errors["profile-welcome-heading"] = "Use up to 80 characters without markup or control characters.";
   if (policy.branding.welcomeText?.trim() && (policy.branding.welcomeText.length > 500 || !plainText(policy.branding.welcomeText.replace(/\r?\n/g, ""), 500))) errors["profile-welcome-text"] = "Use up to 500 characters of plain text. Line breaks are allowed.";
+  const introduction = policy.branding.introduction;
+  if (introduction && (introduction.length > 2000 || [...introduction].some(character =>
+    (character < " " && character !== "\n") || character === "\u007f" || character === "<" || character === ">"))) {
+    errors["profile-introduction"] = "Use up to 2,000 characters of plain text. Line breaks are allowed.";
+  }
   for (const key of ["supportUrl", "returnUrl"] as const) if (policy.completion[key] !== null) errors[`profile-${key}`] = completionUrlError(policy.completion[key]!, origins);
   return errors;
 }

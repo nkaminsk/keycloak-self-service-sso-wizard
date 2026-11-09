@@ -86,7 +86,7 @@ public class RealmIntegrationHistoryTest {
                 var em=factory.createEntityManager()) {
             em.getTransaction().begin();
             for(String realm:new String[]{"realm","elsewhere"}) {
-                var target=new WebhookTargetEntity();target.id="target-"+realm;target.realmId=realm;target.realmWide=true;target.enabled=true;
+                var target=new WebhookTargetEntity();target.id="target-"+realm;target.realmId=realm;target.enabled=true;
                 target.targetUrl="https://secret.example/private-path";target.approvedOrigin="https://secret.example";target.keyCiphertext="private-key";em.persist(target);
             }
             var outbox=new OutboxService(new OutboxEventRepository(em));

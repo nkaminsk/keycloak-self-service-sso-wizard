@@ -1,0 +1,7 @@
+# Local settings for standalone and bundled SCIM images.
+services:
+  keycloak:
+    environment:
+      KC_IDP_SETUP_PROVISIONING_ENABLED: 'true'
+      KC_SCIM_PROVISIONING_DEVELOPMENT_MODE: 'true'
+      KC_SCIM_PROVISIONING_CLEANUP_INTERVAL_SECONDS: ${IDP_BROWSER_SCIM_CLEANUP_INTERVAL:-60}

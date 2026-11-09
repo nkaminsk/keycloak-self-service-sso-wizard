@@ -23,6 +23,21 @@ public final class SetupBrandingPolicy {
         if (color == null || !color.matches("#[0-9a-fA-F]{6}")) throw SetupPolicy.invalid();
     }
 
+    public static final int INTRODUCTION_MAX = 2000;
+
+    /**
+     * An optional introduction: 1 to 2,000 characters of plain text. Line breaks separate paragraphs; other control
+     * characters and angle brackets are refused, and the wizard renders it as text (links only for https URLs).
+     */
+    public static void introduction(String text) {
+        if (text == null) return;
+        if (text.isBlank() || text.length() > INTRODUCTION_MAX) throw SetupPolicy.invalid();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c < 0x20 && c != '\n') || c == 0x7f || c == '<' || c == '>') throw SetupPolicy.invalid();
+        }
+    }
+
     /** Chooses the WCAG-contrasting text token instead of accepting recipient CSS. */
     public static String textColor(String accent) {
         validate("Brand", null, accent);

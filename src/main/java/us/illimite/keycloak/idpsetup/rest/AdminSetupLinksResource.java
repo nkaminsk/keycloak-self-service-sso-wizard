@@ -130,10 +130,13 @@ public class AdminSetupLinksResource {
             var actor = actorForManage();
             return Response.ok(new Access(actor.platformAdmin(),
                     us.illimite.keycloak.idpsetup.security.DeploymentPolicy.fromEnvironment().permitsRealmWide(actor),
-                    us.illimite.keycloak.idpsetup.security.OrganizationSupport.available(session))).build();
+                    us.illimite.keycloak.idpsetup.security.OrganizationSupport.available(session),
+                    us.illimite.keycloak.scim.ProvisioningFeature.available(session) && actor.platformAdmin() && actor.userManager()))
+                    .build();
         });
     }
-    public record Access(boolean platformOwner, boolean realmWideAllowed, boolean organizationsEnabled) {}
+    public record Access(boolean platformOwner, boolean realmWideAllowed, boolean organizationsEnabled,
+            boolean provisioningAvailable) {}
 
     @Path("configuration")
     public SetupConfigurationResource configuration() {
@@ -191,6 +194,16 @@ public class AdminSetupLinksResource {
         });
     }
     public record AddOrganizations(java.util.List<String> organizationIds) {}
+
+    @POST @Path("connections/{id}/provisioning/disable")
+    public Response disableProvisioning(@PathParam("id") String id) {
+        return handle(() -> {
+            SetupLinkActor actor = actorForManage();
+            new IdentityProviderSetupService(session).disableConnectionProvisioning(id, actor, adminEvent);
+            adminEvent.operation(OperationType.UPDATE).resourcePath(session.getContext().getUri()).success();
+            return Response.noContent().build();
+        });
+    }
 
     @GET
     @Path("targets")

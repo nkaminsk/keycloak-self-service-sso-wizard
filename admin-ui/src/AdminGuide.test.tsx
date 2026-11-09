@@ -70,6 +70,7 @@ it("keeps API purpose choices in separate readable list items", () => {
   window.history.replaceState(null, "", "/?guide=1#api"); render(<AdminGuide />);
   const row = screen.getByRole("row", { name: /^purpose / });
   const items = within(row).getAllByRole("listitem");
-  expect(items).toHaveLength(3);
-  expect(items[0]).toHaveTextContent("CREATE"); expect(items[1]).toHaveTextContent("ROTATE_CREDENTIALS"); expect(items[2]).toHaveTextContent("MAINTAIN");
+  expect(items.map(item => item.querySelector("code")?.textContent)).toEqual([
+    "CREATE", "ROTATE_CREDENTIALS", "MAINTAIN", "PROVISION",
+  ]);
 });

@@ -15,7 +15,9 @@
   ~ limitations under the License.
   -->
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
-    <!-- Core v0 is installed only into an empty plugin schema. Liquibase history makes repeat startup idempotent. -->
+    <!-- Core v0 is installed only into an empty plugin schema. Liquibase history makes repeat startup idempotent.
+         There are no upgrade changeSets: a database created by an earlier development build fails checksum
+         validation and must be recreated. -->
     <!-- Preserve the Unicode columns used by SQL Server without changing its ASCII capability/index keys. -->
     <property name="idpUnicodeVarchar" value="NVARCHAR" dbms="mssql"/>
     <property name="idpUnicodeVarchar" value="VARCHAR"/>
@@ -63,6 +65,21 @@
             <column name="PROFILE_REVISION" type="INT"/>
             <column name="MAINTENANCE_PLAN_JSON" type="CLOB"/>
             <column name="TARGET_UPDATE_REVISION" type="BIGINT"/>
+            <column name="PROVISIONING_OFFERED" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="PROVISIONING_SCOPES" type="VARCHAR(160)"/>
+            <column name="PROVISIONING_TOKEN_DAYS" type="INT"/>
+            <column name="PROVISIONING_CONNECTION_ID" type="VARCHAR(36)"/>
+            <!-- Issuer-owned presentation of a new connection, like Auth0's ticket display name and show-as-button. -->
+            <column name="CONNECTION_DISPLAY_NAME" type="${idpUnicodeVarchar}(80)"/>
+            <column name="SHOW_ON_LOGIN" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </createTable>
+        <createTable tableName="IDP_SETUP_LINK_ORG">
+            <column name="LINK_ID" type="VARCHAR(36)">
+                <constraints primaryKey="true" primaryKeyName="PK_IDP_SETUP_LINK_ORG" nullable="false"
+                    foreignKeyName="FK_IDP_SETUP_LINK_ORG" referencedTableName="IDENTITY_PROVIDER_SETUP_LINK"
+                    referencedColumnNames="ID" deleteCascade="true"/>
+            </column>
+            <column name="ORGANIZATION_ID" type="VARCHAR(255)"><constraints primaryKey="true" primaryKeyName="PK_IDP_SETUP_LINK_ORG" nullable="false"/></column>
         </createTable>
         <createTable tableName="IDP_SETUP_AUDIT_EVENT">
             <column name="ID" type="VARCHAR(36)"><constraints primaryKey="true" nullable="false"/></column>
@@ -91,6 +108,7 @@
             <column name="ROW_VERSION" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
             <column name="CREATED_AT" type="BIGINT"><constraints nullable="false"/></column>
             <column name="UPDATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
         </createTable>
         <createTable tableName="IDP_SETUP_PROFILE_REV">
             <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
@@ -113,6 +131,7 @@
             <column name="ASSET_HASH" type="${idpUnicodeVarchar}(64)"><constraints nullable="false"/></column>
             <column name="CREATED_BY" type="${idpUnicodeVarchar}(255)"><constraints nullable="false"/></column>
             <column name="CREATED_AT" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
         </createTable>
         <createTable tableName="IDP_SETUP_DOMAIN">
             <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
@@ -158,7 +177,6 @@
             <column name="ENABLED" type="BOOLEAN"><constraints nullable="false"/></column>
             <column name="REVISION" type="BIGINT"><constraints nullable="false"/></column>
             <column name="DISABLED_AT" type="BIGINT"/>
-            <column name="REALM_WIDE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
         </createTable>
         <createTable tableName="IDP_WEBHOOK_DELIVERY">
             <column name="ID" type="${idpUnicodeVarchar}(36)"><constraints primaryKey="true" nullable="false"/></column>
@@ -278,33 +296,9 @@
             <column name="DISABLED_AT"/>
             <column name="ID"/>
         </createIndex>
-        <createIndex tableName="IDP_WEBHOOK_TARGET" indexName="IDX_WH_REALM_SCOPE">
-            <column name="REALM_ID"/>
-            <column name="REALM_WIDE"/>
-            <column name="ENABLED"/>
-        </createIndex>
-        <modifySql dbms="mssql">
-            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_TOKEN_HASH .*)$" with="$1 WHERE TOKEN_HASH IS NOT NULL"/>
-            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_SESSION_HASH .*)$" with="$1 WHERE SESSION_TOKEN_HASH IS NOT NULL"/>
-        </modifySql>
-    </changeSet>
-    <changeSet id="idp-setup-multi-organization-1" author="illimite">
-        <createTable tableName="IDP_SETUP_LINK_ORG">
-            <column name="LINK_ID" type="VARCHAR(36)"><constraints nullable="false"/></column>
-            <column name="ORGANIZATION_ID" type="VARCHAR(255)"><constraints nullable="false"/></column>
-        </createTable>
-        <addPrimaryKey tableName="IDP_SETUP_LINK_ORG" columnNames="LINK_ID,ORGANIZATION_ID" constraintName="PK_IDP_SETUP_LINK_ORG"/>
-        <addForeignKeyConstraint baseTableName="IDP_SETUP_LINK_ORG" baseColumnNames="LINK_ID"
-            referencedTableName="IDENTITY_PROVIDER_SETUP_LINK" referencedColumnNames="ID"
-            constraintName="FK_IDP_SETUP_LINK_ORG" onDelete="CASCADE"/>
         <createIndex tableName="IDP_SETUP_LINK_ORG" indexName="IDX_SETUP_LINK_ORG_SCOPE">
             <column name="ORGANIZATION_ID"/><column name="LINK_ID"/>
         </createIndex>
-        <sql>INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID, ORGANIZATION_ID)
-            SELECT ID, ORGANIZATION_ID FROM IDENTITY_PROVIDER_SETUP_LINK
-            WHERE ORGANIZATION_ID IS NOT NULL</sql>
-    </changeSet>
-    <changeSet id="idp-setup-workspace-history-1" author="illimite">
         <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_SETUP_GLOBAL_HISTORY">
             <column name="CREATED_AT"/><column name="ID"/>
         </createIndex>
@@ -317,16 +311,12 @@
         <createIndex tableName="IDP_SETUP_AUDIT_EVENT" indexName="IDX_AUDIT_LINK_HISTORY">
             <column name="SETUP_LINK_ID"/><column name="CREATED_AT"/><column name="ID"/>
         </createIndex>
-    </changeSet>
-    <changeSet id="idp-setup-instance-profiles-1" author="illimite">
-        <addColumn tableName="IDP_SETUP_PROFILE">
-            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
-        </addColumn>
-        <addColumn tableName="IDP_SETUP_BRAND_ASSET">
-            <column name="INSTANCE_SCOPE" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
-        </addColumn>
         <createIndex tableName="IDP_SETUP_PROFILE" indexName="IDX_SETUP_PROFILE_INSTANCE">
             <column name="REALM_ID"/><column name="INSTANCE_SCOPE"/><column name="CREATED_AT"/><column name="ID"/>
         </createIndex>
+        <modifySql dbms="mssql">
+            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_TOKEN_HASH .*)$" with="$1 WHERE TOKEN_HASH IS NOT NULL"/>
+            <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_SESSION_HASH .*)$" with="$1 WHERE SESSION_TOKEN_HASH IS NOT NULL"/>
+        </modifySql>
     </changeSet>
 </databaseChangeLog>

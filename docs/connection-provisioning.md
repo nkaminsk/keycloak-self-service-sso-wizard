@@ -1,0 +1,89 @@
+# Connection provisioning (SCIM)
+
+Provisioning lets a customer's directory (Entra ID, Okta, or any SCIM 2.0 client) create, update and deactivate the
+users and groups behind their SSO connection, the way Auth0's self-service setup offers an optional provisioning step.
+It ships inside the main extension JAR and is **off by default**.
+
+## Turn it on
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KC_IDP_SETUP_PROVISIONING_ENABLED` | `false` | `true` registers the provisioning providers during the Keycloak build and enables their routes and background tasks at runtime. |
+| `KC_SCIM_PROVISIONING_RATE_LIMIT_HMAC_KEY` | none | Required in production once provisioning is on: at least 32 random bytes, identical on every node. |
+
+**Set the flag at build time and at run time.** Keycloak decides which providers exist during `kc.sh build`, so an
+optimized image (`start --optimized`) must be built with `KC_IDP_SETUP_PROVISIONING_ENABLED=true` (the repository
+`Dockerfile` takes `--build-arg IDP_SETUP_PROVISIONING=true`), and the server must also run with it. `start-dev` and a
+plain `start` rebuild on startup, so the run-time value is enough there. The SSO wizard offers provisioning only when
+both hold: if the flag is set at run time on an image built without it, provisioning stays unavailable.
+
+The other `KC_SCIM_PROVISIONING_*` limits in the [add-on README](../addons/scim/README.md#deployment-settings) apply
+unchanged. Set the same values on every node and restart. While the flag is off at run time, no provisioning route
+answers (404), no provisioning timer runs, the link option is rejected, and the customer wizard never shows the step.
+Turning it off later leaves existing tables and connections in place but inert.
+
+## Who can offer it
+
+Only issuers with native **manage-realm, manage-identity-providers and manage-users** can include provisioning on a
+setup link. Organization-delegated issuers cannot. Provisioning is offered on connections that are **realm-wide or
+for exactly one organization**, never on shared connections:
+
+- **New connection:** tick **Include provisioning** on the create link. The step appears after single sign-on is
+  active.
+- **Existing connection** (Auth0's edit-connection ticket): open **Create link to update** on the connection and choose
+  **Add provisioning** under *Allowed updates*. The link offers only the provisioning step; single sign-on settings,
+  tests and activation are refused on it. A connection that already has provisioning cannot be offered it again.
+
+Choose the **Token permissions** (Auth0's provisioning scopes): Read, Create, Replace, Update and Delete, for users and
+for groups, which map to `get`, `post`, `put`, `patch` and `delete` on `/Users` and `/Groups`. At least one user
+permission is required; the default is every user permission and no group permission. A request outside the token's
+permissions gets SCIM 403 (a `POST .search` counts as a read). Then choose a **Token lifetime** of 1–366 days (default
+365). Every token expires; replace it from the provisioning panel (`/realms/{realm}/scim-provisioning/admin`) before
+it does.
+
+## What the customer sees
+
+After single sign-on is tested and active, the completion screen shows an optional **Provisioning** step (an
+*Add provisioning* link shows only that step). **Turn on provisioning** creates a SCIM connection pinned to the
+connection's identity provider and shows, once:
+
+- the SCIM base URL `/realms/{realm}/scim-provisioning/connections/{id}/scim/v2`;
+- a bearer token (never shown again; a reload reports that provisioning is already on);
+- its expiry date, what the token may do, and the attributes to send.
+
+**`externalId` must equal the user ID this connection receives at sign-in**: the OIDC `sub` claim, or the SAML NameID
+or the user ID attribute chosen in the wizard. Provisioned accounts are pre-linked to the connection with that value,
+so the first SSO sign-in lands on the provisioned account without an account-linking prompt.
+
+Entra ID's OIDC `sub` is specific to each application, and Entra's SCIM mappings cannot produce it. With Entra, prefer
+SAML with a persistent NameID mapped to the same attribute you send as `externalId` (for example `objectId`).
+
+## Behavior in Keycloak
+
+- The token can read and change only accounts and groups it created or adopted, in its organization or, for a
+  realm-wide connection, in its realm.
+- **Organization connections:** provisioned users join the organization; groups are organization groups.
+- **Realm-wide connections:** there is no membership step. Groups are top-level realm groups the connection creates;
+  a name already used by another top-level group is a SCIM conflict, and the token can never rename, adopt, join or
+  delete a group it did not create. A person who also belongs to an organization, holds an extra role, or sits in a
+  group the connection did not create is not exclusively owned (no profile edits, no disable).
+- Keycloak puts every new account in the realm's default groups. A default group that grants no roles does not count
+  against ownership; one that grants roles makes provisioned accounts privileged and out of the token's reach.
+- A person who signed in through the connection before the first sync is **adopted** when their only identity-provider
+  link is this connection with the same `externalId`, they belong to no other organization, and they sit only in groups
+  this connection created. Anything else is a SCIM conflict; there is no matching by username or email. An adopted
+  person keeps the organization membership they already had: they can join the connection's groups, and leaving
+  (deactivation or delete) removes those groups and disables the account without removing that membership.
+- Deactivating or deleting a person disables the account when this connection exclusively owns it. Reactivation, and
+  re-creating a deleted person, re-enable only accounts the connection itself disabled; an administrator's disable
+  always stands.
+- Provisioned email addresses are not limited to verified domains: provisioning gets the same trust as the
+  connection's identity provider.
+- While provisioning is on, the connection cannot be shared with more organizations. If a realm-wide connection's
+  identity provider is later added to an organization in the native console, provisioning stops (recovery required)
+  until it is disabled. **Disable provisioning** on the connection (realm connections view) uses the add-on's safe
+  disable, which removes only the access it granted: organization membership it added and groups it created. It does
+  not disable accounts, so people keep signing in through the connection, as with Auth0 when SCIM is turned off.
+- Realm-wide connections appear under **Realm-wide connections** in the provisioning panel
+  (`/realms/{realm}/scim-provisioning/admin`), where their tokens are rotated or revoked. They share one connection
+  quota per realm (`KC_SCIM_PROVISIONING_CONNECTION_LIMIT`).

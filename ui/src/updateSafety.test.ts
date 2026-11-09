@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SetupContext, TargetInspection } from "./api";
 import { emptyMaintenance, validateMaintenance } from "./maintenance";
-import { validateActivateStep, validateIdentityProviderStep } from "./validation";
+import { displayNameError, validateActivateStep } from "./validation";
 import { emptyWizardData } from "./wizard";
 
 const accepted = { ...emptyWizardData, acceptUntestedRisk: true };
@@ -24,14 +24,12 @@ describe("update links never activate untested", () => {
 
 describe("login button names", () => {
   it.each(["x".repeat(101), "Acme‮SSO", "Acme​SSO", "Acme\nSSO"])("rejects %j", displayName => {
-    expect(validateIdentityProviderStep({ ...emptyWizardData, providerType: "oidc", displayName }))
-      .toHaveProperty("displayName");
+    expect(displayNameError(displayName)).toBeDefined();
   });
 
   it("accepts ordinary international names and leaves the name optional", () => {
     for (const displayName of ["", "Acme Corporation (Entra ID) – Zürich"]) {
-      expect(validateIdentityProviderStep({ ...emptyWizardData, providerType: "oidc", displayName }))
-        .not.toHaveProperty("displayName");
+      expect(displayNameError(displayName)).toBeUndefined();
     }
   });
 

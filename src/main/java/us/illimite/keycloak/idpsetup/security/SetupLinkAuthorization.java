@@ -61,7 +61,8 @@ public final class SetupLinkAuthorization {
                 platformAdmin,
                 realmPermissions != null && realmPermissions.canManageIdentityProviders(),
                 organization -> organizationPermissions != null
-                        && organizationPermissions.canManage(organization));
+                        && organizationPermissions.canManage(organization),
+                () -> platformAdmin && permissions.users() != null && permissions.users().canManage());
     }
 
     private static SetupLinkActor.AccessDeniedException denied() {

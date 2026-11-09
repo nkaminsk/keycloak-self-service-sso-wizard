@@ -68,10 +68,37 @@ public class CreateIdentityProviderSetupLinkRequest {
     public void setProfileId(String value) { profileId = value; }
     public Integer getProfileRevision() { return profileRevision; }
     public void setProfileRevision(Integer value) { profileRevision = value; }
+    /** Optional SCIM provisioning offer for a new single-organization connection. */
+    private ProvisioningOffer provisioning;
+    /** New connections only: the display name the issuer gives the connection (plain text, up to 80 characters). */
+    private String connectionDisplayName;
+    /** New connections only: show the connection as a login-page button (default off, like Auth0). */
+    private Boolean showOnLoginPage;
+    public String getConnectionDisplayName() { return connectionDisplayName; }
+    public void setConnectionDisplayName(String value) { connectionDisplayName = value; }
+    public Boolean getShowOnLoginPage() { return showOnLoginPage; }
+    public void setShowOnLoginPage(Boolean value) { showOnLoginPage = value; }
+    public ProvisioningOffer getProvisioning() { return provisioning; }
+    public void setProvisioning(ProvisioningOffer value) { provisioning = value; }
+
+    public static class ProvisioningOffer {
+        /** Auth0-style scopes such as {@code get:users}; null means every user operation. */
+        private List<String> scopes;
+        private Integer tokenLifetimeDays;
+        private final Map<String, Object> unknown = new LinkedHashMap<>();
+        public List<String> getScopes() { return scopes; }
+        public void setScopes(List<String> value) { scopes = value; }
+        public Integer getTokenLifetimeDays() { return tokenLifetimeDays; }
+        public void setTokenLifetimeDays(Integer value) { tokenLifetimeDays = value; }
+        @JsonAnySetter public void captureUnknown(String name, Object value) { unknown.put(name, value); }
+        public boolean hasUnknownFields() { return !unknown.isEmpty(); }
+    }
+
     private final Map<String, Object> unknown = new LinkedHashMap<>();
     @JsonAnySetter public void captureUnknown(String name, Object value) { unknown.put(name, value); }
     public void validateNoUnknownFields() {
-        if (!unknown.isEmpty()) throw new IllegalArgumentException("Unknown setup-link request field");
+        if (!unknown.isEmpty() || provisioning != null && provisioning.hasUnknownFields())
+            throw new IllegalArgumentException("Unknown setup-link request field");
     }
 
     public String getPurpose() {

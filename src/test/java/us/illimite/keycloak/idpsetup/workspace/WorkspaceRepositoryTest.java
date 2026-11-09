@@ -275,11 +275,11 @@ public class WorkspaceRepositoryTest {
             delivery.realmId = "a"; delivery.organizationId = "org-eu"; delivery.webhookId = "notification";
             delivery.state = "DELIVERED"; delivery.attempts = 2; delivery.lastHttpStatus = 204; db.em.persist(delivery);
             var target = new us.illimite.keycloak.idpsetup.integration.WebhookTargetEntity();
-            target.id = "notification"; target.realmId = "a"; target.realmWide = true;
+            target.id = "notification"; target.realmId = "a";
             target.targetUrl = "https://hooks.example.com/customer/sso"; target.approvedOrigin = "https://hooks.example.com";
             target.keyCiphertext = "never-expose-signing-key"; db.em.persist(target);
             var foreignTarget = new us.illimite.keycloak.idpsetup.integration.WebhookTargetEntity();
-            foreignTarget.id = "foreign-notification"; foreignTarget.realmId = "b"; foreignTarget.realmWide = true;
+            foreignTarget.id = "foreign-notification"; foreignTarget.realmId = "b";
             foreignTarget.targetUrl = "https://foreign.example.com/private"; foreignTarget.approvedOrigin = "https://foreign.example.com";
             foreignTarget.keyCiphertext = "foreign-signing-key"; db.em.persist(foreignTarget);
             var orphan = new WebhookDeliveryEntity(); orphan.id = "orphan-delivery"; orphan.eventId = "audit-z";
@@ -338,6 +338,8 @@ public class WorkspaceRepositoryTest {
                 .addAnnotatedClass(IdentityProviderSetupLinkEntity.class).addAnnotatedClass(SetupAuditEventEntity.class)
                 .addAnnotatedClass(IntegrationEventEntity.class).addAnnotatedClass(WebhookDeliveryEntity.class)
                 .addAnnotatedClass(us.illimite.keycloak.idpsetup.integration.WebhookTargetEntity.class)
+                .addAnnotatedClass(us.illimite.keycloak.scim.provisioning.ProvisioningConnectionEntity.class)
+                .addAnnotatedClass(us.illimite.keycloak.scim.provisioning.ProvisioningCredentialEntity.class)
                 .buildMetadata().buildSessionFactory();
         final jakarta.persistence.EntityManager em = factory.createEntityManager();
         final WorkspaceRepository repository = new WorkspaceRepository(em);
@@ -360,6 +362,19 @@ public class WorkspaceRepositoryTest {
         void audit(String id, String realm, String org, String link, String type, String outcome, int time) {
             var row = new SetupAuditEventEntity(); row.setId(id); row.setRealmId(realm); row.setOrganizationId(org);
             row.setSetupLinkId(link); row.setEventType(type); row.setOutcome(outcome); row.setCreatedAt(time); em.persist(row);
+        }
+        WorkspaceRepository provisioningRepository() {
+            return new WorkspaceRepository(em, realm -> false, us.illimite.keycloak.idpsetup.security.DeploymentPolicy.fromEnvironment(), true);
+        }
+        void provisioning(String id, String realm, String provider, String state, long changedAt) {
+            var row = new us.illimite.keycloak.scim.provisioning.ProvisioningConnectionEntity(); row.id = id; row.realmId = realm;
+            row.organizationId = "org"; row.targetProviderId = provider; row.state = state; row.stateChangedAt = changedAt;
+            row.clientBindingHash = "binding-" + id; em.persist(row);
+        }
+        void credential(String id, String connection, long expiresAt, boolean revoked) {
+            var row = new us.illimite.keycloak.scim.provisioning.ProvisioningCredentialEntity(); row.id = id; row.realmId = "a";
+            row.connectionId = connection; row.secretHash = "hash-" + id; row.expiresAt = expiresAt;
+            row.revoked = revoked; em.persist(row);
         }
         void flush() { em.flush(); em.clear(); }
         @Override public void close() { if (em.getTransaction().isActive()) em.getTransaction().rollback(); em.close(); factory.close(); StandardServiceRegistryBuilder.destroy(registry); }

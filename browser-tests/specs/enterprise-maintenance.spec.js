@@ -180,7 +180,7 @@ test('same-origin endpoint paths and queries preserve split-origin OIDC and pass
   await probe(page, 1);
   await probe(page, 2);
   expect((await sessionRequest(page, f, '/probe-result')).body.verdict).toBe('STABLE_CONFIRMED');
-  const activated = await sessionRequest(page, f, '/activate', { hideOnLogin: false, acceptUntestedRisk: false });
+  const activated = await sessionRequest(page, f, '/activate', { acceptUntestedRisk: false });
   expect(activated.status).toBe(200);
   const after = await f.call(providerPath(f, alias));
   expect(after.internalId).toBe(original.internalId);
@@ -280,7 +280,7 @@ test('two native sign-ins apply selected maintenance to the same organization ta
   const activation = page.waitForRequest(r => r.url().endsWith('/session/activate') && r.method() === 'POST');
   const activated = page.waitForResponse(r => r.url().endsWith('/session/activate') && r.request().method() === 'POST');
   await page.getByTestId('activate').click();
-  expect((await activation).postDataJSON()).toEqual({ hideOnLogin: false, acceptUntestedRisk: false });
+  expect((await activation).postDataJSON()).toEqual({ acceptUntestedRisk: false });
   expect((await activated).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Your connection is updated.' })).toBeVisible();
   const after = await f.call(`/admin/realms/${f.realm}/identity-provider/instances/${alias}`);

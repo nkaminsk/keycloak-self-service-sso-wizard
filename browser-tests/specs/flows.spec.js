@@ -5,11 +5,15 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
   test(`${provider} ${principal || 'sub'}: both UIs, strict pair, recovery, activation and account reuse`, async ({ browser, page, f }, testInfo) => {
     const profile = await f.mappingProfile();
     await issuerPanel(page, f);
-    const link = await issueInUi(page, f, provider, undefined, profile);
+    const presentation = provider === 'oidc' ? { connectionDisplayName: 'Acme Workforce', showOnLoginPage: true } : undefined;
+    const link = await issueInUi(page, f, provider, undefined, profile, presentation);
     const recipient = await browser.newContext();
     const wizard = await recipient.newPage();
     try {
       await openLink(wizard, link);
+      await expect(wizard.getByTestId('login-page-summary')).toHaveText(presentation
+        ? 'Shown as “Acme Workforce” when Keycloak knows the organization.'
+        : 'Hidden from the login page.');
       const before = await f.federation();
       const draft = await wizardDraft(wizard, f, provider, { principal, customMapping: true });
       const providers = await f.providers();
@@ -19,7 +23,7 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       expect(cookieBefore).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: new URL(f.wizard).pathname,
         secure: f.base.startsWith('https:') });
       const initialSession = (await sessionRequest(wizard, f, '')).session;
-      const mutation = { hideOnLogin: false, acceptUntestedRisk: true };
+      const mutation = { acceptUntestedRisk: true };
       expect((await sessionRequest(wizard, f, '/activate', mutation)).status).toBe(409);
       await expect(wizard.getByTestId('activate')).toBeDisabled();
       await wizard.reload();
@@ -67,6 +71,9 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       expect((await recipient.cookies()).find(c => c.name === cookieBefore.name).value).toBe(cookieBefore.value);
       expect(await reopened.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })))
         .toEqual({ local: {}, session: {} });
+      if (presentation) {
+        expect((await sessionRequest(reopened, f, '/activate', { hideOnLogin: true })).status).toBe(400);
+      }
       await activate(reopened);
       await f.call(`${f.links}/${link.id}`, { method: 'DELETE', status: 204 });
       const history = await f.call(`${f.links}?status=ACTIVATED`);
@@ -81,7 +88,8 @@ for (const [provider, principal] of [['oidc'], ['saml', 'SUBJECT'], ['saml', 'AT
       const reused = await recipient.request.post(`${f.wizard}/exchange`, { data: { ticket } });
       expect(reused.status()).toBe(404);
       expect((await reused.json()).errorDescription).toContain('Completed links cannot be reused');
-      expect((await f.providers()).map(p => p.alias)).toEqual([alias]);
+      expect(await f.providers()).toMatchObject([{ alias, hideOnLogin: !presentation,
+        displayName: presentation?.connectionDisplayName ?? f.org.name }]);
       const firstId = await applicationLogin(browser, f, alias);
       const firstUsers = await f.federation();
       const secondId = await applicationLogin(browser, f, alias);

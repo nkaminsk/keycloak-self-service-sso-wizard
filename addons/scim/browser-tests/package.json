@@ -1,0 +1,10 @@
+{
+  "name": "keycloak-scim-provisioning-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test stack-options.test.js && node ../../../browser-tests/node_modules/@playwright/test/cli.js test -c playwright.config.js",
+    "test:fixtures": "node --test stack-options.test.js",
+    "test:list": "node ../../../browser-tests/node_modules/@playwright/test/cli.js test -c playwright.config.js --list"
+  }
+}

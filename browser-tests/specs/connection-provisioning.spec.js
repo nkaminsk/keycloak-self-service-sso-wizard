@@ -1,0 +1,85 @@
+import { randomBytes, createHash } from 'node:crypto';
+import { test as base, expect } from '../support/fixtures.js';
+import { startStack } from '../support/stack.js';
+import { openLink, wizardDraft, probe, activate, applicationLogin, login } from '../support/ui.js';
+
+// Provisioning is compiled into this optimized image and turned on at run time only for this journey.
+const test = base.extend({
+  stack: [async ({}, use, workerInfo) => {
+    const stack = await startStack({ prebuiltImage: null, composeFiles: ['compose.provisioning.yml'] });
+    console.log(`Candidate ${stack.image}; browser ${workerInfo.project.name}; provisioning on; ${stack.project}`);
+    try { await use(stack); } finally { await stack.stop(); }
+  }, { scope: 'worker', timeout: 600_000 }],
+});
+
+async function scim(baseUrl, token, method, path, body) {
+  const response = await fetch(baseUrl + path, { method, signal: AbortSignal.timeout(15_000), headers: {
+    Authorization: `Bearer ${token}`, Accept: 'application/scim+json',
+    ...(body ? { 'Content-Type': 'application/scim+json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+async function disabledSignIn(browser, f, alias) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const params = new URLSearchParams({ client_id: 'fixture-app', response_type: 'code', scope: 'openid',
+      redirect_uri: `${f.base}/app-callback`, kc_idp_hint: alias, state: randomBytes(8).toString('hex'),
+      code_challenge: createHash('sha256').update(randomBytes(32)).digest('base64url'), code_challenge_method: 'S256' });
+    await page.goto(`${f.base}/realms/${f.realm}/protocol/openid-connect/auth?${params}`);
+    await login(page, 'fixture-user');
+    await expect(page.getByText(/account is disabled/i)).toBeVisible();
+  } finally { await context.close(); }
+}
+
+test('the recipient turns provisioning on once and the first sign-in lands on the provisioned account', async ({ browser, page, f }) => {
+  const request = { organizationId: f.org.id, allowedProviderTypes: ['oidc'], expirationSeconds: 3600,
+    requireTwoSuccessfulTests: false, provisioning: { scopes: ["get:users", "post:users", "put:users", "patch:users", "delete:users", "get:groups", "post:groups"], tokenLifetimeDays: 30 } };
+  // Organization-delegated issuers cannot offer provisioning; owners with user management can.
+  await f.call(f.links, { method: 'POST', status: 403, token: f.delegatedToken, data: request });
+  const link = await f.call(f.links, { method: 'POST', status: 201, data: request });
+  expect(link.provisioningOffered).toBe(true);
+
+  await openLink(page, link);
+  await wizardDraft(page, f, 'oidc');
+  const alias = (await f.providers())[0].alias;
+  await (await probe(page, 1)).close();
+  await activate(page);
+
+  const panel = page.getByRole('region', { name: 'Provisioning (optional)' });
+  await expect(panel.getByText('Provisioning keeps users and groups in sync from your directory. You can skip this.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Turn on provisioning', exact: true }).click();
+  await expect(panel.getByText("Copy this token now. You won't see it again.")).toBeVisible();
+  const value = label => panel.locator('.sso-provisioning-value').filter({ hasText: label }).locator('code');
+  const scimBaseUrl = (await value('SCIM base URL').textContent()).trim();
+  const token = (await value('Token').textContent()).trim();
+  expect(scimBaseUrl).toMatch(new RegExp(`/realms/${f.realm}/scim-provisioning/connections/[0-9a-f-]{36}/scim/v2$`));
+  expect(token).toMatch(/^p1\./);
+  await expect(panel.getByText('Groups you push are created for this connection and can include only users it provisioned.')).toBeVisible();
+
+  // A reload never shows the token again.
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Provisioning (optional)' })
+    .getByText('Provisioning is already on for this connection.')).toBeVisible();
+  await expect(page.getByText(token)).toHaveCount(0);
+
+  // The directory provisions the person; externalId is the OIDC subject this connection receives at sign-in.
+  const created = await scim(scimBaseUrl, token, 'POST', '/Users', {
+    schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], userName: 'provisioned.person', externalId: f.fixtureUser.id,
+    active: true, name: { givenName: 'Provisioned', familyName: 'Person' }, emails: [{ value: 'person@acme.example', primary: true }] });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const account = (await f.call(`/admin/realms/${f.realm}/users?exact=true&username=provisioned.person`))[0];
+  const members = await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}/members`);
+  expect(members.map(member => member.id)).toContain(account.id);
+
+  // The first SSO sign-in uses the provisioned account: no account-linking prompt and no second account.
+  expect(await applicationLogin(browser, f, alias)).toBe(account.id);
+  const linked = (await f.federation()).filter(entry => entry.links.some(item => item.identityProvider === alias));
+  expect(linked.map(entry => entry.user.id)).toEqual([account.id]);
+
+  // A leaver in the directory can no longer sign in through the connection.
+  const left = await scim(scimBaseUrl, token, 'PATCH', `/Users/${created.body.id}`, {
+    schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], Operations: [{ op: 'replace', path: 'active', value: false }] });
+  expect(left.status, JSON.stringify(left.body)).toBe(200);
+  await disabledSignIn(browser, f, alias);
+});

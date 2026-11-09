@@ -36,6 +36,21 @@ public class IdentityProviderSetupLinkRepresentation {
     public Integer getProfileRevision() { return profileRevision; }
     public void setProfileRevision(Integer value) { profileRevision = value; }
 
+    private boolean provisioningOffered;
+    private java.util.List<String> provisioningScopes;
+    private String connectionDisplayName;
+    private boolean showOnLoginPage;
+    public String getConnectionDisplayName() { return connectionDisplayName; }
+    public void setConnectionDisplayName(String value) { connectionDisplayName = value; }
+    public boolean isShowOnLoginPage() { return showOnLoginPage; }
+    public void setShowOnLoginPage(boolean value) { showOnLoginPage = value; }
+    private boolean provisioningEnabled;
+    public boolean isProvisioningOffered() { return provisioningOffered; }
+    public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public java.util.List<String> getProvisioningScopes() { return provisioningScopes; }
+    public void setProvisioningScopes(java.util.List<String> value) { provisioningScopes = value; }
+    public boolean isProvisioningEnabled() { return provisioningEnabled; }
+    public void setProvisioningEnabled(boolean value) { provisioningEnabled = value; }
     public boolean isRequireTwoSuccessfulTests() { return requireTwoSuccessfulTests; }
     public void setRequireTwoSuccessfulTests(boolean value) { requireTwoSuccessfulTests = value; }
     /** For a {@link SetupLinkPurpose#ROTATE_CREDENTIALS} link, the display alias of the provider it rotates. */

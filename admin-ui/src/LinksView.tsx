@@ -141,6 +141,7 @@ function RealmLinksView({
     platformOwner: boolean;
     realmWideAllowed: boolean;
     organizationsEnabled: boolean;
+    provisioningAvailable?: boolean;
   }>();
   const platformOwner = access?.api === api && access.platformOwner;
   const realmWideAllowed = Boolean(platformOwner && access?.realmWideAllowed);
@@ -430,6 +431,7 @@ function RealmLinksView({
               organizationsEnabled={!!organizationsEnabled}
               allowRealmWide={realmWideAllowed}
               canBrowseRealm={!!platformOwner}
+              provisioningAvailable={Boolean(access.provisioningAvailable)}
               onNew={(organization) => void openCreation("new", undefined, organization)}
               onUpdate={(connection, organization) =>
                 void openCreation("update", connection, organization)
@@ -618,9 +620,11 @@ function RealmLinksView({
                               </Label>
                             </Td>
                             <Td dataLabel="Task">
-                              {link.purpose === "MAINTAIN" || link.purpose === "ROTATE_CREDENTIALS"
-                                ? "Update connection"
-                                : "New connection"}
+                              {link.purpose === "PROVISION"
+                                ? "Add provisioning"
+                                : link.purpose === "MAINTAIN" || link.purpose === "ROTATE_CREDENTIALS"
+                                  ? "Update connection"
+                                  : "New connection"}
                               {link.purpose === "MAINTAIN" ||
                               link.purpose === "ROTATE_CREDENTIALS" ? (
                                 <div className="pf-v5-u-mt-xs">
@@ -695,6 +699,7 @@ function RealmLinksView({
           organizations={organizationsEnabled ? creationOrganizations : []}
           organizationsEnabled={!!organizationsEnabled}
           allowRealmWide={realmWideAllowed}
+          provisioningAvailable={Boolean(access.provisioningAvailable)}
           onCreated={(link) => {
             if (creationGeneration === creationRequest.current) onCreated(link);
           }}

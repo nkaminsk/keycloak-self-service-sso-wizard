@@ -1,0 +1,33 @@
+package us.illimite.keycloak.scim.provisioning;
+
+import java.util.Set;
+
+/** Native mutations only. Implementations must never remove a user, grant roles or write credentials. */
+public interface ProvisioningNativeAccess {
+    record UserState(boolean enabled,boolean local,boolean privileged,boolean managedMembership,
+                     Set<String> organizationIds,Set<String> organizationGroupIds) {}
+    void lockOrganization(ProvisioningScope scope);
+    boolean bindingPresent(ProvisioningConnectionEntity connection);
+    void requireOrganization(ProvisioningScope scope);
+    String create(ProvisioningService.UserProfile profile);
+    UserState lockUser(ProvisioningScope scope,String id);
+    void addMember(ProvisioningScope scope,String id);
+    void removeMember(ProvisioningScope scope,String id);
+    void leaveGroup(ProvisioningScope scope,String userId,String groupId);
+    void update(String id,ProvisioningService.UserProfile profile);
+    void linkBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject);
+    boolean usernameMatches(String userId,String username);
+    boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String userId,String ownedProviderId);
+    void requireOwnedOrganizationGroup(ProvisioningScope scope,String groupId);
+    default String createGroup(ProvisioningScope scope,String name){throw new ProvisioningException("groups_unsupported");}
+    default void recreateGroup(ProvisioningScope scope,String id,String name){throw new ProvisioningException("groups_unsupported");}
+    default void renameGroup(ProvisioningScope scope,String id,String name){throw new ProvisioningException("groups_unsupported");}
+    default Set<String> groupMembers(ProvisioningScope scope,String id){throw new ProvisioningException("groups_unsupported");}
+    default void joinGroup(ProvisioningScope scope,String userId,String groupId){throw new ProvisioningException("groups_unsupported");}
+    default void removeGroup(ProvisioningScope scope,String id){throw new ProvisioningException("groups_unsupported");}
+    /** Enables or disables an account this connection exclusively owns. */
+    default void setEnabled(String userId,boolean enabled){throw new ProvisioningException("enable_unsupported");}
+    /** The account already linked to this provider with exactly this subject, or null. */
+    default String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject){return null;}
+    void rollbackOnly();
+}

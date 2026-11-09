@@ -22,4 +22,5 @@ public record IdentityProviderTargetSummary(
         String displayName,
         String providerType,
         String organizationId,
-        java.util.List<String> organizationIds) {}
+        java.util.List<String> organizationIds,
+        boolean provisioned) {}

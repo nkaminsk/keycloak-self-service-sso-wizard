@@ -10,6 +10,12 @@ public class IntegrationEventTest {
                 type, us.illimite.keycloak.idpsetup.audit.SetupAuditService.Outcome.SUCCESS, null);
         assertEquals(IntegrationEvent.Status.ACTIVE, LifecycleOutbox.setupStatus(event));
     }
+    @Test public void provisioningAfterActivationKeepsTheConnectionActiveForNotifications() {
+        var event = new us.illimite.keycloak.idpsetup.audit.SetupAuditService.AuditEvent("realm", null, "link", "provider", null,
+                us.illimite.keycloak.idpsetup.audit.SetupAuditEventType.PROVISIONING_ENABLED,
+                us.illimite.keycloak.idpsetup.audit.SetupAuditService.Outcome.SUCCESS, null);
+        assertEquals(IntegrationEvent.Status.ACTIVE, LifecycleOutbox.setupStatus(event));
+    }
     @Test public void payloadHasOnlyClosedRedactedFields() {
         IntegrationEvent event = new IntegrationEvent("evt-1", "realm-1", "org-1", "resource-1",
                 IntegrationEvent.Category.SETUP, IntegrationEvent.Status.ACTIVE, 7, 12, 1761000000L);

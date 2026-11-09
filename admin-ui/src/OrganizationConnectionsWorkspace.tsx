@@ -6,6 +6,7 @@ import { providerTypeLabel } from "./format";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
 import { AddConnectionOrganizationsModal } from "./AddConnectionOrganizationsModal";
+import { provisioningLabel } from "./provisioning";
 import type {
   ConnectionSummary,
   IdentityProviderTargetSummary,
@@ -18,6 +19,7 @@ export function OrganizationConnectionsWorkspace({
   organizationsEnabled,
   allowRealmWide,
   canBrowseRealm = allowRealmWide,
+  provisioningAvailable = false,
   onNew,
   onUpdate,
 }: {
@@ -25,6 +27,7 @@ export function OrganizationConnectionsWorkspace({
   organizationsEnabled: boolean;
   allowRealmWide: boolean;
   canBrowseRealm?: boolean;
+  provisioningAvailable?: boolean;
   onNew: (organization?: OrganizationSummary) => void;
   onUpdate: (connection: IdentityProviderTargetSummary, organization?: OrganizationSummary) => void;
 }) {
@@ -37,6 +40,7 @@ export function OrganizationConnectionsWorkspace({
   const [connectionInput, setConnectionInput] = useState("");
   const [connectionSearch, setConnectionSearch] = useState("");
   const [revision, setRevision] = useState(0);
+  const [disabling, setDisabling] = useState(false);
   const [notice, setNotice] = useState("");
   const [adding, setAdding] = useState<{ api: AdminApi; connection: ConnectionSummary }>();
   const orgContext = JSON.stringify([orgPage, orgSearch, revision]);
@@ -285,6 +289,20 @@ export function OrganizationConnectionsWorkspace({
                             <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>{connection.shared ? "Updates affect multiple organizations. You need permission for every association to issue an update link." : "This connection cannot be updated with a setup link."}</ContextHelp></span>
                           )}
                           {organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="secondary" className="sso-top" aria-label={`Add organizations to ${connection.displayName || connection.alias}`} onClick={() => setAdding({ api, connection })}>Add organizations</Button>}
+                          {connection.provisioningState === "ACTIVE" && <div className="sso-top">
+                            <small>{provisioningLabel(connection.provisioningTokenExpiresAt)}</small>
+                            {provisioningAvailable && <Button variant="link" isDanger isDisabled={disabling} onClick={() => {
+                              setDisabling(true);
+                              api.disableProvisioning(connection.id)
+                                .then(() => {
+                                  setNotice("Provisioning disabled.");
+                                  setConnectionResult(previous => previous?.api === api && previous.context === connectionContext ? undefined : previous);
+                                  setRevision(value => value + 1);
+                                })
+                                .catch(() => setNotice("Provisioning could not be disabled."))
+                                .finally(() => setDisabling(false));
+                            }}>Disable provisioning</Button>}
+                          </div>}
                         </Td>
                       </Tr>
                     ))}

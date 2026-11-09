@@ -12,24 +12,6 @@ import org.w3c.dom.Element;
 
 /** Guards the extension's actual entity contribution and fresh database schema against drift. */
 public class EnterpriseSchemaTest {
-    @Test public void freshSchemaAndEntityContributionContainNoDirectoryStorage() throws Exception {
-        for (Class<?> entity : new SetupLinkJpaEntityProvider().getEntities()) {
-            Table table = entity.getAnnotation(Table.class);
-            if (table != null) assertFalse(table.name(), table.name().startsWith("IDP_DIRECTORY_"));
-        }
-        var factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        try (var input = getClass().getClassLoader().getResourceAsStream("META-INF/idp-setup-changelog.xml")) {
-            var tables = factory.newDocumentBuilder().parse(input).getElementsByTagName("createTable");
-            for (int i = 0; i < tables.getLength(); i++) {
-                String name = ((Element) tables.item(i)).getAttribute("tableName");
-                assertFalse(name, name.startsWith("IDP_DIRECTORY_"));
-                assertFalse(name, name.startsWith("IDP_PROVISION_"));
-            }
-        }
-    }
     @Test public void everyRegisteredEntityColumnIsCreatedWithItsCurrentTypeAndNullability() throws Exception {
         var registered = new SetupLinkJpaEntityProvider().getEntities();
         var factory = DocumentBuilderFactory.newInstance();

@@ -1,0 +1,10 @@
+# Only the connection-provisioning journey opts in. Keycloak wires providers in during `kc.sh build`, so the flag is
+# set as a build argument (compiled into the optimized image) and again at run time (turned on).
+services:
+  keycloak:
+    build:
+      args:
+        IDP_SETUP_PROVISIONING: 'true'
+    environment:
+      KC_IDP_SETUP_PROVISIONING_ENABLED: 'true'
+      KC_SCIM_PROVISIONING_RATE_LIMIT_HMAC_KEY: browser-fixture-scim-rate-limit-key-32b

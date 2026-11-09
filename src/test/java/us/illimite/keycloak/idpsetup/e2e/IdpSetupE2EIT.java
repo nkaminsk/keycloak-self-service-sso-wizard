@@ -400,7 +400,7 @@ public class IdpSetupE2EIT {
         String alias = aliasOf(createDraft(ticket).json());
 
         Resp activate = publicPost(ticket, "/activate",
-                "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}");
+                "{\"acceptUntestedRisk\":true}");
         assertEquals(200, activate.status);
         assertEquals("ACTIVATED", activate.json().get("status").asText());
 
@@ -422,6 +422,274 @@ public class IdpSetupE2EIT {
     }
 
     @Test
+    public void issuerDecidesLoginButtonAndDisplayName() {
+        Map<String, Object> shown = Map.of("allowedProviderTypes", List.of("saml"), "expirationSeconds", 3600,
+                "organizationId", acmeOrganizationId, "connectionDisplayName", "E2E Issuer Name", "showOnLoginPage", true);
+        JsonNode link = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(shown)), "link with presentation");
+        assertEquals("E2E Issuer Name", link.path("connectionDisplayName").asText());
+        String ticket = link.path("ticket").asText();
+        Resp context = rest.get(PUBLIC_BASE + "/session", null, Map.of("Cookie", setupSession(ticket).cookie()));
+        assertTrue(context.json().path("showOnLoginPage").asBoolean());
+        String alias = aliasOf(createDraft(ticket).json());
+        assertEquals("the issuer's name is the connection's name", "E2E Issuer Name", providerByAlias(alias).path("displayName").asText());
+        assertStatus(200, publicPost(ticket, "/activate", "{\"acceptUntestedRisk\":true}"), "activate");
+        assertFalse("the issuer chose a login-page button", providerByAlias(alias).path("hideOnLogin").asBoolean());
+
+        JsonNode hidden = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of("allowedProviderTypes", List.of("saml"),
+                "expirationSeconds", 3600, "organizationId", acmeOrganizationId))), "default link");
+        assertEquals("defaults to the organization's name", "Acme", hidden.path("connectionDisplayName").asText());
+        String hiddenTicket = hidden.path("ticket").asText();
+        Resp named = publicPost(hiddenTicket, "/draft", Rest.json(Map.of("providerType", "saml", "displayName", "Customer name")));
+        assertEquals("the customer cannot name it: " + named.body, 400, named.status);
+        String hiddenAlias = aliasOf(createDraft(hiddenTicket).json());
+        assertEquals("an old client cannot choose visibility", 400,
+                publicPost(hiddenTicket, "/activate", "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}").status);
+        assertStatus(200, publicPost(hiddenTicket, "/activate", "{\"acceptUntestedRisk\":true}"), "activate hidden");
+        assertTrue("hidden from the login page by default", providerByAlias(hiddenAlias).path("hideOnLogin").asBoolean());
+    }
+
+    @Test
+    public void scimPanelRespectsRemovedNativeRedirects() {
+        String realm = "scim-panel-redirects";
+        String admin = "/admin/realms/" + realm;
+        String panel = "/realms/" + realm + "/scim-provisioning/admin";
+        assertStatus(201, rest.postJson("/admin/realms", token,
+                Rest.json(Map.of("realm", realm, "enabled", true))), "create a realm for the SCIM panel");
+        assertStatus(200, rest.get(panel, null), "initial SCIM panel registration");
+        String clientId = rest.get(admin + "/clients?clientId=security-admin-console", token)
+                .json().get(0).path("id").asText();
+        String clientPath = admin + "/clients/" + clientId;
+        ObjectNode client = (ObjectNode) rest.get(clientPath, token).json();
+        var kept = client.putArray("redirectUris");
+        // Keep the native Keycloak console's own redirect while removing the extension callbacks.
+        kept.add("/admin/" + realm + "/console/*");
+        assertStatus(204, rest.putJson(clientPath, token, client.toString()), "remove the SCIM panel redirects");
+        assertEquals("a public shell request cannot restore a removed callback", 409, rest.get(panel, null).status);
+        assertFalse(rest.get(clientPath, token).json().path("redirectUris").toString().contains("scim-provisioning"));
+    }
+
+    @Test
+    public void provisioningStepForAnOrganizationConnection() {
+        Provisioned p = activateWithProvisioning(acmeOrganizationId);
+        Resp context = rest.get(PUBLIC_BASE + "/session", null, Map.of("Cookie", setupSession(p.ticket()).cookie()));
+        assertTrue("session reports provisioning on: " + context.body, context.json().path("provisioningEnabled").asBoolean());
+        assertEquals(401, rest.scim("GET", p.scim() + "/Users", "p1.wrong", null).status);
+
+        Resp created = rest.scim("POST", p.scim() + "/Users", p.token(), scimUser("org.alice", "org-alice-nameid"));
+        assertStatus(201, created, "SCIM create user");
+        String scimUserId = created.json().path("id").asText();
+        JsonNode account = nativeUser("org.alice");
+        String userId = account.path("id").asText();
+        assertTrue(account.path("enabled").asBoolean());
+        assertFederated(userId, p.alias(), "org-alice-nameid");
+        assertTrue("provisioned users join the organization", organizationMember(acmeOrganizationId, userId));
+        assertStatus(201, rest.scim("POST", p.scim() + "/Groups", p.token(), scimGroup("E2E Org Staff", "org-staff", scimUserId)), "SCIM create group");
+
+        JsonNode summary = connectionSummary("?organizationId=" + acmeOrganizationId, p.providerId());
+        assertEquals("ACTIVE", summary.path("provisioningState").asText());
+        assertTrue(summary.path("provisioningTokenExpiresAt").asLong() > 0);
+        assertFalse("a provisioned connection cannot be shared", summary.path("linkOrganizationsAllowed").asBoolean());
+        assertEquals("ACTIVE", workspaceConnection(p.alias(), p.providerId()).path("provisioningState").asText());
+        assertEquals(409, rest.postJson(ADMIN_LINKS + "/connections/" + p.providerId() + "/organizations", token,
+                Rest.json(Map.of("organizationIds", List.of(globexOrganizationId)))).status);
+
+        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(false)), "SCIM deactivate");
+        assertFalse("the leaver can no longer sign in", nativeUser("org.alice").path("enabled").asBoolean());
+        assertFalse(organizationMember(acmeOrganizationId, userId));
+
+        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)), "SCIM reactivate");
+        assertTrue("provisioning restored organization membership", organizationMember(acmeOrganizationId, userId));
+        Resp disabled = rest.postJson(ADMIN_LINKS + "/connections/" + p.providerId() + "/provisioning/disable", token, null);
+        assertStatus(204, disabled, "disable provisioning with an active organization member");
+        assertFalse("disabling provisioning removes connector-owned membership", organizationMember(acmeOrganizationId, userId));
+        assertTrue("disabling provisioning preserves the native user", nativeUser("org.alice").path("enabled").asBoolean());
+        assertEquals(401, rest.scim("GET", p.scim() + "/Users", p.token(), null).status);
+    }
+
+    @Test
+    public void provisioningStepForARealmWideConnection() {
+        Provisioned p = activateWithProvisioning(null);
+        Resp created = rest.scim("POST", p.scim() + "/Users", p.token(), scimUser("realm.bob", "realm-bob-nameid"));
+        assertStatus(201, created, "SCIM create user");
+        String scimUserId = created.json().path("id").asText();
+        String userId = nativeUser("realm.bob").path("id").asText();
+        assertFederated(userId, p.alias(), "realm-bob-nameid");
+        assertFalse("realm-wide users join no organization", organizationMember(acmeOrganizationId, userId));
+
+        assertStatus(201, rest.postJson("/admin/realms/" + REALM + "/groups", token, Rest.json(Map.of("name", "E2E Existing Realm Group"))),
+                "native realm group");
+        assertEquals("an existing group is never taken over", 409,
+                rest.scim("POST", p.scim() + "/Groups", p.token(), scimGroup("E2E Existing Realm Group", "clash", scimUserId)).status);
+        assertStatus(201, rest.scim("POST", p.scim() + "/Groups", p.token(), scimGroup("E2E Realm Staff", "realm-staff", scimUserId)), "SCIM create group");
+        String groupId = topLevelGroup("E2E Realm Staff").path("id").asText();
+        assertTrue(groupMembers(groupId).contains(userId));
+        assertEquals(404, rest.scim("GET", p.scim() + "/Users/00000000-0000-4000-8000-000000000000", p.token(), null).status);
+
+        JsonNode summary = connectionSummary("?realmOnly=true", p.providerId());
+        assertEquals("ACTIVE", summary.path("provisioningState").asText());
+        assertEquals("ACTIVE", workspaceConnection(p.alias(), p.providerId()).path("provisioningState").asText());
+
+        Resp left = rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(false));
+        assertStatus(200, left, "SCIM deactivate");
+        assertFalse(nativeUser("realm.bob").path("enabled").asBoolean());
+        assertFalse("leavers leave connection groups", groupMembers(groupId).contains(userId));
+        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)), "SCIM reactivate");
+        assertTrue("reactivation restores what provisioning disabled", nativeUser("realm.bob").path("enabled").asBoolean());
+    }
+
+    @Test
+    public void provisioningAddedToAnExistingConnectionAdoptsEarlierSignIns() {
+        // Single sign-on goes live first, without provisioning.
+        JsonNode created = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of("allowedProviderTypes", List.of("saml"),
+                "expirationSeconds", 3600, "organizationId", acmeOrganizationId))), "create link");
+        String createTicket = created.path("ticket").asText();
+        String alias = aliasOf(createDraft(createTicket).json());
+        assertStatus(200, publicPost(createTicket, "/activate", "{\"acceptUntestedRisk\":true}"), "activate");
+        String providerId = providerByAlias(alias).path("internalId").asText();
+
+        // Someone signed in through it before provisioning existed.
+        assertStatus(201, rest.postJson("/admin/realms/" + REALM + "/users", token, Rest.json(Map.of("username", "early.erin",
+                "enabled", true, "email", "early.erin@example.com"))), "existing SSO user");
+        String userId = nativeUser("early.erin").path("id").asText();
+        assertStatus(204, rest.postJson("/admin/realms/" + REALM + "/users/" + userId + "/federated-identity/" + alias, token,
+                Rest.json(Map.of("identityProvider", alias, "userId", "early-erin-nameid", "userName", "early-erin-nameid"))), "broker link");
+        assertStatus(201, rest.postJson("/admin/realms/" + REALM + "/organizations/" + acmeOrganizationId + "/members", token,
+                Rest.json(userId)), "organization member");
+
+        Map<String, Object> request = Map.of("purpose", "PROVISION", "targetIdentityProviderId", providerId, "expirationSeconds", 3600,
+                "provisioning", Map.of("scopes", ALL_SCOPES, "tokenLifetimeDays", 30));
+        JsonNode link = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(request)), "add-provisioning link");
+        assertEquals("PROVISION", link.path("purpose").asText());
+        String ticket = link.path("ticket").asText();
+        JsonNode secondLink = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(request)), "second offer before provisioning");
+        assertEquals("an add-provisioning link never configures single sign-on", 409, createDraft(ticket).status);
+        Resp issued = publicPost(ticket, "/provisioning", "{}");
+        assertStatus(200, issued, "turn on provisioning for the existing connection");
+        Resp duplicate = publicPost(secondLink.path("ticket").asText(), "/provisioning", "{}");
+        assertEquals("a second invitation cannot issue another credential", 409, duplicate.status);
+        assertEquals("provisioning_already_enabled", duplicate.json().path("error").asText());
+        assertEquals("provisioning is already on", 409, rest.postJson(ADMIN_LINKS, token, Rest.json(request)).status);
+        String scim = issued.json().path("scimBaseUrl").asText().substring(keycloak.baseUrl().length());
+        String bearer = issued.json().path("token").asText();
+
+        Resp adopted = rest.scim("POST", scim + "/Users", bearer, scimUser("early.erin", "early-erin-nameid"));
+        assertStatus(201, adopted, "SCIM adopts the earlier sign-in");
+        assertEquals("no duplicate account", userId, nativeUser("early.erin").path("id").asText());
+        String scimUserId = adopted.json().path("id").asText();
+        assertStatus(201, rest.scim("POST", scim + "/Groups", bearer, scimGroup("E2E Adopted Staff", "adopted-staff", scimUserId)),
+                "adopted members join connection groups");
+
+        Resp left = rest.scim("PATCH", scim + "/Users/" + scimUserId, bearer, scimActive(false));
+        assertStatus(200, left, "SCIM deactivate");
+        assertFalse("the leaver can no longer sign in", nativeUser("early.erin").path("enabled").asBoolean());
+        assertTrue("membership that predates provisioning stays", organizationMember(acmeOrganizationId, userId));
+        assertStatus(204, rest.scim("DELETE", scim + "/Users/" + scimUserId, bearer, null), "SCIM delete after deactivation");
+        assertStatus(204, rest.postJson(ADMIN_LINKS + "/connections/" + providerId + "/provisioning/disable", token, null),
+                "disable provisioning");
+    }
+
+    @Test
+    public void readOnlyTokensCanListButNeverChangeAnything() {
+        Provisioned p = activateWithProvisioning(acmeOrganizationId, List.of("get:users"));
+        assertStatus(200, rest.scim("GET", p.scim() + "/Users", p.token(), null), "read with get:users");
+        assertEquals("no post:users", 403, rest.scim("POST", p.scim() + "/Users", p.token(), scimUser("ro.rita", "ro-rita-nameid")).status);
+        assertEquals("no group scope at all", 403, rest.scim("GET", p.scim() + "/Groups", p.token(), null).status);
+        assertEquals("the read-only token created nobody", 0, rest.get("/admin/realms/" + REALM + "/users?exact=true&username=ro.rita", token).json().size());
+    }
+
+    private static final List<String> ALL_SCOPES = List.of("get:users", "post:users", "put:users", "patch:users", "delete:users",
+            "get:groups", "post:groups", "put:groups", "patch:groups", "delete:groups");
+
+    private record Provisioned(String providerId, String alias, String scim, String token, String ticket) {}
+
+    private Provisioned activateWithProvisioning(String organizationId) {
+        return activateWithProvisioning(organizationId, ALL_SCOPES);
+    }
+
+    private Provisioned activateWithProvisioning(String organizationId, List<String> scopes) {
+        Map<String, Object> request = new HashMap<>(Map.of("allowedProviderTypes", List.of("saml"), "expirationSeconds", 3600,
+                "provisioning", Map.of("scopes", scopes, "tokenLifetimeDays", 30)));
+        if (organizationId != null) request.put("organizationId", organizationId);
+        JsonNode link = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(request)), "create provisioning link");
+        assertTrue(link.path("provisioningOffered").asBoolean());
+        String ticket = link.path("ticket").asText();
+        Resp draft = createDraft(ticket);
+        assertStatus(200, draft, "draft");
+        String alias = aliasOf(draft.json());
+        assertEquals("provisioning waits for activation", 409, publicPost(ticket, "/provisioning", "{}").status);
+        assertStatus(200, publicPost(ticket, "/activate", "{\"acceptUntestedRisk\":true}"), "activate");
+        Resp issued = publicPost(ticket, "/provisioning", "{}");
+        assertStatus(200, issued, "turn on provisioning");
+        Resp again = publicPost(ticket, "/provisioning", "{}");
+        assertEquals(409, again.status);
+        assertFalse("a second call never reveals a token", again.body.contains("p1."));
+        String scimBase = issued.json().path("scimBaseUrl").asText();
+        assertTrue(scimBase, scimBase.startsWith(keycloak.baseUrl() + "/realms/" + REALM + "/scim-provisioning/connections/"));
+        assertTrue(issued.json().path("token").asText().startsWith("p1."));
+        return new Provisioned(providerByAlias(alias).path("internalId").asText(), alias,
+                scimBase.substring(keycloak.baseUrl().length()), issued.json().path("token").asText(), ticket);
+    }
+
+    private static String scimUser(String userName, String externalId) {
+        return Rest.json(Map.of("schemas", List.of("urn:ietf:params:scim:schemas:core:2.0:User"), "userName", userName,
+                "externalId", externalId, "active", true, "name", Map.of("givenName", "E2E", "familyName", userName),
+                "emails", List.of(Map.of("value", userName + "@example.com", "primary", true))));
+    }
+
+    private static String scimGroup(String name, String externalId, String member) {
+        return Rest.json(Map.of("schemas", List.of("urn:ietf:params:scim:schemas:core:2.0:Group"), "displayName", name,
+                "externalId", externalId, "members", List.of(Map.of("value", member))));
+    }
+
+    private static String scimActive(boolean active) {
+        return Rest.json(Map.of("schemas", List.of("urn:ietf:params:scim:api:messages:2.0:PatchOp"),
+                "Operations", List.of(Map.of("op", "replace", "path", "active", "value", active))));
+    }
+
+    private JsonNode nativeUser(String username) {
+        JsonNode users = requireJson(200, rest.get("/admin/realms/" + REALM + "/users?exact=true&username=" + username, token), "find user");
+        assertEquals(1, users.size());
+        return users.get(0);
+    }
+
+    private void assertFederated(String userId, String alias, String subject) {
+        JsonNode links = requireJson(200, rest.get("/admin/realms/" + REALM + "/users/" + userId + "/federated-identity", token), "links");
+        assertEquals(links.toString(), 1, links.size());
+        assertEquals(alias, links.get(0).path("identityProvider").asText());
+        assertEquals("the SCIM externalId is the broker user ID", subject, links.get(0).path("userId").asText());
+    }
+
+    private boolean organizationMember(String organizationId, String userId) {
+        JsonNode members = requireJson(200, rest.get("/admin/realms/" + REALM + "/organizations/" + organizationId + "/members?max=1000", token), "members");
+        for (JsonNode member : members) if (userId.equals(member.path("id").asText())) return true;
+        return false;
+    }
+
+    private JsonNode topLevelGroup(String name) {
+        JsonNode groups = requireJson(200, rest.get("/admin/realms/" + REALM + "/groups?exact=true&search="
+                + java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8), token), "groups");
+        return exactByField(groups, "name", name);
+    }
+
+    private List<String> groupMembers(String groupId) {
+        JsonNode members = requireJson(200, rest.get("/admin/realms/" + REALM + "/groups/" + groupId + "/members", token), "group members");
+        List<String> ids = new java.util.ArrayList<>();
+        members.forEach(member -> ids.add(member.path("id").asText()));
+        return ids;
+    }
+
+    private JsonNode connectionSummary(String query, String providerId) {
+        JsonNode page = requireJson(200, rest.get(ADMIN_LINKS + "/connections" + query, token), "connections");
+        return exactByField(page.path("items"), "id", providerId);
+    }
+
+    private JsonNode workspaceConnection(String alias, String providerId) {
+        JsonNode page = requireJson(200, rest.get(ADMIN_LINKS + "/workspace/connections?search=" + alias, token), "workspace connections");
+        for (JsonNode item : page.path("items")) if (providerId.equals(item.path("connection").path("id").asText())) return item.path("connection");
+        throw new AssertionError("workspace connection missing: " + page);
+    }
+
+    @Test
     public void concurrentActivationIsSingleUseAndReturnsOneCompletion() throws Exception {
         JsonNode created = createLink(List.of("saml"), 3600);
         String ticket = created.path("ticket").asText();
@@ -436,12 +704,12 @@ public class IdpSetupE2EIT {
             Future<Resp> a = pool.submit(() -> {
                 barrier.await();
                 return publicPost(ticket, "/activate",
-                        "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}");
+                        "{\"acceptUntestedRisk\":true}");
             });
             Future<Resp> b = pool.submit(() -> {
                 barrier.await();
                 return publicPost(ticket, "/activate",
-                        "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}");
+                        "{\"acceptUntestedRisk\":true}");
             });
             first = a.get(60, TimeUnit.SECONDS);
             second = b.get(60, TimeUnit.SECONDS);
@@ -455,7 +723,7 @@ public class IdpSetupE2EIT {
                         || (first.status == 409 && second.status == 200));
         Resp retry = first.status == 409 || second.status == 409
                 ? publicPost(ticket, "/activate",
-                        "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}") : second;
+                        "{\"acceptUntestedRisk\":true}") : second;
         assertEquals(200, retry.status);
         Resp completed = first.status == 200 ? first : second;
         assertEquals("idempotent retries must receive the stored completion", completed.body, retry.body);
@@ -559,11 +827,11 @@ public class IdpSetupE2EIT {
             assertFalse("probe response exposed " + forbidden, probe.json().has(forbidden));
         }
 
-        Resp denied = publicPost(ticket, "/activate", "{\"hideOnLogin\":false}");
+        Resp denied = publicPost(ticket, "/activate", "{}");
         assertEquals(409, denied.status);
         assertEquals("untested_risk_acknowledgement_required", denied.json().path("error").asText());
         assertEquals(200, publicPost(ticket, "/activate",
-                "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}").status);
+                "{\"acceptUntestedRisk\":true}").status);
     }
 
     @Test
@@ -651,7 +919,7 @@ public class IdpSetupE2EIT {
         String ticket = createLink(List.of("saml"), 3600).get("ticket").asText();
         String alias = aliasOf(createDraft(ticket).json());
         assertEquals(200, publicPost(ticket, "/activate",
-                "{\"hideOnLogin\":false,\"acceptUntestedRisk\":true}").status);
+                "{\"acceptUntestedRisk\":true}").status);
         JsonNode before = providerByAlias(alias);
         String originalCertificate = before.path("config").path("signingCertificate").asText();
         assertEquals(201, rest.postJson("/admin/realms/" + REALM + "/identity-provider/instances/" + alias + "/mappers", token,
@@ -724,7 +992,7 @@ public class IdpSetupE2EIT {
         assertEquals("create OIDC draft, body=" + createdDraft.body, 200, createdDraft.status);
         String alias = aliasOf(createdDraft.json());
         assertEquals(200, publicPost(createTicket, "/activate",
-                Rest.json(Map.of("hideOnLogin", false, "acceptUntestedRisk", true))).status);
+                Rest.json(Map.of("acceptUntestedRisk", true))).status);
 
         assertFalse("draft-only forced login must not remain on a new live connection",
                 providerByAlias(alias).path("config").has("prompt"));
@@ -838,7 +1106,7 @@ public class IdpSetupE2EIT {
         String ticket = link.path("ticket").asText();
         String alias = aliasOf(createOrganizationDraft(ticket, "acme.example").json());
         assertEquals(200, publicPost(ticket, "/activate",
-                Rest.json(Map.of("hideOnLogin", true,
+                Rest.json(Map.of(
                         "acceptUntestedRisk", true))).status);
 
         String immutableTargetId = targetId(alias, acmeOrganizationId);
@@ -1108,7 +1376,6 @@ public class IdpSetupE2EIT {
     private Resp createDraft(String ticket) {
         String body = Rest.json(Map.of(
                 "providerType", "saml",
-                "displayName", "E2E SAML",
                 "saml", Map.of(
                         "singleSignOnServiceUrl", "https://idp.example.com/saml/sso",
                         "entityId", "https://idp.example.com/saml",
@@ -1130,7 +1397,6 @@ public class IdpSetupE2EIT {
     private Resp createOrganizationDraft(String ticket, String domain) {
         String body = Rest.json(Map.of(
                 "providerType", "saml",
-                "displayName", "E2E Organization SAML",
                 "saml", Map.of(
                         "singleSignOnServiceUrl", "https://idp.example.com/saml/sso",
                         "entityId", "https://idp.example.com/saml",
@@ -1143,7 +1409,6 @@ public class IdpSetupE2EIT {
     private Resp createOidcDraft(String ticket, String clientSecret) {
         return publicPost(ticket, "/draft", Rest.json(Map.of(
                 "providerType", "oidc",
-                "displayName", "E2E OIDC",
                 "oidc", Map.of(
                         "issuer", "https://idp.example.com/oidc",
                         "authorizationUrl", "https://idp.example.com/oidc/authorize",

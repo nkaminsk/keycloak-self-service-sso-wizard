@@ -112,7 +112,7 @@ for (const operation of ['ADD', 'REPLACE', 'RETIRE']) {
     await signIn(page, pair.body.testReauthUrl, true);
     expect((await sessionRequest(page, f, '/probe-result')).body.verdict).toBe('STABLE_CONFIRMED');
     expect(await f.federation()).toEqual(federation);
-    expect((await sessionRequest(page, f, '/activate', { hideOnLogin: false, acceptUntestedRisk: false })).status).toBe(200);
+    expect((await sessionRequest(page, f, '/activate', { acceptUntestedRisk: false })).status).toBe(200);
     const updated = await f.call(`${native}/${alias}`);
     expect(updated.internalId).toBe(original.internalId);
     expect(updated.alias).toBe(original.alias);

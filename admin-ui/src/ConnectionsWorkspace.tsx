@@ -7,9 +7,11 @@ import { ContextHelp } from "./ContextHelp";
 import { providerTypeLabel } from "./format";
 import { OrganizationContext, RealmContext } from "./WorkspaceScope";
 import type { WorkspaceConnection, WorkspacePage, WorkspaceQuery } from "./types";
+import { provisioningLabel } from "./provisioning";
 
-export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refreshKey, onUpdate, onDenied }: {
+export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refreshKey, provisioningApi, onUpdate, onDenied }: {
   api: WorkspaceApi; query: WorkspaceQuery; serverBaseUrl: string; keycloak: Keycloak; refreshKey: number;
+  provisioningApi?: AdminApi;
   onUpdate: (item: WorkspaceConnection) => void; onDenied?: () => void;
 }) {
   const [input, setInput] = useState("");
@@ -20,6 +22,8 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
   const context = JSON.stringify([filterContext, first]);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState<string>();
+  const [disabling, setDisabling] = useState(false);
+  const [provisioningNotice, setProvisioningNotice] = useState<{ realmId: string; variant: "success" | "danger"; message: string }>();
   const [adding, setAdding] = useState<WorkspaceConnection>();
   const addingApi = useMemo(() => adding ? new AdminApi(serverBaseUrl, adding.realm.name, keycloak) : undefined, [adding, serverBaseUrl, keycloak]);
   const [result, setResult] = useState<{ api: WorkspaceApi; context: string; page?: WorkspacePage<WorkspaceConnection>; error?: string }>();
@@ -42,12 +46,27 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
       });
     return () => { active = false; };
   }, [api, context, query.realmId, query.organizationId, query.realmOnly, search, first, refreshKey, revision, onDenied]);
+  const disableProvisioning = async (realmApi: AdminApi, realmId: string, connectionId: string) => {
+    setDisabling(true);
+    setProvisioningNotice(undefined);
+    try {
+      await realmApi.disableProvisioning(connectionId);
+      setProvisioningNotice({ realmId, variant: "success", message: "Provisioning disabled." });
+      setResult(previous => previous?.api === api && previous.context === context ? undefined : previous);
+      setRevision(value => value + 1);
+    } catch (reason) {
+      setProvisioningNotice({ realmId, variant: "danger", message: safeAdminError(reason, "Could not disable provisioning.") });
+    } finally {
+      setDisabling(false);
+    }
+  };
   return <section aria-label="Connections list">
     <label className="sso-connection-search">Search connections
       <TextInput aria-label="Search connections" placeholder="Display name, alias or ID" value={input} onChange={(_, value) => setInput(value)} />
     </label>
     {input && <Button variant="link" onClick={() => { setInput(""); setSearch(""); }}>Clear search</Button>}
     {notice && <Alert variant="success" isInline title={notice} />}
+    {provisioningNotice && provisioningNotice.realmId === query.realmId && <Alert variant={provisioningNotice.variant} isInline title={provisioningNotice.message} />}
     {!current && <Spinner size="lg" aria-label="Loading connections" />}
     {current?.error && <Alert variant="danger" isInline title={current.error} />}
     {current?.page && <>
@@ -63,6 +82,7 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
               <small>ID: <code>{connection.id}</code></small>
               <small>{providerTypeLabel(connection.providerType)}</small>
               {!connection.enabled && <Label>Disabled</Label>}
+              {connection.provisioningState === "ACTIVE" && <small>{provisioningLabel(connection.provisioningTokenExpiresAt)}</small>}
             </td>
             <td><RealmContext realm={realm} /><small>Realm ID: <code>{realm.id}</code></small></td>
             <td>{connection.organizationIds.length ? <details className="sso-connection-organizations">
@@ -72,6 +92,8 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
             <td><div className="sso-connection-actions">{connection.updateAllowed ? <Button variant="secondary" data-testid={`update-connection-${connection.id}`} onClick={() => onUpdate(item)}>Create update link</Button> :
               <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>Update links are unavailable for this connection's permissions or settings. Shared updates require permission for every organization.</ContextHelp></span>}
               {item.organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="link" onClick={() => { setNotice(undefined); setAdding(item); }}>Add organizations</Button>}
+              {connection.provisioningState === "ACTIVE" && provisioningApi && realm.id === query.realmId &&
+                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id)}>Disable provisioning</Button>}
             </div></td>
           </tr>;
         })}</tbody>

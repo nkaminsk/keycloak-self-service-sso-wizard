@@ -29,13 +29,13 @@ public final class RealmNotificationRepository {
         if (control == null || control.targetId == null) return null;
         var row = em.find(WebhookTargetEntity.class, control.targetId, LockModeType.PESSIMISTIC_WRITE);
         if (row != null) em.refresh(row, LockModeType.PESSIMISTIC_WRITE);
-        if (row == null || !row.realmWide || !realm.equals(row.realmId) || row.organizationId != null)
+        if (row == null || !realm.equals(row.realmId) || row.organizationId != null)
             throw new IllegalStateException("Notification scope integrity failure");
         return row;
     }
     public List<String> retainedTargets(String realm, int max) {
         // Scalar locking reads observe freshly committed rows under MySQL REPEATABLE READ too.
-        return em.createQuery("select t.id from WebhookTargetEntity t where t.realmId=:realm and t.realmWide=true", String.class)
+        return em.createQuery("select t.id from WebhookTargetEntity t where t.realmId=:realm and t.organizationId is null", String.class)
                 .setParameter("realm", realm).setLockMode(LockModeType.PESSIMISTIC_WRITE).setMaxResults(max).getResultList();
     }
     public void insert(RealmNotificationEntity control) { em.persist(control); }

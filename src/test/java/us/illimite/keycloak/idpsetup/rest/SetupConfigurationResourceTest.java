@@ -55,7 +55,7 @@ public class SetupConfigurationResourceTest {
             var response=new AdminSetupLinksResource(session,permissions,new TestAudit()).access();
             assertEquals(permitted?200:403,response.getStatus());assertEquals("no-store",response.getHeaderString("Cache-Control"));
             if(permitted){assertEquals(owner,((AdminSetupLinksResource.Access)response.getEntity()).platformOwner());
-                assertEquals(java.util.Set.of("platformOwner","realmWideAllowed","organizationsEnabled"),keys(org.keycloak.util.JsonSerialization.mapper.readTree(org.keycloak.util.JsonSerialization.writeValueAsString(response.getEntity()))));}
+                assertEquals(java.util.Set.of("platformOwner","realmWideAllowed","organizationsEnabled","provisioningAvailable"),keys(org.keycloak.util.JsonSerialization.mapper.readTree(org.keycloak.util.JsonSerialization.writeValueAsString(response.getEntity()))));}
         }
     }
     private static class TestAudit extends AdminEventBuilder {
@@ -111,7 +111,7 @@ public class SetupConfigurationResourceTest {
             attributes.put(us.illimite.keycloak.idpsetup.profile.SetupProfileService.DEFAULT_REVISION_ATTRIBUTE,"3");
             attributes.put(us.illimite.keycloak.idpsetup.profile.SetupProfileService.COMPLETION_ORIGINS_ATTRIBUTE,"https://return.example");
             var target=new us.illimite.keycloak.idpsetup.integration.WebhookTargetEntity();target.id="destination";target.realmId="realm";
-            target.realmWide=true;target.enabled=true;target.revision=3;target.targetUrl="https://notify.example/private-hook";
+            target.enabled=true;target.revision=3;target.targetUrl="https://notify.example/private-hook";
             target.approvedOrigin="https://notify.example";target.keyCiphertext="ciphertext-never-return";em.persist(target);
             var control=new us.illimite.keycloak.idpsetup.integration.RealmNotificationEntity();control.realmId="realm";control.revision=3;control.targetId=target.id;em.persist(control);
             var current=(SetupConfigurationResource.Configuration)resource.get().getEntity();

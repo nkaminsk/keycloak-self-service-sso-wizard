@@ -181,3 +181,36 @@ it("keeps the chosen target when enabling profile-authorized updates and pins th
   await user.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(api.createLink).toHaveBeenCalledWith({ purpose: "MAINTAIN", targetIdentityProviderId: "chosen", profileId: "policy", profileRevision: 3, expirationSeconds: 604800, requireTwoSuccessfulTests: true }));
 });
+
+it("offers provisioning for an existing connection without touching its single sign-on settings", async () => {
+  const api = fixtureApi(), user = userEvent.setup();
+  vi.mocked(api.createLink).mockResolvedValue({ id: "issued" } as never);
+  render(<CreateLinkModal connection={{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org" }} api={api}
+    organizations={organizations} provisioningAvailable onCreated={vi.fn()} onClose={vi.fn()} />);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Allowed updates" }), "PROVISION");
+  expect(screen.queryByRole("checkbox", { name: "Include provisioning" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Read groups" }));
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(api.createLink).toHaveBeenCalled());
+  const body = vi.mocked(api.createLink).mock.calls[0][0] as Record<string, unknown>;
+  expect(body).toMatchObject({ purpose: "PROVISION", targetIdentityProviderId: "chosen",
+    provisioning: { scopes: ["delete:users", "get:groups", "get:users", "patch:users", "post:users", "put:users"], tokenLifetimeDays: 365 } });
+  expect(body).not.toHaveProperty("profileId");
+});
+
+it("does not offer adding provisioning when the server has it off", async () => {
+  render(<CreateLinkModal connection={{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org" }} api={fixtureApi()}
+    organizations={organizations} onCreated={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.queryByRole("option", { name: "Add provisioning" })).not.toBeInTheDocument();
+});
+
+it("explains instead of offering provisioning twice to the same connection", async () => {
+  const api = fixtureApi(), user = userEvent.setup();
+  vi.mocked(api.listRotationTargets).mockResolvedValue([{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org", provisioned: true }]);
+  render(<CreateLinkModal connection={{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org" }} api={api}
+    organizations={organizations} provisioningAvailable onCreated={vi.fn()} onClose={vi.fn()} />);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Allowed updates" }), "PROVISION");
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  expect((await screen.findAllByText(/Provisioning is already on for this connection/)).length).toBeGreaterThan(0);
+  expect(api.createLink).not.toHaveBeenCalled();
+});

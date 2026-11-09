@@ -396,3 +396,11 @@ body.sso-theme {
   margin-block-start: 1rem;
   border-radius: 4px;
 }
+
+/* SCIM token permissions: one row per resource kind, wrapping on narrow screens. */
+.sso-scope-picker { border: 0; margin: var(--pf-v5-global--spacer--sm) 0; padding: 0; min-width: 0; }
+.sso-scope-picker legend { font-weight: var(--pf-v5-global--FontWeight--bold); margin-bottom: var(--pf-v5-global--spacer--xs); }
+.sso-scope-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: start; gap: var(--pf-v5-global--spacer--sm); margin-bottom: var(--pf-v5-global--spacer--xs); }
+.sso-scope-options { display: flex; flex-wrap: wrap; gap: var(--pf-v5-global--spacer--xs) var(--pf-v5-global--spacer--md); }
+.sso-scope-kind { min-width: 4.5rem; font-weight: var(--pf-v5-global--FontWeight--bold); }
+.sso-provisioning-copy-failed { color: var(--pf-v5-global--danger-color--100); margin-top: var(--pf-v5-global--spacer--xs); }

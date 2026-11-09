@@ -164,7 +164,7 @@ export function RealmList({
                   <Td dataLabel="Realm">{realm}</Td>
                   <Td dataLabel="Organizations"><span title={(link.organizationIds ?? (link.organizationId ? [link.organizationId] : [])).join(", ") || undefined}>{link.organizationDisplayName || linkScopeLabel(link)}</span></Td>
                   <Td dataLabel="Connection">{link.targetIdentityProviderAlias || (link.pendingIdentityProviderAlias ? `Draft: ${link.pendingIdentityProviderAlias}` : "Pending setup")}</Td>
-                  <Td dataLabel="Task">{link.purpose === "MAINTAIN" ? "Update connection" : link.purpose === "ROTATE_CREDENTIALS" ? "Update credentials only" : "New connection"}</Td>
+                  <Td dataLabel="Task">{link.purpose === "MAINTAIN" ? "Update connection" : link.purpose === "ROTATE_CREDENTIALS" ? "Update credentials only" : link.purpose === "PROVISION" ? "Add provisioning" : "New connection"}</Td>
                   <Td dataLabel="Status"><Label color={statusColor(link.status)}>{statusLabel(link.status)}</Label></Td>
                   <Td dataLabel="Expires">{formatExpiry(link.expiresAt)}</Td>
                   <Td dataLabel="Actions"><Button variant="link" isInline onClick={() => onOpenLink(realm, location)}>View details</Button></Td>

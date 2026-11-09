@@ -47,6 +47,10 @@ Connections created for organizations are listed on the login page only once the
 
 Normal organization sign-in can require Keycloak's email verification. Configure the realm's SMTP settings before onboarding users who need that verification. Setup-link tests stop before account creation and do not send verification emails.
 
+## Optional provisioning
+
+The JAR includes optional SCIM account and group provisioning. Set `KC_IDP_SETUP_PROVISIONING_ENABLED=true` during Keycloak augmentation and at runtime. Set `KC_SCIM_PROVISIONING_RATE_LIMIT_HMAC_KEY` to a shared secret of at least 32 random bytes. See [connection provisioning](connection-provisioning.md) for scope, token permissions and the recipient flow.
+
 ## Optional notifications
 
 Notifications can be left unconfigured. To enable them, set the shared `KC_IDP_SETUP_WEBHOOK_ENCRYPTION_KEY` (32-byte base64 key) and explicitly approve destination origins with `KC_IDP_SETUP_WEBHOOK_ORIGINS`. Then save the realm's notification URL in Settings. Save its shown-once signing secret and verify signatures at the receiver. Activity records setup events and delivery outcomes.
@@ -55,14 +59,10 @@ Each delivery carries `X-Idp-Setup-Timestamp` (Unix seconds) and `X-Idp-Setup-Si
 
 Keep encryption and rate-limit keys in your deployment's secret store. Retain them with database recovery material; rotating or losing keys requires a coordinated recovery procedure.
 
-## Existing installations
-
-Reissue existing update invitations after upgrading: older target fingerprints predate the native/delegated authority checks and are rejected. This does not change live connections or CREATE invitations. Older connections without the delegation marker need native identity-provider authority or an explicit owner opt-in before a delegated issuer can invite updates.
+## Session lifetime
 
 `KC_IDP_SETUP_SESSION_TTL_SECONDS` controls the session inactivity window: 1,800 seconds by default, between 60 and 3,600. User interaction renews the session within the invitation's expiry; background polling does not. Reopening an inactive, unfinished invitation starts setup again with a fresh draft and tests.
 
-Previously consumed invitations from the old fixed-session behavior need one replacement link after their session expires: the old build discarded their ticket hash. Unopened invitations and still-valid browser sessions continue to work.
+## Development snapshots
 
-The API path and persistence identifiers stay stable. The initial schema is retained for compatibility, including inert legacy domain metadata. DNS ownership and routing operations are not part of this distribution. Existing native Keycloak settings remain native state; reconcile any previously configured routes in Keycloak before retiring an older installation.
-
-Back up the database and configuration before replacing a provider. Install only one extension JAR, qualify the replacement in staging, and verify existing invitations, profiles and application account reuse. Earlier experimental schemas are not a supported upgrade baseline.
+The current snapshot installs the extension schema into a fresh database. Recreate disposable development databases from earlier snapshots. Keycloak manages native realms, organizations and connections.

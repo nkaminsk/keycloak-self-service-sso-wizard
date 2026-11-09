@@ -1,6 +1,8 @@
 import { ContextHelp } from "./ContextHelp";
 import { useSetupActivity } from "./useSetupActivity";
 import { TestDetails } from "./ProbeDetails";
+import { ProvisioningPanel } from "./ProvisioningPanel";
+import { IntroText } from "./IntroText";
 import {
   ActionGroup,
   Alert,
@@ -162,7 +164,7 @@ export const App = () => {
       authMethodExplicit.current = false; setMetadataUrl(""); setMetadataSource("url"); setMetadataMode("automatic");
     }
     const next = patch.providerType && patch.providerType !== data.providerType
-      ? { ...emptyWizardData, clientAuthMethod: context?.allowedOidcAuthMethods?.[0] ?? emptyWizardData.clientAuthMethod, displayName: data.displayName, ...patch } : { ...data, ...patch };
+      ? { ...emptyWizardData, clientAuthMethod: context?.allowedOidcAuthMethods?.[0] ?? emptyWizardData.clientAuthMethod, ...patch } : { ...data, ...patch };
     setData(next);
     if (attemptedStep.current === stepIndex) {
       setFieldErrors(stepIndex === IDP_STEP ? identityErrors(next) : stepIndex === MAPPING_STEP
@@ -183,6 +185,10 @@ export const App = () => {
       .then(async (ctx) => {
         if (!active) return;
         setContext(ctx);
+        if (ctx.purpose === "PROVISION") {
+          setLoading(false);
+          return;
+        }
         let inspected: TargetInspection | undefined;
         if (ctx.purpose === "MAINTAIN") {
           try {
@@ -306,6 +312,28 @@ export const App = () => {
             </Alert>
           </CardBody>
         </Card>
+        </div>
+      </AppFrame>
+    );
+  }
+
+  if (context.purpose === "PROVISION") {
+    return (
+      <AppFrame organization={context.organizationDisplayName} branding={context.branding} apiBase={env.apiBase}>
+        <div className="sso-state">
+          <Card isLarge className="sso-state-card">
+            <CardBody>
+              {context.organizationDisplayName && <div className="sso-eyebrow">{context.organizationDisplayName}</div>}
+              <Title headingLevel="h1" className="pf-v5-u-mb-lg">Add provisioning</Title>
+              <IntroText text={context.branding?.introduction} />
+              <p>Turn on provisioning to sync users and groups from your directory to this connection.</p>
+              {context.provisioningOffered
+                ? <ProvisioningPanel standalone provisioningEnabled={Boolean(context.provisioningEnabled)}
+                    scopes={context.provisioningScopes ?? []} onTurnOn={() => client.turnOnProvisioning()} />
+                : <Alert variant="warning" isInline title="Provisioning is not available">
+                    Ask the person who sent this link for a new one.</Alert>}
+            </CardBody>
+          </Card>
         </div>
       </AppFrame>
     );
@@ -587,15 +615,8 @@ export const App = () => {
     }
     setBusy(true);
     try {
-      const payload: ActivationRequest = isRotation || isMaintenance
-        ? {
-            hideOnLogin: false,
-            acceptUntestedRisk: strictTesting ? false : data.acceptUntestedRisk,
-          }
-        : {
-            hideOnLogin: data.hideOnLogin,
-            acceptUntestedRisk: strictTesting ? false : data.acceptUntestedRisk,
-          };
+      // Login-page visibility belongs to the link's issuer; activation only acknowledges the test risk.
+      const payload: ActivationRequest = { acceptUntestedRisk: strictTesting ? false : data.acceptUntestedRisk };
       await client.activate(payload);
       setContext(current => current ? { ...current, status: "ACTIVATED" } : current);
       setDone(true);
@@ -863,14 +884,14 @@ export const App = () => {
               variant="success"
               isInline
               title={
-                isRotation
+              isRotation
                   ? "Credentials rotated"
                   : isMaintenance ? "Connection updated" : "Single sign-on activated"
               }
             >
               {isRotation
                 ? "The replacement credential is active. Other connection settings stay the same."
-                : isMaintenance ? "The tested changes are active." : "Single sign-on is ready."} You can close this window.
+                : isMaintenance ? "The tested changes are active." : "Single sign-on is ready."}
             </Alert>
             <p>Next, try signing in to your application.<ContextHelp label="application sign-in">Test sign-ins do not create accounts. Application sign-in and account reuse follow Keycloak and application policies.</ContextHelp></p>
             {(returnUrl || supportUrl) && (
@@ -878,6 +899,10 @@ export const App = () => {
                 {returnUrl && <Button component="a" variant="primary" href={returnUrl}>Return to your application</Button>}
                 {supportUrl && <Button component="a" variant="secondary" href={supportUrl}>Get support</Button>}
               </nav>
+            )}
+            {!isRotation && !isMaintenance && context.provisioningOffered && (
+              <ProvisioningPanel provisioningEnabled={Boolean(context.provisioningEnabled)}
+                scopes={context.provisioningScopes ?? []} onTurnOn={() => client.turnOnProvisioning()} />
             )}
           </CardBody>
         </Card>
@@ -1085,7 +1110,7 @@ function describeError(error: unknown): string {
 
 function dataFromDraft(view: DraftView): Partial<WizardData> {
   const config = view.configuration ?? {};
-  return { providerType: view.providerType, displayName: view.displayName ?? "",
+  return { providerType: view.providerType,
     issuer: config.issuer ?? "", authorizationUrl: config.authorizationUrl ?? "",
     tokenUrl: config.tokenUrl ?? "", userInfoUrl: config.userInfoUrl ?? "", jwksUrl: config.jwksUrl ?? "",
     clientId: config.clientId ?? "", clientAuthMethod: (config.clientAuthMethod as WizardData["clientAuthMethod"]) ?? "client_secret_post",

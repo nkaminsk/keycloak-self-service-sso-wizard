@@ -118,6 +118,13 @@ class Rest {
                 .POST(BodyPublishers.ofByteArray(bytes)).build());
     }
 
+    /** A SCIM request with the connection's bearer token (null body for reads). */
+    Resp scim(String method, String path, String token, String json) {
+        HttpRequest.Builder request = auth(HttpRequest.newBuilder(uri(path)), token).header("Accept", "application/scim+json");
+        if (json != null) request.header("Content-Type", "application/scim+json");
+        return send(request.method(method, json == null ? BodyPublishers.noBody() : BodyPublishers.ofString(json)).build());
+    }
+
     Resp delete(String path, String token) {
         return send(auth(HttpRequest.newBuilder(uri(path)), token).DELETE().build());
     }

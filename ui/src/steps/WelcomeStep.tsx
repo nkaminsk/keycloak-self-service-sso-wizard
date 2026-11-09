@@ -11,6 +11,8 @@ import {
 } from "@patternfly/react-core";
 import { policyMappersFor, type ProviderType } from "../wizard";
 import type { StepProps } from "./StepProps";
+import { IntroText } from "../IntroText";
+import { loginPageSummary } from "../loginPage";
 
 const PROVIDER_LABELS: Record<string, string> = {
   saml: "Custom SAML",
@@ -23,6 +25,7 @@ export const WelcomeStep = ({ context, data, update, correcting }: StepProps) =>
 
   return (
     <>
+      <IntroText text={context.branding?.introduction} />
       <Title headingLevel="h2" size="lg" className="pf-v5-u-mb-md">
         {isRotation
           ? "Update single sign-on credentials"
@@ -106,6 +109,12 @@ export const WelcomeStep = ({ context, data, update, correcting }: StepProps) =>
             <DescriptionListDescription data-testid="org-display-name">
               {context.organizationDisplayName}
             </DescriptionListDescription>
+          </DescriptionListGroup>
+        )}
+        {!isRotation && !isMaintenance && (
+          <DescriptionListGroup>
+            <DescriptionListTerm>Login page</DescriptionListTerm>
+            <DescriptionListDescription data-testid="login-page-summary">{loginPageSummary(context)}</DescriptionListDescription>
           </DescriptionListGroup>
         )}
         {(isRotation || isMaintenance) && <DescriptionListGroup>

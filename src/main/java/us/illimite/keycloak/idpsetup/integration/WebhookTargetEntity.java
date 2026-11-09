@@ -9,8 +9,8 @@ import jakarta.persistence.Table;
 public class WebhookTargetEntity {
     @Id @Column(name="ID",length=36) public String id;
     @Column(name="REALM_ID",length=36,nullable=false) public String realmId;
+    /** Empty for the realm's own notification target, which is the only kind created today. */
     @Column(name="ORG_ID",length=255) public String organizationId;
-    @Column(name="REALM_WIDE",nullable=false) public boolean realmWide;
     @Column(name="TARGET_URL",length=2048,nullable=false) public String targetUrl;
     @Column(name="APPROVED_ORIGIN",length=512,nullable=false) public String approvedOrigin;
     @Column(name="KEY_CIPHERTEXT",length=512,nullable=false) public String keyCiphertext;

@@ -29,7 +29,7 @@ test(`SAML ${binding} requests require POST responses through KEEP and literal c
       <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:${binding}" Location="${f.saml.singleSignOnServiceUrl}"/>
     </IDPSSODescriptor>
   </EntityDescriptor>`;
-  const created = await sessionRequest(page, f, '/draft', { providerType: 'saml', displayName: 'Before correction',
+  const created = await sessionRequest(page, f, '/draft', { providerType: 'saml',
     saml: { entityId: f.saml.entityId, metadataXml: metadata,
       nameIdPolicyFormat: persistent, principalType: 'SUBJECT' } });
   expect(created.status).toBe(200);
@@ -47,7 +47,7 @@ test(`SAML ${binding} requests require POST responses through KEEP and literal c
     nameIdPolicyFormat: configuration.nameIDPolicyFormat,
     principalType: configuration.principalType,
     principalAttribute: configuration.principalAttribute };
-  const corrected = { providerType: 'saml', displayName: 'After correction', saml: typed };
+  const corrected = { providerType: 'saml', saml: typed };
   const requests = [];
   const responses = [];
   page.context().on('request', request => {

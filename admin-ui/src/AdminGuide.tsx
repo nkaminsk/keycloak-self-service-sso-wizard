@@ -124,6 +124,8 @@ const topics: {
             A profile can require it; broader updates always require it.
           </li>
           <li>Keep the standard rules, or select a profile. Review protocols and expiry.</li>
+          <li>Set the connection’s display name and choose whether it has a button on the Keycloak sign-in page.</li>
+          <li>When SCIM is enabled, authorized owners can offer provisioning for a realm or single-organization connection.</li>
           <li>Create the link. Copy it now and send it privately to the customer administrator.</li>
         </ol>
         <p>
@@ -186,7 +188,7 @@ const topics: {
       <p>Enter the <strong>OpenID configuration URL</strong>, <strong>Client ID</strong> and <strong>Client secret</strong>. If your invitation uses another authentication method, supply the credential it asks for. Fields marked <strong>*</strong> are required.</p>
       <p><strong>Automatic</strong> imports provider endpoints when you choose Next. You can upload or paste the configuration document instead. Most setups can leave <strong>Advanced</strong> closed.</p>
       <GuideScreenshot src={oidcConfiguration} caption="OIDC: discovery URL and application credentials" width={1440} height={1380} />
-      <details><summary>Manual configuration and optional settings</summary><p>Manual configuration uses the issuer, authorization URL, token URL and signing-key information supplied by your provider. The UserInfo URL is optional. Advanced contains client authentication and display name settings. When editing a saved OIDC draft, its imported provider URLs are also under Advanced; leave them unchanged unless correcting an endpoint.</p></details>
+      <details><summary>Manual configuration and optional settings</summary><p>Manual configuration uses the issuer, authorization URL, token URL and signing-key information supplied by your provider. The UserInfo URL is optional. Advanced contains client authentication settings. When editing a saved OIDC draft, its imported provider URLs are also under Advanced; leave them unchanged unless correcting an endpoint.</p></details>
       <h2>3. Map claims</h2>
       <p>OIDC uses <code>sub</code> as the account identifier. Mappings copy user details such as email and name. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved user field and <strong>Add mapping</strong>. Required mappings stay included.</p>
       <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1440} height={1545} />
@@ -476,6 +478,7 @@ const topics: {
                     <li><code>CREATE</code>: set up a new connection (default when omitted, null or blank).</li>
                     <li><code>ROTATE_CREDENTIALS</code>: replace an existing connection’s secret or verification certificates.</li>
                     <li><code>MAINTAIN</code>: allow the broader changes named by a saved profile.</li>
+                    <li><code>PROVISION</code>: offer SCIM provisioning on an existing connection.</li>
                   </ul>
                 </td>
               </tr>
@@ -502,7 +505,7 @@ const topics: {
                   <code>targetIdentityProviderId</code>
                 </th>
                 <td>
-                  Immutable connection <code>id</code>, required for both update purposes. Omit for{" "}
+                  Immutable connection <code>id</code>, required for existing-connection purposes. Omit for{" "}
                   <code>CREATE</code>. Never use its alias or display name.
                 </td>
               </tr>
@@ -539,6 +542,17 @@ const topics: {
                 </td>
               </tr>
               <tr>
+                <th scope="row"><code>connectionDisplayName</code> and <code>showOnLoginPage</code></th>
+                <td>Optional settings for <code>CREATE</code>. Use up to 80 plain-text characters for the label.
+                  The button is hidden by default. An organization’s button appears after Keycloak knows the organization.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>provisioning</code></th>
+                <td>Optional for <code>CREATE</code> and required for <code>PROVISION</code>. When provisioning is
+                  enabled, native realm, identity-provider and user managers can set <code>scopes</code> and
+                  <code>tokenLifetimeDays</code> for a realm or single-organization connection.</td>
+              </tr>
+              <tr>
                 <th scope="row">
                   <code>profileId</code>
                 </th>
@@ -571,12 +585,18 @@ const topics: {
   "expirationSeconds": 86400,
   "requireTwoSuccessfulTests": true,
   "profileId": "<profile-id>",
-  "profileRevision": 1
+  "profileRevision": 1,
+  "connectionDisplayName": "Northstar Workforce",
+  "showOnLoginPage": true,
+  "provisioning": {
+    "scopes": ["get:users", "post:users", "patch:users"],
+    "tokenLifetimeDays": 90
+  }
 }`}</code>
           </pre>
           <p>
-            For shared creation, replace <code>organizationId</code> with{" "}
-            <code>organizationIds</code>.
+            For shared creation, use <code>organizationIds</code> and omit <code>provisioning</code>.
+            Omit <code>provisioning</code> when setting up SSO alone.
           </p>
           <p>
             Omit the profile fields to use the configured default or standard rules. An explicit

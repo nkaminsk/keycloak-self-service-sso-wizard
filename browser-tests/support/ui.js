@@ -91,7 +91,7 @@ export async function openConnectionUpdate(page, f, target) {
   return modal;
 }
 
-export async function issueInUi(page, f, provider = 'oidc', target, profile) {
+export async function issueInUi(page, f, provider = 'oidc', target, profile, presentation) {
   let modal;
   if (target) modal = await openConnectionUpdate(page, f, target);
   else {
@@ -100,6 +100,10 @@ export async function issueInUi(page, f, provider = 'oidc', target, profile) {
     if (f.org) await modal.getByRole('checkbox', { name: f.org.name, exact: true }).check();
     else await modal.getByRole('checkbox', { name: 'Realm Connection (no orgs)', exact: true }).check();
     await modal.getByLabel(provider === 'oidc' ? 'SAML' : 'OIDC', { exact: true }).uncheck();
+    if (presentation) {
+      await modal.getByRole('textbox', { name: 'Connection display name', exact: true }).fill(presentation.connectionDisplayName);
+      await modal.getByRole('checkbox', { name: 'Show as a button on the login page', exact: true }).setChecked(presentation.showOnLoginPage);
+    }
   }
   await modal.getByLabel('Require two successful sign-in tests', { exact: true }).check();
   if (profile) {
@@ -119,9 +123,11 @@ export async function issueInUi(page, f, provider = 'oidc', target, profile) {
   const response = await responsePromise;
   expect(response.status()).toBe(201);
   const issuedRequest = response.request().postDataJSON();
+  if (presentation) expect(issuedRequest).toMatchObject(presentation);
   if (profile) expect(issuedRequest).toMatchObject({ profileId: profile.id, profileRevision: profile.revision });
   if (!target) expect(issuedRequest).not.toHaveProperty('allowedDomains');
   const link = await response.json();
+  if (presentation) expect(link).toMatchObject(presentation);
   if (profile) expect(link).toMatchObject({ profileId: profile.id, profileRevision: profile.revision });
   expect(link.requireTwoSuccessfulTests).toBe(true);
   await expect(page.getByRole('dialog', { name: 'Setup link created' })).toBeVisible();
@@ -152,10 +158,12 @@ export async function wizardDraft(page, f, provider = 'oidc', options = {}) {
     await f.pin(provider, registration.redirectUri);
     await page.getByTestId('next').click();
     await page.getByTestId('metadata-mode-manual').click();
-    await page.getByTestId('advanced-settings').click();
-    await page.getByTestId('display-name').fill(`Fixture ${provider}`);
-    if (options.requestBinding) await page.getByTestId('request-binding').selectOption(options.requestBinding);
-    await page.getByTestId('advanced-settings').click();
+    // The issuer names the connection now; advanced settings are opened only for a requested binding.
+    if (options.requestBinding) {
+      await page.getByTestId('advanced-settings').click();
+      await page.getByTestId('request-binding').selectOption(options.requestBinding);
+      await page.getByTestId('advanced-settings').click();
+    }
   } else {
     const providersBefore = await f.providers();
     const planned = await sessionRequest(page, f, `/registration/${provider}`);

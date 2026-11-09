@@ -63,6 +63,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
   const configurationSection = section === "Profiles" || section === "Settings";
   const configurationReady = !configurationSection || configurationScope !== undefined;
   const instanceSection = configurationSection && configurationScope === "INSTANCE";
+  const needsRealmAccess = section === "Connections" || (configurationSection && configurationReady && !instanceSection);
   const [instanceAccess, setInstanceAccess] = useState<{ api: WorkspaceApi; allowed: boolean; error?: string }>();
   const currentInstanceAccess = instanceAccess?.api === api ? instanceAccess : undefined;
   const instanceApi = useMemo(() => currentInstanceAccess?.allowed ? api.instanceProfilesApi() : undefined, [api, currentInstanceAccess?.allowed]);
@@ -90,12 +91,12 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
     return () => { active = false; };
   }, [api, context, realm?.id, organization?.id, realmOnly, status, first, section, onDenied, revision]);
   useEffect(() => {
-    if (!realmApi || !configurationSection || !configurationScope || instanceSection) return;
+    if (!realmApi || !needsRealmAccess) return;
     let active = true;
     realmApi.getAccess().then(value => { if (active) setAccess({ api: realmApi, value }); })
       .catch(reason => { if (active) setAccess({ api: realmApi, error: safeAdminError(reason, "Could not load realm access.") }); });
     return () => { active = false; };
-  }, [realmApi, configurationSection, configurationScope, instanceSection]);
+  }, [realmApi, needsRealmAccess]);
   const changeRealm = (value: WorkspaceRealm | undefined) => { setRealm(value); setOrganization(undefined); setFirst(0); setSelectedId(undefined); };
   const realmSelector = <WorkspaceDirectoryPicker api={api} kind="realm" value={realm} onSelect={item => changeRealm(item as WorkspaceRealm | undefined)} />;
   const scoped = configurationSection;
@@ -138,7 +139,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
               <thead><tr><th>Connection / scope</th>{!selected && <th>Purpose</th>}<th>Progress</th>{!selected && <th>Expires</th>}<th /></tr></thead>
               <tbody>{current.page.items.map(item => <tr key={`${item.realm.id}-${item.link.id}`} className={selected?.link.id === item.link.id ? "sso-focused-selected" : ""}>
                 <td><strong>{item.link.targetIdentityProviderAlias || item.link.pendingIdentityProviderAlias || "Pending connection"}</strong>{(item.link.targetIdentityProviderAlias || item.link.pendingIdentityProviderAlias) && <small>Connection alias</small>}<RealmContext realm={item.realm} /><OrganizationScopeSummary organizations={item.organizations} /><small>{item.link.allowedProviderTypes.map(providerTypeLabel).join(" · ")}</small></td>
-                {!selected && <td>{item.link.purpose === "MAINTAIN" ? "Update connection" : item.link.purpose === "ROTATE_CREDENTIALS" ? "Update credentials" : "New connection"}</td>}
+                {!selected && <td>{item.link.purpose === "MAINTAIN" ? "Update connection" : item.link.purpose === "ROTATE_CREDENTIALS" ? "Update credentials" : item.link.purpose === "PROVISION" ? "Add provisioning" : "New connection"}</td>}
                 <td><Label color={linkNeedsAttention(item.link) ? "orange" : statusColor(item.link.status)}>{linkNeedsAttention(item.link) ? "Needs attention" : item.link.status === "ACTIVE" ? "Not started" : statusLabel(item.link.status)}</Label>{item.link.requireTwoSuccessfulTests && <small>Two sign-in tests required</small>}{item.link.lastError && !linkNeedsAttention(item.link) && <small>Last action needs attention</small>}</td>
                 {!selected && <td>{formatExpiry(item.link.expiresAt)}</td>}
                 <td><Button variant="link" isInline aria-label="View details" onClick={() => setSelectedId(item.link.id)}>View</Button></td>
@@ -158,6 +159,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
       </div>}
       {section === "Activity" && <ActivityWorkspace api={api} query={{ realmId: realm?.id, organizationId: organization?.id, outcome }} refreshKey={revision} />}
       {section === "Connections" && <ConnectionsWorkspace key={connectionsReset} api={api} query={{ realmId: realm?.id, organizationId: organization?.id, realmOnly }} serverBaseUrl={serverBaseUrl} keycloak={keycloak} refreshKey={revision} onDenied={onDenied}
+        provisioningApi={currentAccess?.value?.provisioningAvailable ? realmApi : undefined}
         onUpdate={item => setCreating({ mode: "update", realm: item.realm, connection: { ...item.connection, organizationId: item.connection.organizationIds[0] }, organizations: item.organizations.map(org => ({ id: org.id, name: org.name || org.alias || "Deleted organization", alias: org.alias ?? undefined, domains: [] })) })} />}
       {scoped && <>
         {(!currentInstanceAccess || !configurationReady) && <Spinner size="lg" aria-label="Checking instance access" />}

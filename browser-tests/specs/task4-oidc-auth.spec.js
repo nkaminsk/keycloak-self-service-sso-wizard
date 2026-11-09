@@ -36,9 +36,7 @@ for (const method of ['client_secret_post', 'client_secret_basic', 'client_secre
     const requested = { ...f.oidc, clientAuthMethod: method,
       jwtAudience: method.endsWith('_jwt') ? 'ISSUER' : undefined,
       clientSecret: method === 'client_secret_jwt' ? secret : f.oidc.clientSecret };
-    const draftResult = await sessionRequest(page, f, '/draft', {
-      providerType: 'oidc', displayName: 'Fixture OIDC', oidc: requested,
-    });
+    const draftResult = await sessionRequest(page, f, '/draft', { providerType: 'oidc', oidc: requested });
     expect(draftResult.status).toBe(200);
     const draft = draftResult.body;
     await f.pin('oidc', draft.redirectUri);

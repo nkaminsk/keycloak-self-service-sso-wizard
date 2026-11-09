@@ -54,7 +54,7 @@ public class SetupIntegrationsResourceTest {
                 event.organizationId=scope.equals("other-org")?"elsewhere":"org"; event.resourceId="resource";
                 event.category="SETUP"; event.status="ACTIVE"; event.occurredAt=java.time.Instant.now().getEpochSecond()-120; em.persist(event);
                 if (!scope.equals("other-org")) {
-                    var target = new WebhookTargetEntity(); target.id=scope; target.realmId=event.realmId; target.realmWide=true;
+                    var target = new WebhookTargetEntity(); target.id=scope; target.realmId=event.realmId;
                     target.targetUrl="https://secret.example/private-path"; target.approvedOrigin="https://secret.example"; target.keyCiphertext="private-key";
                     target.enabled=!scope.equals("selected"); if(!target.enabled)target.disabledAt=1L; em.persist(target);
                 }

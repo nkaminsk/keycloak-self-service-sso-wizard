@@ -7,9 +7,11 @@ Use JDK 21+, Node.js 22+, npm and Docker with Compose v2. The pinned Keycloak ba
 ```sh
 npm --prefix ui ci
 npm --prefix admin-ui ci
+npm --prefix addons/scim/admin-ui ci
 npm --prefix browser-tests ci
 npm --prefix ui run verify
 npm --prefix admin-ui run verify
+npm --prefix addons/scim/admin-ui run verify
 ./mvnw clean package
 node --test scripts/*.test.mjs
 node scripts/check-layer-boundaries.mjs
@@ -36,6 +38,8 @@ After packaging, this starts Keycloak at `http://localhost:8088` with synthetic 
 Follow the [browser-test guide](../browser-tests/README.md) for disposable OIDC/SAML fixtures, focused runs and deployment options. These tests exercise real sign-ins without using the persistent local demo database.
 
 `./mvnw clean verify -Pe2e` runs the Java HTTP/container checks. The [release-test guide](../browser-tests/release-tests/README.md) covers optional cluster, notification and recovery qualification.
+
+For independent SCIM packaging and the standalone/bundled native matrix, see the [provisioning qualification instructions](../addons/scim/README.md#qualification).
 
 ## Changing the supported host
 

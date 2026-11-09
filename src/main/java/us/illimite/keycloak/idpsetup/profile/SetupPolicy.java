@@ -112,7 +112,16 @@ public record SetupPolicy(int schemaVersion, Set<Protocol> allowedProtocols,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             String welcomeHeading,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String welcomeText) {
+            String welcomeText,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String introduction) {
+        public Branding(String name, String logoAssetId, String accent, String headerColor,
+                String welcomeHeading, String welcomeText) {
+            this(name, logoAssetId, accent, headerColor, welcomeHeading, welcomeText, null);
+        }
+        public Branding(String name, String logoAssetId, String accent, String introduction) {
+            this(name, logoAssetId, accent, null, null, null, introduction);
+        }
         public Branding(String name, String logoAssetId, String accent) {
             this(name, logoAssetId, accent, null, null, null);
         }
@@ -121,6 +130,7 @@ public record SetupPolicy(int schemaVersion, Set<Protocol> allowedProtocols,
         }
         public Branding {
             SetupBrandingPolicy.validate(name, logoAssetId, accent);
+            SetupBrandingPolicy.introduction(introduction);
             if (headerColor != null) SetupBrandingPolicy.validateColor(headerColor);
             welcomeHeading = welcomeHeading == null || welcomeHeading.isBlank() ? null : welcomeHeading.strip();
             welcomeText = welcomeText == null || welcomeText.isBlank() ? null : welcomeText.replace("\r\n", "\n").strip();
@@ -153,6 +163,9 @@ public record SetupPolicy(int schemaVersion, Set<Protocol> allowedProtocols,
                 if (!branding.has("headerColor")) branding.putNull("headerColor");
                 if (!branding.has("welcomeHeading")) branding.putNull("welcomeHeading");
                 if (!branding.has("welcomeText")) branding.putNull("welcomeText");
+                JsonNode introduction = branding.path("introduction");
+                if (introduction.isMissingNode()) branding.putNull("introduction");
+                else if (!introduction.isNull() && !introduction.isTextual()) throw invalid();
             }
             return JSON.treeToValue(object, SetupPolicy.class);
         }

@@ -54,7 +54,7 @@ public final class RealmNotificationManagement {
         if(old!=null){old.enabled=false;old.disabledAt=Instant.now().getEpochSecond();old.revision++;}
         control.revision=Math.addExact(revision,1);control.targetId=null;
         if(validated==null)return new Saved(view(control,null),null);
-        var next=new WebhookTargetEntity();next.id=UUID.randomUUID().toString();next.realmId=realm;next.realmWide=true;
+        var next=new WebhookTargetEntity();next.id=UUID.randomUUID().toString();next.realmId=realm;
         next.targetUrl=validated.toASCIIString();next.approvedOrigin=WebhookTargets.origin(validated);next.enabled=true;next.revision=control.revision;
         byte[] secret=secrets.generate();
         try {

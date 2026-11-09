@@ -6,7 +6,7 @@ Open **User guide** in the administrator panel for the illustrated OIDC and SAML
 
 In **Links**, choose **Create link**, select the application realm, then select organizations or **Realm Connection (no orgs)**. Several organizations share one connection. Search by name or ID and use the paged results for large instances.
 
-Choose standard rules or an enabled profile, review protocols, expiration and required sign-in tests, then create the invitation. Copy its shown-once URL and share it privately with the customer's identity-provider administrator.
+Choose standard rules or an enabled profile, review protocols, expiration and required sign-in tests, set the connection display name and login button visibility, then create the invitation. Copy its shown-once URL and share it privately with the customer's identity-provider administrator.
 
 For an existing connection, open **Connections → Create update link** and choose the permitted changes. The recipient cannot select another realm, organization or target connection. Shared-connection updates require authority over all its organizations.
 
@@ -21,7 +21,7 @@ The invitation works until it expires, is revoked or setup completes. Active wor
 
 When editing a saved OIDC draft, its imported provider URLs are under **Advanced**. Keep the saved credential unless replacing it. Claim-mapping changes do not require re-entering provider endpoints.
 
-[Registration](../admin-ui/src/guide-images/oidc-registration.jpg) · [Configuration](../admin-ui/src/guide-images/oidc-configuration.jpg) · [Mappings](../admin-ui/src/guide-images/oidc-mappings.jpg) · [Tests](../admin-ui/src/guide-images/oidc-tests.jpg)
+[Registration](../admin-ui/src/guide-images/oidc-registration.png) · [Configuration](../admin-ui/src/guide-images/oidc-configuration.png) · [Mappings](../admin-ui/src/guide-images/oidc-mappings.png) · [Tests](../admin-ui/src/guide-images/oidc-tests.png)
 
 ## SAML setup
 
@@ -30,7 +30,7 @@ When editing a saved OIDC draft, its imported provider URLs are under **Advanced
 3. **Map claims:** select a stable NameID or identity attribute, then review the permitted user-field mappings. **Add mapping** and **Remove** change the optional fields for this connection; required fields stay included. A transient NameID needs a separate stable identity attribute. Email and username mappings do not replace the account identifier.
 4. **Test sign-in:** save the configuration, complete the required tests and activate on the same page. Downloadable SP metadata is also available there.
 
-[Registration](../admin-ui/src/guide-images/saml-registration.jpg) · [Configuration](../admin-ui/src/guide-images/saml-configuration.jpg) · [Mappings](../admin-ui/src/guide-images/saml-mappings.jpg) · [Tests](../admin-ui/src/guide-images/saml-tests.jpg)
+[Registration](../admin-ui/src/guide-images/saml-registration.png) · [Configuration](../admin-ui/src/guide-images/saml-configuration.png) · [Mappings](../admin-ui/src/guide-images/saml-mappings.png) · [Tests](../admin-ui/src/guide-images/saml-tests.png)
 
 ## Testing and activation
 
@@ -50,9 +50,13 @@ Saving the configuration prepares a test connection. Activation makes it availab
 
 Keycloak can require email verification during normal organization sign-in. Your administrator configures that in Keycloak; setup-link tests do not create users or send verification emails.
 
+## Optional provisioning
+
+An invitation can include [SCIM provisioning](connection-provisioning.md) for a realm or single-organization connection. Turn on provisioning after activating SSO, or open an **Add provisioning** invitation for an existing connection. Copy the one-time token into your directory’s SCIM configuration along with the displayed URL.
+
 ## Profiles and settings
 
-In **Profiles → Edit → Setup page branding**, set the brand name, logo, accent/button color, header color and optional welcome heading/message. Header text switches to black or white for readability. Choose a logo that suits the header color; transparent PNGs display without a background box. Share an instance profile across realms or choose a realm profile for different branding. Each invitation keeps the profile version used when it was issued; edits affect new invitations. Native and external identity-provider sign-in pages keep their own themes.
+In **Profiles → Edit → Setup page branding**, set the brand name, logo, accent/button color, header color and optional welcome heading, welcome message and setup introduction. Header text switches to black or white for readability. Choose a logo that suits the header color; transparent PNGs display without a background box. Share an instance profile across realms or choose a realm profile for different branding. Each invitation keeps the profile version used when it was issued; edits affect new invitations. Native and external identity-provider sign-in pages keep their own themes.
 
 Profiles hold reusable invitation rules: protocols, mappings, testing, expiration, permitted updates and branding. An instance profile can be shared across realms. New links use an explicitly selected profile, then the realm default, then the instance default, or standard rules. Each invitation retains its saved rules.
 

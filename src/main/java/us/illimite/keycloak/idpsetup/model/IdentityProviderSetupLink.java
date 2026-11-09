@@ -112,6 +112,27 @@ public class IdentityProviderSetupLink {
         return id;
     }
 
+    private boolean provisioningOffered;
+    private String provisioningScopes;
+    private Integer provisioningTokenDays;
+    private String provisioningConnectionId;
+    public boolean isProvisioningOffered() { return provisioningOffered; }
+    public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    private String connectionDisplayName;
+    private boolean showOnLogin;
+    /** The issuer's display name for a new connection (Auth0 ticket display name); null leaves Keycloak's default. */
+    public String getConnectionDisplayName() { return connectionDisplayName; }
+    public void setConnectionDisplayName(String value) { connectionDisplayName = value; }
+    /** Whether the issuer shows the new connection as a login-page button (Auth0 default: off). */
+    public boolean isShowOnLogin() { return showOnLogin; }
+    public void setShowOnLogin(boolean value) { showOnLogin = value; }
+    /** Canonical SCIM token scopes the link offers (see ProvisioningScopes). */
+    public String getProvisioningScopes() { return provisioningScopes; }
+    public void setProvisioningScopes(String value) { provisioningScopes = value; }
+    public Integer getProvisioningTokenDays() { return provisioningTokenDays; }
+    public void setProvisioningTokenDays(Integer value) { provisioningTokenDays = value; }
+    public String getProvisioningConnectionId() { return provisioningConnectionId; }
+    public void setProvisioningConnectionId(String value) { provisioningConnectionId = value; }
     public boolean isRequireTwoSuccessfulTests() { return requireTwoSuccessfulTests; }
     public void setRequireTwoSuccessfulTests(boolean value) { requireTwoSuccessfulTests = value; }
 

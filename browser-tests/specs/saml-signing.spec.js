@@ -77,7 +77,7 @@ for (const binding of ['HTTP-Redirect', 'HTTP-POST']) {
       const config = saved.configuration;
       const attemptedDowngrade = await sessionRequest(page, f, '/draft', {
         expectedDraftRevision: saved.draftRevision, credentialAction: 'KEEP', draft: {
-          providerType: 'saml', displayName: saved.displayName, mappers: saved.mappers,
+          providerType: 'saml', mappers: saved.mappers,
           saml: { entityId: config.idpEntityId, singleSignOnServiceUrl: config.singleSignOnServiceUrl,
             nameIdPolicyFormat: config.nameIDPolicyFormat, principalType: config.principalType,
             signAuthnRequests: false },

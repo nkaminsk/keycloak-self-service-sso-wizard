@@ -39,9 +39,11 @@ export function CreatedLinkModal({
       <Stack hasGutter>
         <StackItem>
           <div className="sso-eyebrow">
-            {link.purpose === "ROTATE_CREDENTIALS" || link.purpose === "MAINTAIN"
-              ? "Update connection"
-              : "New connection"}
+            {link.purpose === "PROVISION"
+              ? "Add provisioning"
+              : link.purpose === "ROTATE_CREDENTIALS" || link.purpose === "MAINTAIN"
+                ? "Update connection"
+                : "New connection"}
           </div>
           <p>
             Scope: <strong>{linkScopeLabel(link, organizations)}</strong>

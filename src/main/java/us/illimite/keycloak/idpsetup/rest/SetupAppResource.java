@@ -441,6 +441,17 @@ public class SetupAppResource {
     }
 
     @POST
+    @Path("session/provisioning")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response provisioning(@HeaderParam(CSRF_HEADER) String csrfToken) {
+        return handle(() -> {
+            requireSessionRateLimit();
+            SetupSession resolved = requireSessionCsrf(csrfToken);
+            return Response.ok(service().provisionForLink(resolved.linkId())).build();
+        });
+    }
+
+    @POST
     @Path("session/cancel")
     public Response cancel(@HeaderParam(CSRF_HEADER) String csrfToken) {
         return handle(() -> {

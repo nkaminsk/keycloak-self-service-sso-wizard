@@ -40,14 +40,19 @@ async function filesUnder(directory, prefix = '') {
 }
 
 export async function inspectDistribution(jar, root = fileURLToPath(new URL('../', import.meta.url))) {
-  const [resources, sources] = await Promise.all([
+  const [resources, sources, provisioningResources, provisioningSources] = await Promise.all([
     filesUnder(path.join(root, 'src/main/resources')),
     filesUnder(path.join(root, 'src/main/java')),
+    filesUnder(path.join(root, 'addons/scim/src/main/resources')),
+    filesUnder(path.join(root, 'addons/scim/src/main/java')),
   ]);
+  // The main provider owns SPI registrations and CDI discovery. The standalone files are excluded by Maven.
+  const bundled = provisioningResources.filter(name =>
+    name !== 'META-INF/beans.xml' && !name.startsWith('META-INF/services/'));
   const listing = execFileSync('jar', ['--list', '--file', path.resolve(jar)],
     { encoding: 'utf8', timeout: 10_000, maxBuffer: 4 * 1024 * 1024 });
-  return checkDistributionEntries(listing.split(/\r?\n/).filter(Boolean), resources,
-    sources.filter(name => name.endsWith('.java')));
+  return checkDistributionEntries(listing.split(/\r?\n/).filter(Boolean), [...resources, ...bundled],
+    [...sources, ...provisioningSources].filter(name => name.endsWith('.java')));
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

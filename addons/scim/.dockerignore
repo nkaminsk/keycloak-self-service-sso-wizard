@@ -1,0 +1,4 @@
+**
+!Dockerfile
+!target/
+!target/keycloak-scim-provisioning-*.jar

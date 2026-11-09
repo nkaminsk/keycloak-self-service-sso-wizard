@@ -1,0 +1,353 @@
+/* Shared, locally bundled visual language for the setup wizard and administration app. */
+body.sso-theme {
+  --sso-paper: #f5f3ed;
+  --sso-surface: #fffefa;
+  --sso-ink: #25282b;
+  --sso-charcoal: #26292c;
+  --sso-muted: #596169;
+  --sso-line: #d9dcd8;
+  --sso-soft: #eeefeb;
+  --pf-v5-global--FontFamily--text: Inter, "Segoe UI", system-ui, sans-serif;
+  --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+  --pf-v5-global--FontFamily--monospace: Consolas, monospace;
+  --pf-v5-global--FontSize--md: 0.9375rem;
+  --pf-v5-global--Color--100: var(--sso-ink);
+  --pf-v5-global--Color--200: var(--sso-muted);
+  --pf-v5-global--Color--dark-100: var(--sso-ink);
+  --pf-v5-global--Color--dark-200: var(--sso-muted);
+  --pf-v5-global--Color--light-100: var(--sso-surface);
+  --pf-v5-global--BackgroundColor--100: var(--sso-surface);
+  --pf-v5-global--BackgroundColor--200: var(--sso-paper);
+  --pf-v5-global--BackgroundColor--light-100: var(--sso-surface);
+  --pf-v5-global--BackgroundColor--light-200: var(--sso-soft);
+  --pf-v5-global--BackgroundColor--light-300: var(--sso-paper);
+  --pf-v5-global--BorderColor--100: var(--sso-line);
+  --pf-v5-global--BorderColor--200: #8a9398;
+  --pf-v5-global--BorderColor--300: var(--sso-line);
+  --pf-v5-global--BorderColor--dark-100: var(--sso-line);
+  --pf-v5-global--primary-color--100: var(--sso-charcoal);
+  --pf-v5-global--primary-color--200: #42494f;
+  --pf-v5-global--primary-color--dark-100: var(--sso-charcoal);
+  --pf-v5-global--link--Color: #353d43;
+  --pf-v5-global--link--Color--dark: #353d43;
+  --pf-v5-global--link--Color--hover: #25282b;
+  --pf-v5-global--link--Color--dark--hover: #25282b;
+  --pf-v5-global--success-color--100: #35654f;
+  --pf-v5-global--success-color--200: #294e3d;
+  --pf-v5-global--warning-color--100: #946e25;
+  --pf-v5-global--warning-color--200: #77571e;
+  --pf-v5-global--danger-color--100: #9c3737;
+  --pf-v5-global--danger-color--200: #7e2c2c;
+  --pf-v5-global--info-color--100: #596e7d;
+  --pf-v5-global--info-color--200: #405766;
+  --pf-v5-global--BorderRadius--sm: 6px;
+  --pf-v5-global--disabled-color--100: #596169;
+  --pf-v5-global--disabled-color--200: #e3e5e0;
+  --pf-v5-global--disabled-color--300: var(--sso-soft);
+  margin: 0;
+  color-scheme: light;
+  color: var(--sso-ink);
+  background: var(--sso-paper);
+  font-family: var(--pf-v5-global--FontFamily--text);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.sso-theme *, .sso-theme *::before, .sso-theme *::after { box-sizing: border-box; }
+.sso-theme #app { min-height: 100dvh; width: 100%; }
+.sso-app { min-height: 100dvh; display: flex; flex-direction: column; min-width: 0; }
+.sso-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px max(28px, calc((100% - 1280px) / 2 + 28px));
+  color: var(--sso-surface);
+  background: var(--sso-charcoal);
+}
+.sso-brand { display: flex; align-items: center; gap: 11px; min-width: 0; flex-shrink: 1; }
+.sso-brand > div { min-width: 0; }
+.sso-brand-mark {
+  display: inline-flex;
+  flex: 0 0 34px;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: #f2f0e8;
+  color: #2b3033;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -2px;
+  padding-right: 2px;
+  line-height: 1;
+}
+.sso-brand-name { font-size: 24px; font-weight: 600; letter-spacing: -1px; line-height: 1.1; overflow-wrap: anywhere; }
+.sso-brand-caption { display: block; margin-top: 4px; color: #b8bfc3; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; }
+.sso-header-context { max-width: 55%; min-width: 0; text-align: right; font-size: 12px; overflow-wrap: anywhere; color: #d8dcdd; }
+.sso-header-context strong { display: block; color: var(--sso-surface); font-size: 13px; font-weight: 600; }
+.sso-main { flex: 1; width: 100%; max-width: 1280px; min-width: 0; margin: 0 auto; padding: 38px 28px 20px; }
+.sso-footer { width: 100%; max-width: 1280px; margin: 0 auto; padding: 20px 28px 28px; color: var(--sso-muted); font-size: 11px; letter-spacing: 0.15px; }
+.sso-footer strong { color: var(--sso-ink); font-weight: 600; }
+.sso-skip-link { position: absolute; top: -100px; left: 16px; z-index: 1000; padding: 12px 16px; background: var(--sso-surface); color: var(--sso-ink); border-radius: 6px; }
+.sso-skip-link:focus { top: 10px; }
+.sso-theme :focus-visible { outline: 3px solid #747f8a; outline-offset: 3px; }
+.sso-theme p { color: var(--sso-muted); }
+.sso-theme p, .sso-theme h1, .sso-theme h2, .sso-theme h3, .sso-theme dd { overflow-wrap: anywhere; }
+.sso-theme a { text-underline-offset: 4px; }
+.sso-theme code { font-size: 0.85em; overflow-wrap: anywhere; }
+.sso-theme .pf-v5-c-title { font-family: var(--pf-v5-global--FontFamily--text); font-weight: 600; }
+.sso-theme h1.pf-v5-c-title { font-size: clamp(28px, 3vw, 36px); line-height: 1.2; letter-spacing: -1px; }
+.sso-theme h2.pf-v5-c-title { font-size: 21px; line-height: 1.3; letter-spacing: -0.4px; }
+.sso-eyebrow { margin-bottom: 10px; color: var(--sso-muted); font-size: 11px; letter-spacing: 1.7px; text-transform: uppercase; font-weight: 700; }
+.sso-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
+.sso-page-heading h1 { margin-bottom: 10px; }
+.sso-page-heading p { max-width: 720px; margin: 0; }
+.sso-scope { display: inline-block; max-width: 100%; flex-shrink: 0; border: 1px solid var(--sso-line); border-radius: 20px; padding: 5px 11px; background: var(--sso-surface); color: var(--sso-muted); font-size: 12px; overflow-wrap: anywhere; }
+.sso-state { display: flex; align-items: center; justify-content: center; min-height: 48vh; }
+.sso-state-card { width: 100%; max-width: 660px; }
+.sso-loading { display: flex; align-items: center; gap: 14px; color: var(--sso-muted); }
+.sso-loading p { margin: 0; }
+.sso-theme .pf-v5-c-card { border: 1px solid var(--sso-line); border-radius: 10px; box-shadow: none; background: var(--sso-surface); min-width: 0; }
+.sso-theme .pf-v5-c-card__body { padding: 28px 30px; }
+.sso-theme .pf-v5-c-page { background: transparent; min-height: auto; }
+.sso-theme .pf-v5-c-page__main-section { padding: 0; background: transparent; }
+.sso-theme .pf-v5-c-form { --pf-v5-c-form--GridGap: 22px; }
+.sso-theme .pf-v5-c-form__label { font-size: 13px; font-weight: 600; }
+.sso-theme .pf-v5-c-form__label-info { font-size: 12px; }
+.sso-theme .pf-v5-c-form-control { border-radius: 6px; --pf-v5-c-form-control--PaddingTop: 9px; --pf-v5-c-form-control--PaddingBottom: 9px; --pf-v5-c-form-control--inset--base: 12px; }
+.sso-theme .pf-v5-c-form-control::before, .sso-theme .pf-v5-c-form-control::after { border-radius: 6px; }
+.sso-theme .pf-v5-c-form-control::before { border-bottom-width: 1px; border-bottom-color: var(--sso-line); }
+.sso-theme .pf-v5-c-form-control:not(.pf-m-error):not(.pf-m-success):not(.pf-m-warning)::after { border-bottom-color: transparent; }
+.sso-theme .pf-v5-c-form-control:focus-within { outline: 2px solid #747f8a; outline-offset: 2px; }
+.sso-theme .pf-v5-c-form-control textarea { min-height: 150px; font: 13px/1.6 Consolas, monospace; }
+.sso-theme .pf-v5-c-button { min-height: 42px; font-weight: 600; --pf-v5-c-button--PaddingTop: 9px; --pf-v5-c-button--PaddingBottom: 9px; --pf-v5-c-button--hover--after--BorderWidth: 1px; --pf-v5-c-button--focus--after--BorderWidth: 1px; }
+.sso-theme .pf-v5-c-button.pf-m-secondary { background: var(--sso-surface); --pf-v5-c-button--m-secondary--after--BorderColor: var(--sso-line); }
+.sso-theme .pf-v5-c-button.pf-m-secondary:hover { background: var(--sso-soft); }
+.sso-theme .pf-v5-c-button.pf-m-link, .sso-theme .pf-v5-c-button.pf-m-plain { font-weight: 500; }
+.sso-theme .pf-v5-c-button.pf-m-inline { min-height: auto; }
+.sso-theme .sso-record .pf-v5-c-button.pf-m-link { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.sso-theme .pf-v5-c-button:disabled { opacity: 0.65; }
+.sso-theme .pf-v5-c-radio, .sso-theme .pf-v5-c-check { margin-block: 6px; }
+.sso-theme input[type="radio"], .sso-theme input[type="checkbox"] { accent-color: var(--sso-charcoal); }
+.sso-theme .pf-v5-c-radio__label, .sso-theme .pf-v5-c-check__label, .sso-theme .pf-v5-c-switch__label { color: var(--sso-ink); font-size: 14px; }
+.sso-theme .pf-v5-c-switch { align-items: start; }
+.sso-theme .pf-v5-c-switch__toggle { margin-top: 2px; }
+.sso-theme .pf-v5-c-form__group:has(.pf-v5-c-switch) { padding: 15px 16px; border: 1px solid var(--sso-line); border-radius: 7px; background: #f7f7f2; }
+.sso-theme .pf-v5-c-description-list { --pf-v5-c-description-list--RowGap: 18px; --pf-v5-c-description-list--ColumnGap: 24px; min-width: 0; }
+.sso-theme .pf-v5-c-description-list__term { font-size: 13px; font-weight: 600; }
+.sso-theme .pf-v5-c-description-list__description { min-width: 0; color: var(--sso-muted); }
+.sso-theme .pf-v5-c-clipboard-copy__group { min-width: 0; }
+.sso-theme .pf-v5-c-clipboard-copy__expandable-content { background: var(--sso-soft); border-color: var(--sso-line); border-radius: 0 0 6px 6px; font: 13px/1.6 Consolas, monospace; overflow-wrap: anywhere; }
+.sso-theme .pf-v5-c-alert { margin-block: 16px; padding: 16px 18px; border: 1px solid var(--sso-line); border-left: 3px solid var(--pf-v5-c-alert--BorderTopColor); border-radius: 8px; box-shadow: none; font-size: 14px; }
+.sso-theme .pf-v5-c-alert__title { line-height: 1.5; overflow-wrap: anywhere; }
+.sso-theme .pf-v5-c-alert__description { margin-top: 6px; }
+.sso-theme .pf-v5-c-alert__description p { margin-block: 6px; }
+.sso-theme .pf-v5-c-alert__description { max-width: 80ch; }
+.sso-theme .pf-v5-c-alert.pf-m-inline { background: #f1f3ef; }
+.sso-theme .pf-v5-c-alert.pf-m-warning { background: #faf5e8; border-color: #dfd0af; }
+.sso-theme .pf-v5-c-alert.pf-m-danger { background: #fbefed; border-color: #e4c6c1; }
+.sso-theme .pf-v5-c-alert.pf-m-success { background: #eff5ed; border-color: #c7d6c5; }
+.sso-theme .pf-v5-c-alert__title { font-weight: 600; }
+.sso-theme .pf-v5-c-label { --pf-v5-c-label--BorderRadius: 20px; --pf-v5-c-label--BackgroundColor: var(--sso-soft); --pf-v5-c-label__content--Color: var(--sso-muted); }
+.sso-theme .pf-v5-c-label.pf-m-blue { --pf-v5-c-label--m-blue--BackgroundColor: #e9eef0; --pf-v5-c-label--m-blue__content--Color: #405766; --pf-v5-c-label--m-blue__content--before--BorderColor: #cbd5da; }
+.sso-theme .pf-v5-c-label.pf-m-green { --pf-v5-c-label--m-green--BackgroundColor: #edf3e9; --pf-v5-c-label--m-green__content--Color: #35654f; }
+.sso-theme .sso-sheet { padding: 28px; border: 1px solid var(--sso-line); border-radius: 10px; background: var(--sso-surface); min-width: 0; }
+.sso-admin-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 28px; padding-bottom: 22px; border-bottom: 1px solid var(--sso-line); }
+.sso-theme .sso-workspace > .pf-v5-c-card { border: 0; border-radius: 0; background: transparent; }
+.sso-theme .sso-workspace > .pf-v5-c-card > .pf-v5-c-card__body { padding: 0; }
+.sso-theme .sso-sheet .pf-v5-c-toolbar { padding-inline: 0; padding-top: 0; }
+.sso-result-count { margin: 0 0 18px; color: var(--sso-muted); font-size: 13px; }
+.sso-sheet > .pf-v5-c-alert { margin: 20px; }
+.sso-theme .pf-v5-c-drawer__body > .pf-v5-c-alert { margin: 20px 20px 0; }
+.sso-theme .pf-v5-c-toolbar { background: transparent; padding: 20px; }
+.sso-theme .pf-v5-c-toolbar__content { padding: 0; }
+.sso-theme .pf-v5-c-toolbar__item { min-width: 0; max-width: 100%; }
+.sso-theme .pf-v5-c-table { background: var(--sso-surface); font-size: 13px; --pf-v5-c-table--BorderColor: var(--sso-line); }
+.sso-theme .pf-v5-c-table thead { background: #f7f7f2; }
+.sso-theme .pf-v5-c-table th { color: var(--sso-muted); font-size: 11px; letter-spacing: 0.35px; font-weight: 600; }
+.sso-theme .pf-v5-c-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.sso-table-wrap { max-width: 100%; overflow-x: auto; }
+.sso-theme .pf-v5-c-table tbody > tr > td, .sso-theme .pf-v5-c-table thead > tr > th { padding-block: 16px; }
+.sso-theme .pf-v5-c-table tr.pf-m-selected { --pf-v5-c-table--cell--BackgroundColor: var(--sso-soft); }
+.sso-theme .pf-v5-c-pagination { background: transparent; }
+.sso-theme .pf-v5-c-drawer__content, .sso-theme .pf-v5-c-drawer__body { background: transparent; min-width: 0; }
+.sso-theme .pf-v5-c-drawer__panel { background: var(--sso-surface); box-shadow: none; border-left: 1px solid var(--sso-line); }
+.sso-theme .pf-v5-c-drawer__panel > .pf-v5-c-page__main-section { padding: 24px; }
+.sso-theme .pf-v5-c-modal-box { background: var(--sso-surface); border: 1px solid var(--sso-line); border-radius: 10px; box-shadow: 0 16px 60px #25282b26; }
+.sso-theme .pf-v5-c-modal-box__header { padding: 28px 28px 20px; }
+.sso-theme .pf-v5-c-modal-box__body { padding: 0 28px 24px; }
+.sso-theme .pf-v5-c-modal-box__footer { margin: 0; padding: 20px 28px 24px; border-top: 1px solid var(--sso-line); }
+.sso-theme .pf-v5-c-modal-box__title-text { font-size: 23px; font-weight: 600; letter-spacing: -0.5px; }
+.sso-theme .pf-v5-c-backdrop { background: #25282b66; }
+.sso-theme .pf-v5-c-empty-state { padding: 42px 24px; }
+.sso-wizard-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: start; gap: 28px; }
+.sso-wizard-nav { padding-top: 10px; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper { display: flex; flex-direction: column; gap: 6px; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step { display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-radius: 6px; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step.pf-m-current { background: #e6e8e2; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-connector { flex: 0 0 25px; width: 25px; min-width: 25px; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-connector::before { display: none; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-main { flex: 1; min-width: 0; margin: 0; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-icon { width: 25px; height: 25px; border: 1px solid #c1c7c2; background: transparent; color: var(--sso-muted); font-size: 11px; font-weight: 600; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step.pf-m-current .pf-v5-c-progress-stepper__step-icon { background: var(--sso-charcoal); color: var(--sso-surface); border-color: var(--sso-charcoal); }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-title { color: var(--sso-muted); font-size: 13px; }
+.sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step.pf-m-current .pf-v5-c-progress-stepper__step-title { color: var(--sso-ink); }
+.sso-stage-kicker { padding-bottom: 18px; margin-bottom: 24px; border-bottom: 1px solid var(--sso-line); color: var(--sso-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.sso-stage-body > p { margin-bottom: 18px; }
+.sso-stage-body > .pf-v5-c-form__group + .pf-v5-c-form__group { margin-top: 22px; }
+.sso-wizard-actions { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--sso-line); }
+.sso-wizard-actions .pf-v5-c-form__actions { margin: 0; display: flex; justify-content: space-between; gap: 12px; }
+.sso-wizard-actions .pf-v5-c-form__actions > .pf-v5-c-button { margin: 0; }
+.sso-probe-card { border: 1px solid var(--sso-line); border-radius: 7px; background: #f8f8f3; padding: 20px; }
+.sso-mapper-row { align-items: center; }
+
+@media (max-width: 1000px) {
+  .sso-wizard-layout { grid-template-columns: 164px minmax(0, 1fr); gap: 20px; }
+  .sso-theme .pf-v5-c-card__body { padding: 24px; }
+  .sso-theme .pf-v5-c-toolbar__content-section { flex-wrap: wrap; row-gap: 12px; }
+}
+@media (max-width: 760px) {
+  .sso-header { padding: 17px 20px; gap: 16px; }
+  .sso-brand-name { font-size: 22px; }
+  .sso-header-context { max-width: 52%; font-size: 10px; }
+  .sso-header-context strong { font-size: 12px; }
+  .sso-main { padding: 26px 20px 12px; }
+  .sso-footer { padding: 18px 20px 24px; }
+  .sso-page-heading { display: block; margin-bottom: 22px; }
+  .sso-page-heading .sso-scope { margin-top: 16px; }
+  .sso-wizard-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .sso-wizard-nav { padding: 0; }
+  .sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step { gap: 7px; padding: 9px 7px; min-width: 0; }
+  .sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-title { font-size: 11px; overflow-wrap: anywhere; }
+  .sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-connector { flex-basis: 22px; width: 22px; min-width: 22px; }
+  .sso-theme .sso-wizard-nav .pf-v5-c-progress-stepper__step-icon { width: 22px; height: 22px; }
+  .sso-theme .pf-v5-c-card__body { padding: 22px 20px; }
+  .sso-theme .pf-v5-c-button { min-height: 44px; }
+  .sso-theme .pf-v5-c-form-control { --pf-v5-c-form-control--FontSize: 16px; }
+  .sso-theme .pf-v5-c-toolbar { padding: 16px; }
+  .sso-theme .pf-v5-c-toolbar__content-section { gap: 12px; }
+  .sso-theme .pf-v5-c-toolbar__item.pf-m-align-right { margin-left: 0; }
+  .sso-theme .pf-v5-c-modal-box__header { padding: 24px 20px 18px; }
+  .sso-theme .pf-v5-c-modal-box__body { padding: 0 20px 22px; }
+  .sso-theme .pf-v5-c-modal-box__footer { padding: 18px 20px 22px; }
+  .sso-theme .pf-v5-c-description-list.pf-m-horizontal { --pf-v5-c-description-list--GridTemplateColumns: 1fr; }
+  .sso-theme .sso-mapper-row { flex-wrap: wrap; gap: 10px; }
+  .sso-theme .sso-mapper-row .pf-v5-l-split__item.pf-m-fill { flex-basis: calc(100% - 54px); }
+  .sso-probe-card { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sso-theme *, .sso-theme *::before, .sso-theme *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}
+
+
+/* Readable operation forms: native controls use owned classes, not component internals. */
+.sso-workspace { min-width: 0; }
+.sso-workspace > p, .sso-workspace fieldset > p, .sso-readable-form p { max-width: 80ch; }
+.sso-workspace p { margin-block: 12px 18px; }
+.sso-section-heading, .sso-row, .sso-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.sso-between { justify-content: space-between; }
+.sso-section-heading, .sso-field-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sso-field-heading { font-weight: 600; }
+.sso-top-sm { margin-top: 10px; }
+.sso-top { margin-top: 20px; }
+.sso-top-lg { margin-top: 28px; }
+.sso-bottom-sm { margin-bottom: 10px; }
+.sso-bottom { margin-bottom: 20px; }
+.sso-bottom-lg { margin-bottom: 28px; }
+.sso-right { margin-right: 20px; }
+.sso-workspace fieldset, .sso-form-section {
+  min-width: 0; margin: 28px 0; padding: 20px 0 0; border: 0;
+}
+.sso-workspace fieldset + fieldset, .sso-readable-form .sso-form-section + .sso-form-section { margin-top: 34px; }
+.sso-workspace legend, .sso-form-section legend { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 0 12px; border-bottom: 1px solid var(--sso-line); font-size: 16px; font-weight: 600; color: var(--sso-ink); }
+.sso-field { display: block; max-width: 42rem; margin-block: 16px; font-size: 14px; font-weight: 500; }
+.sso-main > .sso-field { display: grid; gap: 8px; width: min(100%, 42rem); }
+.sso-main > .sso-field select {
+  display: block; width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--sso-line); border-radius: var(--pf-v5-global--BorderRadius--sm);
+  background: var(--sso-surface); color: var(--sso-ink); font: inherit;
+}
+.sso-input, .sso-native-form input:not([type="checkbox"]):not([type="radio"]), .sso-native-form textarea, .sso-native-form select,
+.sso-workspace select:not(.pf-v5-c-form-control) {
+  display: block; width: 100%; max-width: 42rem; min-height: 44px; margin-top: 6px; padding: 10px 12px;
+  border: 1px solid var(--sso-line); border-radius: 6px; background: var(--sso-surface); color: var(--sso-ink); font: inherit;
+}
+.sso-input[type="number"] { max-width: 12rem; }
+.sso-input[type="color"] { max-width: 8rem; padding: 5px; }
+.sso-input:disabled, .sso-native-form input:disabled, .sso-native-form select:disabled { background: var(--sso-soft); color: var(--sso-muted); }
+.sso-native-form [aria-invalid="true"] { border-color: var(--pf-v5-global--danger-color--100); }
+.sso-workspace input[type="checkbox"], .sso-native-form input[type="checkbox"] { width: 18px; height: 18px; margin-right: 6px; vertical-align: middle; }
+.sso-record { margin-block: 18px; padding: 20px; border: 1px solid var(--sso-line); border-radius: 8px; background: var(--sso-surface); overflow-wrap: anywhere; }
+.sso-record > strong { display: inline-block; margin-right: 12px; }
+.sso-record .sso-section-heading { margin-bottom: 12px; }
+.sso-record > button, .sso-credential > button { margin: 6px; }
+.sso-credential { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--sso-line); overflow-wrap: anywhere; }
+.sso-notice { padding: 14px 18px; border-left: 3px solid var(--sso-muted); background: var(--sso-soft); border-radius: 4px; }
+.sso-workspace details { margin-block: 20px; padding: 16px 0; border: 0; border-top: 1px solid var(--sso-line); }
+.sso-workspace summary { cursor: pointer; font-weight: 600; }
+.sso-workspace summary:focus-visible { outline: 3px solid #747f8a; outline-offset: 4px; }
+.sso-workspace details[open] > summary { margin-bottom: 18px; }
+.sso-data-table { width: 100%; border-collapse: collapse; background: var(--sso-surface); text-align: left; font-size: 14px; }
+.sso-data-table th, .sso-data-table td { padding: 14px 16px; border-bottom: 1px solid var(--sso-line); vertical-align: top; overflow-wrap: anywhere; }
+.sso-data-table th { font-weight: 600; background: var(--sso-soft); }
+.sso-readable-form { max-width: 52rem; }
+.sso-readable-form .sso-form-section > .pf-v5-c-form__group + .pf-v5-c-form__group { margin-top: 22px; }
+.sso-readable-form .sso-form-section > .pf-v5-c-form__group { max-width: 100%; }
+.sso-field-hint { display: block; margin: 6px 0 0; color: var(--sso-muted); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.sso-field-error { display: block; margin: 6px 0 0; color: var(--pf-v5-global--danger-color--100); font-size: 13px; font-weight: 500; }
+.sso-theme .sso-field-error { color: var(--pf-v5-global--danger-color--100); }
+.sso-workspace .sso-field-hint, .sso-workspace .sso-field-error,
+.sso-readable-form .sso-field-hint, .sso-readable-form .sso-field-error { margin: 6px 0 0; }
+.sso-theme [aria-invalid="true"] { border-color: var(--pf-v5-global--danger-color--100); }
+.sso-error-summary { margin: 20px 0; padding: 16px 20px; border: 1px solid #e4c6c1; border-radius: 8px; background: #fbefed; color: var(--sso-ink); }
+.sso-error-summary ul { padding-left: 20px; margin-top: 8px; }
+.sso-error-summary a { color: #7e2c2c; }
+.sso-theme .sso-error-summary > .pf-v5-c-alert { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.sso-mapping-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 24px; }
+.sso-mapping-grid:has(> span[aria-hidden="true"]) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; }
+.sso-mapping-grid > * { min-width: 0; }
+.sso-mapping-grid .sso-field { margin-top: 0; }
+.sso-mapping-grid > span[aria-hidden="true"] { align-self: center; padding-top: 22px; color: var(--sso-muted); }
+.sso-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; align-items: start; }
+.sso-field-grid > * { min-width: 0; }
+.sso-field-grid .sso-field { margin: 0; max-width: none; }
+.sso-help { position: relative; display: inline-flex; vertical-align: middle; align-self: center; flex: 0 0 auto; }
+.sso-help-button { display: inline-flex; justify-content: center; align-items: center; width: 24px; height: 24px; padding: 3px; border: 0; border-radius: 5px; color: var(--sso-muted); background: transparent; font: 600 12px/1 Georgia, serif; cursor: pointer; }
+.sso-help-button > span { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px solid #9ca49f; border-radius: 50%; }
+.sso-help-button:hover, .sso-help-button[aria-expanded="true"] { background: var(--sso-soft); color: var(--sso-ink); }
+.sso-help-content { max-width: calc(100vw - 32px); box-sizing: border-box; position: fixed; z-index: 50; top: calc(100% + 6px); left: 0; width: min(320px, 72vw); padding: 14px 16px; border: 1px solid var(--sso-line); border-radius: 8px; box-shadow: 0 6px 20px #25282b20; background: var(--sso-surface); color: var(--sso-ink); font: 14px/1.55 var(--pf-v5-global--FontFamily--text); text-align: left; text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .sso-theme .sso-sheet { padding: 16px; }
+  .sso-admin-nav { gap: 8px; margin-bottom: 24px; padding-bottom: 18px; }
+  .sso-admin-nav .pf-v5-c-button { padding-inline: 12px; font-size: 13px; }
+  .sso-workspace fieldset, .sso-form-section { padding: 12px 0 0; }
+  .sso-record { padding: 16px; }
+  .sso-mapping-grid, .sso-mapping-grid:has(> span[aria-hidden="true"]) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sso-mapping-grid > span[aria-hidden="true"] { display: none; }
+  .sso-field-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .sso-input, .sso-native-form input, .sso-native-form textarea, .sso-native-form select { font-size: 16px; }
+  .sso-help-button { width: 32px; height: 32px; padding: 7px; }
+}
+
+.sso-help-content::before { content: ""; position: absolute; bottom: 100%; left: 0; right: 0; height: 8px; }
+
+.sso-help-content::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 8px; }
+
+/* Owner plugin settings retain readable labels and wrap long deployment URLs on narrow screens. */
+.sso-plugin-settings { min-width: 0; }
+.sso-plugin-settings p, .sso-deployment-summary dd, .sso-revealed-secret { overflow-wrap: anywhere; }
+.sso-deployment-summary { display: grid; grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr); gap: 10px 20px; margin-block: 20px; }
+.sso-deployment-summary dt { font-weight: 600; }
+.sso-deployment-summary dd { margin: 0; min-width: 0; }
+.sso-revealed-secret { display: block; white-space: pre-wrap; }
+/* Examples describe the format; labels and help remain when users enter a value. */
+.sso-theme input::placeholder,
+.sso-theme textarea::placeholder { color: #62666a; font-style: italic; opacity: 1; }
+@media (max-width: 760px) {
+  .sso-deployment-summary { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sso-deployment-summary dd { margin-bottom: 12px; }
+  .sso-plugin-settings > .sso-row { flex-wrap: wrap; gap: 16px; }
+}

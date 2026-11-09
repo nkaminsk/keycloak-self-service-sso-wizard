@@ -8,6 +8,7 @@ The extension includes:
 
 - Scoped invitations for new connections and permitted updates to existing connections.
 - OIDC discovery and SAML metadata import, with manual configuration alternatives.
+- Optional [SCIM provisioning](docs/connection-provisioning.md) for realm connections and single-organization connections.
 - Optional required two-sign-in confirmation using the same provider account ID.
 - Instance and realm profiles, completion links, activity history and optional notifications.
 - Searchable, paged invitation and connection lists, plus an illustrated user guide.
@@ -22,7 +23,7 @@ Build with JDK 21 or later:
 ./mvnw clean package
 ```
 
-On Windows, use `mvnw.cmd`. Both frontend bundles are included; Node.js is needed only to change or rebuild them.
+On Windows, use `mvnw.cmd`. The frontend bundles are included; Node.js is needed only to change or rebuild them.
 
 Copy `target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar` into Keycloak's `providers/` directory, run `kc.sh build`, and start Keycloak with your deployment configuration. Install one copy of the extension.
 

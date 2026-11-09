@@ -693,3 +693,23 @@ it("shows inherited destinations without storing them in a new profile and accep
   await user.click(screen.getByRole("button", { name: "Save profile" }));
   expect(createProfile).toHaveBeenCalledWith("Inherited links", expect.objectContaining({ completion: { supportUrl: null, returnUrl: "https://realm.example/other" } }));
 });
+
+it("saves an optional introduction shown to recipients before setup", async () => {
+  const api = {
+    listProfiles: vi.fn(async () => [profileView()]),
+    getProfileSettings: vi.fn().mockResolvedValue({ completionOrigins: [] }),
+    getProfile: vi.fn().mockResolvedValue(profileView()),
+    updateProfile: vi.fn(async () => ({ ...profileView(), version: 2, revision: 2 })),
+  } as unknown as AdminApi;
+  const user = userEvent.setup();
+  render(<ProfileWorkspace api={api} />);
+  await user.click(await screen.findByRole("button", { name: "Edit Old" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit Old" });
+  const intro = within(dialog).getByRole("textbox", { name: "Introduction (optional)" });
+  await user.type(intro, "Welcome to Acme SSO.");
+  expect(within(dialog).getByText("20 / 2000 characters")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Save profile" }));
+  await waitFor(() => expect(api.updateProfile).toHaveBeenCalled());
+  const policy = vi.mocked(api.updateProfile).mock.calls[0][4] as { branding: Record<string, unknown> };
+  expect(policy.branding.introduction).toBe("Welcome to Acme SSO.");
+});

@@ -12,7 +12,7 @@ export type SetupStatus =
   | "FAILED";
 
 /** The only public purposes emitted by the backend. */
-export type SetupLinkPurpose = "CREATE" | "ROTATE_CREDENTIALS" | "MAINTAIN";
+export type SetupLinkPurpose = "CREATE" | "ROTATE_CREDENTIALS" | "MAINTAIN" | "PROVISION";
 
 export type MaintenanceCapability = "CREDENTIAL_ROTATION" | "ENDPOINTS" | "DISPLAY_NAME" |
   "PROFILE_MAPPINGS" | "CERTIFICATE_ADD" | "CERTIFICATE_REPLACE" | "CERTIFICATE_RETIRE";
@@ -44,7 +44,8 @@ export type SetupContext = {
   testUrl?: string;
   testReauthUrl?: string;
   redirectUri?: string;
-  branding?: { name: string; logoAssetId?: string | null; accent?: string; headerColor?: string | null; welcomeHeading?: string | null; welcomeText?: string | null };
+  branding?: { name: string; logoAssetId?: string | null; accent?: string; headerColor?: string | null;
+    welcomeHeading?: string | null; welcomeText?: string | null; introduction?: string | null };
   mappingRules?: MappingRule[];
   defaultMappingTargets?: string[];
   maintenanceCapabilities?: MaintenanceCapability[];
@@ -53,7 +54,16 @@ export type SetupContext = {
   allowedOidcAuthMethods?: OidcAuthMethod[];
   requiredClaimsPassed?: boolean | null;
   requiredClaimDiagnostics?: ClaimDiagnostic[];
+  provisioningOffered?: boolean;
+  provisioningEnabled?: boolean;
+  /** The issuer's display name for a new connection, and whether it is a login-page button. */
+  connectionDisplayName?: string | null;
+  showOnLoginPage?: boolean;
+  /** The SCIM token scopes offered, such as get:users. */
+  provisioningScopes?: string[];
 };
+
+export type ProvisioningIssued = { connectionId: string; scimBaseUrl: string; token: string; expiresAt: number };
 
 export type OidcAuthMethod = "client_secret_post" | "client_secret_basic" | "client_secret_jwt" | "private_key_jwt";
 export type MappingRule = { id: string; label: string; target: string; required: boolean; sourceEditable: boolean;
@@ -131,7 +141,6 @@ export type CredentialRotationRequest = {
 /** Explicit public boundary; arbitrary Keycloak configuration keys are not representable. */
 export type DraftRequest = {
   providerType: "saml" | "oidc";
-  displayName?: string;
   saml?: SamlConfigurationRequest;
   oidc?: OidcConfigurationRequest;
   rotation?: CredentialRotationRequest;
@@ -156,7 +165,6 @@ export type TestResult = {
 };
 
 export type ActivationRequest = {
-  hideOnLogin: boolean;
   acceptUntestedRisk: boolean;
 };
 
@@ -384,6 +392,10 @@ export class IdpSetupClient {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  turnOnProvisioning(): Promise<ProvisioningIssued> {
+    return this.#request<ProvisioningIssued>("/provisioning", { method: "POST", cache: "no-store" });
   }
 
   async cancel(): Promise<void> {

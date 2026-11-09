@@ -31,6 +31,8 @@ import { providerTypeLabel } from "./format";
 import { loadAllPages } from "./pagination";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
+import { ProvisioningScopesPicker } from "./ProvisioningScopesPicker";
+import { DEFAULT_PROVISIONING_SCOPES, hasUserScope } from "./provisioningScopes";
 import {
   OrganizationPicker,
   OrganizationSelect,
@@ -114,6 +116,7 @@ export function CreateLinkModal({
   organizations,
   organizationsEnabled = true,
   allowRealmWide = false,
+  provisioningAvailable = false,
   realmSelector,
   onCreated,
   onClose,
@@ -125,6 +128,7 @@ export function CreateLinkModal({
   organizations: OrganizationSummary[];
   organizationsEnabled?: boolean;
   allowRealmWide?: boolean;
+  provisioningAvailable?: boolean;
   realmSelector?: ReactNode;
   onCreated: (link: SetupLink) => void;
   onClose: () => void;
@@ -153,7 +157,17 @@ export function CreateLinkModal({
     items: OrganizationSummary[];
   }>();
   const [expiryDays, setExpiryDays] = useState("7");
+  const expirySeconds = Math.round(Number(expiryDays) * 86400);
+  const validExpiry = Number.isFinite(expirySeconds) && expirySeconds >= 1 && Number(expiryDays) <= MAX_EXPIRY_DAYS;
   const [requireTwoSuccessfulTests, setRequireTwoSuccessfulTests] = useState(false);
+  const [includeProvisioning, setIncludeProvisioning] = useState(false);
+  const [provisioningScopes, setProvisioningScopes] = useState<string[]>(DEFAULT_PROVISIONING_SCOPES);
+  // Like Auth0's ticket, the issuer names a new connection and decides whether it is a login-page button.
+  const [connectionDisplayName, setConnectionDisplayName] = useState("");
+  const [showOnLoginPage, setShowOnLoginPage] = useState(false);
+  const [scopesError, setScopesError] = useState<string>();
+  const [tokenDays, setTokenDays] = useState("365");
+  const [tokenDaysError, setTokenDaysError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -185,6 +199,9 @@ export function CreateLinkModal({
 
   const isRotation = purpose === "ROTATE_CREDENTIALS";
   const isMaintenance = purpose === "MAINTAIN";
+  // Adding provisioning leaves single sign-on untouched, so, like rotation, it needs no setup profile rules.
+  const isProvision = purpose === "PROVISION";
+  const skipsRules = isRotation || isProvision;
   const targetsExisting = purpose !== "CREATE";
   const orgScoped = organizationId.length > 0 && organizationId !== UNSCOPED;
   const organizationIds = useMemo(
@@ -195,6 +212,10 @@ export function CreateLinkModal({
     [orgScoped, targetsExisting, organizationId, additionalOrganizationIds],
   );
   const shared = organizationIds.length > 1;
+  // Offered on new connections for one organization or for the realm; never on shared connections.
+  const realmConnection = allowRealmWide && organizationId === UNSCOPED;
+  const provisioningShown = provisioningAvailable
+    && ((purpose === "CREATE" && (organizationIds.length === 1 || realmConnection)) || isProvision);
   const organizationContext = JSON.stringify(organizationIds);
   const organizationRequest = useMemo(
     () =>
@@ -269,9 +290,13 @@ export function CreateLinkModal({
     expiryDays,
     requireTwoSuccessfulTests,
   ]);
+  const canRequestPreview = Boolean(organizationId && !skipsRules && validExpiry
+    && (isMaintenance ? selectedTarget : providerTypes.length > 0)
+    && (profileId ? selectedProfile && api.previewProfile : !isMaintenance && canPreviewDefault));
+  const checkingRules = canRequestPreview && !previewError && (!preview || readyContext !== issuanceContext);
   // Keep the summary mounted during refreshes, but only a fresh preview may authorize issuance.
   const displayedPreview =
-    !isRotation && ruleSummary?.api === api && ruleSummary.context === ruleContext
+    !skipsRules && ruleSummary?.api === api && ruleSummary.context === ruleContext
       ? ruleSummary.value
       : undefined;
   const unavailableCapabilities =
@@ -290,30 +315,14 @@ export function CreateLinkModal({
     const version = ++previewVersion.current;
     setPreview(undefined);
     setPreviewError(undefined);
-    if (
-      (!profileId && (!canPreviewDefault || isMaintenance)) ||
-      (profileId && !api.previewProfile) ||
-      isRotation ||
-      !organizationId ||
-      (isMaintenance && !selectedTarget)
-    )
-      return;
+    if (!canRequestPreview) return;
     const selected = selectedProfile;
-    if (profileId && !selected) return;
-    const days = Number(expiryDays);
-    if (
-      !Number.isFinite(days) ||
-      Math.round(days * 86400) < 1 ||
-      days > MAX_EXPIRY_DAYS ||
-      (!isMaintenance && !providerTypes.length)
-    )
-      return;
     const request = {
       purpose: isMaintenance ? ("MAINTAIN" as const) : ("CREATE" as const),
       ...organizationRequest,
       ...(selected ? { revision: selected.revision } : {}),
       protocols: (isMaintenance ? [selectedTarget!.providerType] : providerTypes) as Protocol[],
-      ttlSeconds: Math.round(days * 86400),
+      ttlSeconds: expirySeconds,
       requireTwoSuccessfulTests: isMaintenance || requireTwoSuccessfulTests,
     };
     const context = ruleContext;
@@ -389,17 +398,12 @@ export function CreateLinkModal({
     issuanceContext,
     organizationContext,
     organizationRequest,
-    organizationId,
-    orgScoped,
-    isRotation,
+    canRequestPreview,
     isMaintenance,
     selectedTarget,
     providerTypes,
-    expiryDays,
+    expirySeconds,
     requireTwoSuccessfulTests,
-    canPreviewDefault,
-    purpose,
-    targetId,
   ]);
 
   useEffect(() => {
@@ -457,21 +461,24 @@ export function CreateLinkModal({
   }, [api, isMaintenance, targetId, organizationId, orgScoped]);
 
   const fields: FieldErrors = {};
-  const expirySeconds = Math.round(Number(expiryDays) * 86400);
-  if (
-    !Number.isFinite(Number(expiryDays)) ||
-    expirySeconds < 1 ||
-    Number(expiryDays) > MAX_EXPIRY_DAYS
-  )
+  if (!validExpiry)
     fields["expiry-days"] =
       "Expiry must be at least 1 second and at most 30 days. Fractional days such as 0.5 are allowed.";
   if (!organizationId || (!orgScoped && !allowRealmWide))
     fields.organization = "Select an available organization or realm association.";
   if (targetsExisting && !targetId) fields["target-idp"] = "Select the existing identity provider.";
+  const trimmedDisplayName = connectionDisplayName.trim();
+  const plainText = [...trimmedDisplayName].every((c) => c >= " " && c !== "\u007f" && c !== "<" && c !== ">");
+  if (!targetsExisting && (trimmedDisplayName.length > 80 || !plainText))
+    fields["connection-display-name"] = "Use up to 80 characters of plain text, without < or >.";
+  if (isProvision && selectedTarget?.provisioned)
+    fields["target-idp"] = "Provisioning is already on for this connection. Rotate or revoke its token in the provisioning panel.";
+  if (isProvision && targetOrganizationIds.length > 1)
+    fields["target-idp"] = "Provisioning is available for realm connections and connections linked to one organization.";
   if (!targetsExisting && !providerTypes.length)
     fields["provider-types"] = "Select at least one provider type.";
   if (
-    !isRotation &&
+    !skipsRules &&
     (profileId || canPreviewDefault || isMaintenance) &&
     (!preview || readyContext !== issuanceContext || (profileId && preview.profileId !== profileId))
   )
@@ -499,10 +506,10 @@ export function CreateLinkModal({
   }
   if (organizationIds.length > MAX_LINK_ORGANIZATIONS)
     fields.organization = "Select at most 50 organizations (plugin limit).";
-  if (!isRotation && preview?.policy.maxTtlSeconds && expirySeconds > preview.policy.maxTtlSeconds)
+  if (!skipsRules && preview?.policy.maxTtlSeconds && expirySeconds > preview.policy.maxTtlSeconds)
     fields["expiry-days"] =
       `This profile allows a maximum lifetime of ${preview.policy.maxTtlSeconds / 86400} days.`;
-  if (!isRotation && previewError) fields.profile = previewError;
+  if (!skipsRules && previewError) fields.profile = previewError;
   if (
     !targetsExisting &&
     preview &&
@@ -512,14 +519,14 @@ export function CreateLinkModal({
   )
     fields["provider-types"] = "Select only the protocols allowed by the saved profile.";
   if (
-    !isRotation &&
+    !skipsRules &&
     preview?.policy.requireTwoSuccessfulTests &&
     !isMaintenance &&
     !requireTwoSuccessfulTests
   )
     fields["require-two-successful-tests"] = "This profile requires two successful sign-in tests.";
   if (
-    !isRotation &&
+    !skipsRules &&
     displayedPreview &&
     (displayedPreview.policy.domains.verificationRequired ||
       displayedPreview.policy.domains.routingPublicationAllowed)
@@ -536,7 +543,19 @@ export function CreateLinkModal({
   const submit = async () => {
     setError(undefined);
     if (!validation.validate()) return;
-    const days = Number(expiryDays);
+    const lifetime = Number(tokenDays);
+    const provisioning = provisioningShown && (includeProvisioning || isProvision);
+    if (provisioning && !(Number.isInteger(lifetime) && lifetime >= 1 && lifetime <= 366)) {
+      setTokenDaysError("Enter a whole number of days from 1 to 366.");
+      return;
+    }
+    setTokenDaysError(undefined);
+    if (provisioning && !hasUserScope(provisioningScopes)) {
+      setScopesError("Allow at least one operation on users.");
+      return;
+    }
+    setScopesError(undefined);
+    const offer = { scopes: [...provisioningScopes].sort(), tokenLifetimeDays: lifetime };
 
     setBusy(true);
     try {
@@ -546,14 +565,21 @@ export function CreateLinkModal({
             targetIdentityProviderId: targetId,
             profileId: preview!.profileId!,
             profileRevision: preview!.profileRevision,
-            expirationSeconds: Math.round(days * 86400),
+            expirationSeconds: expirySeconds,
             requireTwoSuccessfulTests: true,
           })
+        : isProvision
+          ? await api.createLink({
+              purpose: "PROVISION",
+              targetIdentityProviderId: targetId,
+              expirationSeconds: expirySeconds,
+              provisioning: offer,
+            })
         : isRotation
           ? await api.createLink({
               purpose: "ROTATE_CREDENTIALS",
               targetIdentityProviderId: targetId,
-              expirationSeconds: Math.round(days * 86400),
+              expirationSeconds: expirySeconds,
               requireTwoSuccessfulTests,
             })
           : await api.createLink({
@@ -564,9 +590,12 @@ export function CreateLinkModal({
                   }
                 : {}),
               ...organizationRequest,
+              ...(trimmedDisplayName ? { connectionDisplayName: trimmedDisplayName } : {}),
+              showOnLoginPage,
               allowedProviderTypes: providerTypes,
-              expirationSeconds: Math.round(days * 86400),
+              expirationSeconds: expirySeconds,
               requireTwoSuccessfulTests,
+              ...(provisioning ? { provisioning: offer } : {}),
             });
       onCreated(link);
     } catch (e) {
@@ -589,7 +618,9 @@ export function CreateLinkModal({
         if (!busy) onClose();
       }}
       actions={[
-        <Button key="create" variant="primary" onClick={submit} isLoading={busy} isDisabled={busy}>
+        <Button key="create" variant="primary" aria-label="Create" onClick={submit}
+          isLoading={busy || checkingRules} isDisabled={busy || checkingRules}
+          spinnerAriaValueText={checkingRules ? "Checking link rules" : "Creating setup link"}>
           Create
         </Button>,
         <Button key="cancel" variant="link" onClick={onClose} isDisabled={busy}>
@@ -737,9 +768,45 @@ export function CreateLinkModal({
               </section>
             )}
           </section>
+          {provisioningShown && (
+            <section className="sso-link-section" aria-labelledby="link-provisioning-heading">
+              <h3 id="link-provisioning-heading">Provisioning</h3>
+              {isProvision ? (
+                <p className="sso-help-text">
+                  The customer gets a SCIM address and a one-time token for this connection. Its single sign-on
+                  settings stay unchanged. The token can manage only accounts it creates or adopts (people who
+                  already sign in through this connection) and groups it creates.
+                </p>
+              ) : (
+              <FormGroup fieldId="include-provisioning">
+                <div className="sso-test-requirement">
+                  <Checkbox id="include-provisioning" label="Include provisioning" isChecked={includeProvisioning}
+                    onChange={(_event, checked) => setIncludeProvisioning(checked)} />
+                  <ContextHelp label="provisioning">
+                    After single sign-on is active, the customer can get a SCIM address and a one-time token
+                    so their directory keeps users in sync. The token can manage only accounts it creates or
+                    adopts{realmConnection ? " for this realm connection, and the top-level groups it creates." : " in this organization, and groups it creates."}
+                  </ContextHelp>
+                </div>
+              </FormGroup>
+              )}
+              {(includeProvisioning || isProvision) && (
+                <>
+                  <ProvisioningScopesPicker scopes={provisioningScopes} error={scopesError}
+                    onChange={(scopes) => { setProvisioningScopes(scopes); setScopesError(undefined); }} />
+                  <FormGroup label="Token lifetime (days)" fieldId="provisioning-token-days">
+                    <TextInput id="provisioning-token-days" type="number" min={1} max={366} value={tokenDays}
+                      validated={tokenDaysError ? "error" : "default"} aria-invalid={Boolean(tokenDaysError)}
+                      onChange={(_event, value) => setTokenDays(value)} />
+                    {tokenDaysError && <p className="pf-v5-c-form__helper-text pf-m-error" role="alert">{tokenDaysError}</p>}
+                  </FormGroup>
+                </>
+              )}
+            </section>
+          )}
           <section className="sso-link-section" aria-labelledby="link-requirements-heading">
             <h3 id="link-requirements-heading">Link requirements</h3>
-            <FormGroup fieldId="require-two-successful-tests">
+            {!isProvision && <FormGroup fieldId="require-two-successful-tests">
               <div className="sso-test-requirement">
                 <Checkbox
                   {...validation.props("require-two-successful-tests")}
@@ -756,7 +823,7 @@ export function CreateLinkModal({
                 </ContextHelp>
               </div>
               <OwnerFieldError id="require-two-successful-tests" errors={validation.errors} />
-            </FormGroup>
+            </FormGroup>}
             <FormGroup
               label="Expires after (days)"
               fieldId="expiry-days"
@@ -835,6 +902,39 @@ export function CreateLinkModal({
                     />
                   ))}
                 </FormGroup>
+                <FormGroup
+                  label="Connection display name"
+                  fieldId="connection-display-name"
+                  labelIcon={
+                    <ContextHelp label="connection display name">
+                      The name people see on the login button and in Keycloak. For a connection linked to one
+                      organization, leaving it blank uses the organization's name.
+                    </ContextHelp>
+                  }
+                >
+                  <TextInput
+                    {...validation.props("connection-display-name")}
+                    value={connectionDisplayName}
+                    placeholder={orgScoped && !shared ? "Organization name" : "Keycloak default"}
+                    onChange={(_e, value) => setConnectionDisplayName(value)}
+                  />
+                  <OwnerFieldError id="connection-display-name" errors={validation.errors} />
+                </FormGroup>
+                <FormGroup fieldId="show-on-login-page">
+                  <div className="sso-test-requirement">
+                    <Checkbox
+                      id="show-on-login-page"
+                      label="Show as a button on the login page"
+                      isChecked={showOnLoginPage}
+                      onChange={(_e, checked) => setShowOnLoginPage(checked)}
+                    />
+                    <ContextHelp label="login-page button">
+                      Off by default, as in Auth0: people then reach the connection through your application or
+                      organization sign-in. For an organization connection, the button is available once Keycloak
+                      knows the organization. The customer cannot change this.
+                    </ContextHelp>
+                  </div>
+                </FormGroup>
               </>
             )}
 
@@ -856,16 +956,17 @@ export function CreateLinkModal({
                   aria-label="Allowed updates"
                   value={purpose}
                   onChange={(_event, value) =>
-                    setPurpose(value as "ROTATE_CREDENTIALS" | "MAINTAIN")
+                    setPurpose(value as "ROTATE_CREDENTIALS" | "MAINTAIN" | "PROVISION")
                   }
                 >
                   <FormSelectOption value="ROTATE_CREDENTIALS" label="Credential only" />
                   <FormSelectOption value="MAINTAIN" label="Changes allowed by a setup profile" />
+                  {provisioningAvailable && <FormSelectOption value="PROVISION" label="Add provisioning" />}
                 </FormSelect>
               </FormGroup>
             )}
 
-            {!isRotation &&
+            {!skipsRules &&
               organizationId &&
               (profiles.length > 0 || isMaintenance || canPreviewDefault) && (
                 <FormGroup
@@ -916,23 +1017,19 @@ export function CreateLinkModal({
               )}
             {!(
               organizationId &&
-              !isRotation &&
+              !skipsRules &&
               (profiles.length > 0 || isMaintenance || canPreviewDefault)
             ) && <span id="profile" tabIndex={-1} />}
             <OwnerFieldError id="profile" errors={validation.errors} />
             {previewError && <Alert variant="warning" isInline title={previewError} role="alert" />}
-            {!isRotation &&
-              organizationId &&
-              (profileId || (!isMaintenance && canPreviewDefault)) &&
-              !displayedPreview &&
-              !previewError && (
+            {checkingRules && !displayedPreview && (
                 <p role="status" aria-live="polite">
                   Loading link rules…
                 </p>
               )}
             {displayedPreview && (
               <Alert
-                aria-busy={!preview}
+                aria-busy={checkingRules}
                 variant="info"
                 isInline
                 title={`${displayedPreview.policy.branding.name} · ${displayedPreview.profileId ? `revision ${displayedPreview.profileRevision}` : "standard rules"}`}

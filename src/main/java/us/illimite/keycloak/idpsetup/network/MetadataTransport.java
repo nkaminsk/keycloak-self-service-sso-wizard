@@ -86,8 +86,7 @@ public final class MetadataTransport {
                 throw failure("metadata_fetch_timeout", Status.BAD_GATEWAY);
             throw failure("metadata_fetch_failed", Status.BAD_GATEWAY);
         } finally {
-            pending.cancel(true);
-            HttpRequestCancellation.abort(active.get());
+            if (pending.cancel(true)) HttpRequestCancellation.abort(active.get());
         }
     }
 

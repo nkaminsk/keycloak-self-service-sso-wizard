@@ -10,7 +10,7 @@ export type SetupStatus =
   | "EXPIRED"
   | "FAILED";
 
-export type SetupLinkPurpose = "CREATE" | "ROTATE_CREDENTIALS" | "MAINTAIN";
+export type SetupLinkPurpose = "CREATE" | "ROTATE_CREDENTIALS" | "MAINTAIN" | "PROVISION";
 export type WorkspacePage<T> = { items: T[]; total: number; first: number; max: number };
 export type WorkspaceRealm = { id: string; name: string; displayName: string | null };
 export type WorkspaceOrganization = { id: string; name: string | null; alias: string | null; realm: WorkspaceRealm };
@@ -52,6 +52,12 @@ export type TargetInspection = {
 /** Redacted link representation. The raw URL appears only in the create response. */
 export type SetupLink = {
   id: string;
+  provisioningOffered?: boolean;
+  provisioningEnabled?: boolean;
+  /** Offered SCIM token scopes, such as get:users. */
+  provisioningScopes?: string[];
+  connectionDisplayName?: string | null;
+  showOnLoginPage?: boolean;
   profileId?: string;
   profileRevision?: number;
   requireTwoSuccessfulTests?: boolean;
@@ -76,7 +82,14 @@ export type SetupLink = {
 };
 
 /** Public link-creation boundary; aliases never carry target authority. */
+/** Auth0-style token scopes (get|post|put|patch|delete : users|groups) and a lifetime of 1 to 366 days. */
+export type ProvisioningOffer = { scopes: string[]; tokenLifetimeDays: number };
 export type CreateLinkRequest = {
+  provisioning?: ProvisioningOffer;
+  /** New connections: the issuer's display name (defaults to the single organization's name). */
+  connectionDisplayName?: string;
+  /** New connections: show as a login-page button (default off, like Auth0). */
+  showOnLoginPage?: boolean;
   profileId?: string;
   profileRevision?: number;
   requireTwoSuccessfulTests?: boolean;
@@ -102,11 +115,14 @@ export type IdentityProviderTargetSummary = {
   providerType: string;
   organizationId?: string;
   organizationIds?: string[];
+  /** Provisioning is already on (or being set up) for this connection. */
+  provisioned?: boolean;
 };
 
 export type ConnectionSummary = {
   id: string; alias: string; displayName?: string; providerType: string;
   organizationIds: string[]; shared: boolean; updateAllowed: boolean; enabled: boolean; linkOrganizationsAllowed?: boolean;
+  provisioningState?: string | null; provisioningTokenExpiresAt?: number | null;
 };
 export type ConnectionQuery = { organizationId?: string; realmOnly?: boolean; search?: string; first?: number; max?: number };
 export type PagedConnections = { items: ConnectionSummary[]; total: number; first: number; max: number };
@@ -141,7 +157,16 @@ export type SetupPolicy = {
   allowDraftCorrections: boolean;
   mappings: MappingRule[];
   additionalMappings?: MappingRule[];
-  branding: { name: string; logoAssetId: string | null; accent: string; headerColor?: string | null; welcomeHeading?: string | null; welcomeText?: string | null };
+  branding: {
+    name: string;
+    logoAssetId: string | null;
+    accent: string;
+    headerColor?: string | null;
+    welcomeHeading?: string | null;
+    welcomeText?: string | null;
+    /** Optional plain text shown before setup starts. */
+    introduction?: string | null;
+  };
   completion: { supportUrl: string | null; returnUrl: string | null };
   maintenanceCapabilities: MaintenanceCapability[];
   domains: { verificationRequired: boolean; routingPublicationAllowed: boolean };

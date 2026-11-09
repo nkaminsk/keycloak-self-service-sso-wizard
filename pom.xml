@@ -122,6 +122,25 @@
             <artifactId>jackson-annotations</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- Bundled provisioning (addons/scim) compiles against the server's native SCIM modules. -->
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-scim-core</artifactId>
+            <version>${keycloak.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-scim-model</artifactId>
+            <version>${keycloak.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.keycloak</groupId>
+            <artifactId>keycloak-scim-services</artifactId>
+            <version>${keycloak.version}</version>
+            <scope>provided</scope>
+        </dependency>
 
         <!-- ===================== Test ===================== -->
         <dependency>
@@ -161,12 +180,40 @@
                 <targetPath>META-INF</targetPath>
                 <includes><include>LICENSE</include></includes>
             </resource>
+            <!-- Bundled provisioning add-on. Its factories are listed in this module's service files and stay
+                 unsupported unless KC_IDP_SETUP_PROVISIONING_ENABLED=true. -->
+            <resource>
+                <directory>addons/scim/src/main/resources</directory>
+                <excludes>
+                    <exclude>META-INF/services/**</exclude>
+                    <exclude>META-INF/beans.xml</exclude>
+                </excludes>
+            </resource>
         </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>${maven.compiler.plugin.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions>
+                    <execution>
+                        <id>bundle-provisioning-sources</id>
+                        <phase>generate-sources</phase>
+                        <goals><goal>add-source</goal></goals>
+                        <configuration><sources><source>addons/scim/src/main/java</source></sources></configuration>
+                    </execution>
+                    <execution>
+                        <id>bundle-provisioning-tests</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>add-test-source</goal></goals>
+                        <configuration><sources><source>addons/scim/src/test/java</source></sources></configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -181,6 +228,7 @@
                 <configuration>
                     <environmentVariables>
                         <KC_IDP_SETUP_DEVELOPMENT_MODE>true</KC_IDP_SETUP_DEVELOPMENT_MODE>
+                        <KC_SCIM_PROVISIONING_DEVELOPMENT_MODE>true</KC_SCIM_PROVISIONING_DEVELOPMENT_MODE>
                     </environmentVariables>
                     <systemPropertyVariables>
                         <keycloak.version>${keycloak.version}</keycloak.version>

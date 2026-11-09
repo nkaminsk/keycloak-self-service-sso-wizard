@@ -29,7 +29,7 @@ public class OutboxCapacityTest {
                 IntegrationEvent.Status.ACTIVE,1,1,time);
     }
     static WebhookTargetEntity target(String id) {
-        var row = new WebhookTargetEntity(); row.id=id; row.realmId="realm"; row.realmWide=true;
+        var row = new WebhookTargetEntity(); row.id=id; row.realmId="realm";
         row.targetUrl="http://127.0.0.1/hook"; row.approvedOrigin="http://127.0.0.1";
         row.keyCiphertext="cipher"; row.enabled=true; row.revision=1; return row;
     }
@@ -68,6 +68,16 @@ public class OutboxCapacityTest {
     }
     @SuppressWarnings("unchecked") private static <T>T proxy(Class<T> type,java.lang.reflect.InvocationHandler handler) {
         return (T)java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},handler);
+    }
+    /** The realm's notification target is the one without an organization; there is no separate realm-wide flag. */
+    @Test public void onlyTargetsWithoutAnOrganizationReceiveRealmDeliveries() {
+        try(var factory=database(); var em=factory.createEntityManager()) {
+            em.getTransaction().begin();
+            em.persist(target("realm-hook"));
+            var scoped=target("org-hook"); scoped.organizationId="org"; em.persist(scoped);
+            new OutboxService(new OutboxEventRepository(em)).record(event("event",1)); em.getTransaction().commit();
+            assertEquals(java.util.List.of("realm-hook"),em.createQuery("select d.webhookId from WebhookDeliveryEntity d",String.class).getResultList());
+        }
     }
     @Test public void expiredPendingWorkCannotBeClaimedBeforeCleanupRuns() {
         try(var factory=database(); var em=factory.createEntityManager()) {

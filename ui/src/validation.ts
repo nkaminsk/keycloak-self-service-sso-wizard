@@ -90,11 +90,9 @@ export function displayNameError(value: string): string | undefined {
 }
 
 export function validateIdentityProviderStep(data: WizardData): FieldErrors {
-  const errors = data.providerType === "oidc"
+  return data.providerType === "oidc"
     ? validateOidcStep(data)
     : validateSamlStep(data);
-  const nameError = displayNameError(data.displayName ?? "");
-  return nameError ? { ...errors, displayName: nameError } : errors;
 }
 
 function validateSamlStep(data: WizardData): FieldErrors {

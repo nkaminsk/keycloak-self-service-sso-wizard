@@ -20,6 +20,7 @@ ARG KEYCLOAK_HTTP_RELATIVE_PATH=/
 ARG KEYCLOAK_DB=postgres
 ARG KEYCLOAK_FEATURES=organization,admin-fine-grained-authz:v2
 ARG PROVIDER_VERSION=1.0.0-SNAPSHOT
+ARG IDP_SETUP_PROVISIONING=false
 
 COPY target/keycloak-self-service-sso-wizard-${PROVIDER_VERSION}.jar /opt/keycloak/providers/keycloak-self-service-sso-wizard.jar
 
@@ -30,6 +31,7 @@ ENV KC_DB=${KEYCLOAK_DB} \
     KC_HTTP_RELATIVE_PATH=${KEYCLOAK_HTTP_RELATIVE_PATH} \
     KC_HEALTH_ENABLED=true \
     KC_METRICS_ENABLED=true \
-    KC_FEATURES=${KEYCLOAK_FEATURES}
+    KC_FEATURES=${KEYCLOAK_FEATURES} \
+    KC_IDP_SETUP_PROVISIONING_ENABLED=${IDP_SETUP_PROVISIONING}
 
 RUN /opt/keycloak/bin/kc.sh build

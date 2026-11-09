@@ -13,4 +13,15 @@ public record IdentityProviderConnectionSummary(
         boolean shared,
         boolean updateAllowed,
         boolean enabled,
-        boolean linkOrganizationsAllowed) {}
+        boolean linkOrganizationsAllowed,
+        String provisioningState,
+        Long provisioningTokenExpiresAt) {
+
+    /** A connection summary without provisioning details (provisioning off or never set up). */
+    public IdentityProviderConnectionSummary(String id, String alias, String displayName, String providerType,
+            List<String> organizationIds, boolean shared, boolean updateAllowed, boolean enabled,
+            boolean linkOrganizationsAllowed) {
+        this(id, alias, displayName, providerType, organizationIds, shared, updateAllowed, enabled,
+                linkOrganizationsAllowed, null, null);
+    }
+}

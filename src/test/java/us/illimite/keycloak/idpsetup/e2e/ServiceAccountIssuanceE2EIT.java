@@ -124,7 +124,7 @@ public class ServiceAccountIssuanceE2EIT {
                 "clientId", name, "enabled", true, "publicClient", false, "secret", secret,
                 "serviceAccountsEnabled", true, "standardFlowEnabled", false,
                 "directAccessGrantsEnabled", false, "fullScopeAllowed", false, "protocol", "openid-connect",
-                "defaultClientScopes", List.of("roles")))));
+                "defaultClientScopes", List.of("roles", "kc-admin-api")))));
         String clientId = rest.get(api + "/clients?clientId=" + name, admin).json().get(0).path("id").asText();
         var serviceUser = rest.get(api + "/clients/" + clientId + "/service-account-user", admin); status(200, serviceUser);
         String userId = serviceUser.json().path("id").asText();
@@ -154,16 +154,21 @@ public class ServiceAccountIssuanceE2EIT {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(BodyPublishers.ofString(Rest.formEncode(Map.of("grant_type", "client_credentials", "client_id", name, "client_secret", secret)))).build());
         assertEquals("Client credentials grant", 200, token.status);
-        if (pluginRole) {
-            try {
-                var claims = new com.fasterxml.jackson.databind.ObjectMapper().readTree(java.util.Base64.getUrlDecoder()
-                        .decode(token.json().path("access_token").asText().split("\\.")[1]));
-                assertEquals("Native token subject", userId, claims.path("sub").asText());
-                assertTrue("Native token must include plugin realm role; realm_access=" + claims.path("realm_access"),
-                        claims.path("realm_access").path("roles").toString().contains("manage-idp-setup-links"));
-            } catch (java.io.IOException invalid) { throw new AssertionError(invalid); }
-        }
-        return new Issuer(token.json().path("access_token").asText(), userId);
+        String accessToken = token.json().path("access_token").asText();
+        try {
+            var claims = new com.fasterxml.jackson.databind.ObjectMapper().readTree(java.util.Base64.getUrlDecoder()
+                    .decode(accessToken.split("\\.")[1]));
+            assertEquals("Native token subject", userId, claims.path("sub").asText());
+            assertTrue("Native Admin API scope is required", List.of(claims.path("scope").asText().split(" ")).contains("kc-admin-api"));
+            String expectedAudience = container.baseUrl() + api;
+            var audience = claims.path("aud");
+            assertTrue("Native Admin API audience is required", audience.isArray()
+                    ? java.util.stream.StreamSupport.stream(audience.spliterator(), false).anyMatch(value -> expectedAudience.equals(value.asText()))
+                    : expectedAudience.equals(audience.asText()));
+            if (pluginRole) assertTrue("Native token must include plugin realm role",
+                    claims.path("realm_access").path("roles").toString().contains("manage-idp-setup-links"));
+        } catch (java.io.IOException invalid) { throw new AssertionError(invalid); }
+        return new Issuer(accessToken, userId);
     }
 
     private static String organization(String name) {

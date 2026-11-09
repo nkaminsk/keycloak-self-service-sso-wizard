@@ -70,6 +70,31 @@ public class IdentityProviderSetupLinkEntity {
 
     @Column(name = "REQUIRE_TWO_SUCCESSFUL_TESTS", nullable = false)
     private boolean requireTwoSuccessfulTests;
+    @Column(name = "PROVISIONING_OFFERED", nullable = false)
+    private boolean provisioningOffered;
+    /** The offered SCIM token scopes, canonical; empty unless provisioning is offered. */
+    @Column(name = "PROVISIONING_SCOPES", length = 160)
+    private String provisioningScopes;
+    @Column(name = "PROVISIONING_TOKEN_DAYS")
+    private Integer provisioningTokenDays;
+    @Column(name = "PROVISIONING_CONNECTION_ID", length = 36)
+    private String provisioningConnectionId;
+    public boolean isProvisioningOffered() { return provisioningOffered; }
+    public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    @Column(name = "CONNECTION_DISPLAY_NAME", length = 80)
+    private String connectionDisplayName;
+    @Column(name = "SHOW_ON_LOGIN", nullable = false)
+    private boolean showOnLogin;
+    public String getConnectionDisplayName() { return connectionDisplayName; }
+    public void setConnectionDisplayName(String value) { connectionDisplayName = value; }
+    public boolean isShowOnLogin() { return showOnLogin; }
+    public void setShowOnLogin(boolean value) { showOnLogin = value; }
+    public String getProvisioningScopes() { return provisioningScopes; }
+    public void setProvisioningScopes(String value) { provisioningScopes = value; }
+    public Integer getProvisioningTokenDays() { return provisioningTokenDays; }
+    public void setProvisioningTokenDays(Integer value) { provisioningTokenDays = value; }
+    public String getProvisioningConnectionId() { return provisioningConnectionId; }
+    public void setProvisioningConnectionId(String value) { provisioningConnectionId = value; }
     @Column(name = "PROFILE_ID", length = 36)
     private String profileId;
     @Column(name = "PROFILE_REVISION")

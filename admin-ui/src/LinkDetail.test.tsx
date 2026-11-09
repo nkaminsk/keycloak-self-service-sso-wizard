@@ -14,7 +14,7 @@ function show(overrides: Partial<SetupLink>) {
   }} />);
 }
 
-it.each(["ROTATE_CREDENTIALS", "MAINTAIN"] as const)("opens the live target after %s completes", purpose => {
+it.each(["ROTATE_CREDENTIALS", "MAINTAIN", "PROVISION"] as const)("opens the live target after %s completes", purpose => {
   show({ purpose, status: "ACTIVATED", targetIdentityProviderAlias: "customer-provider" });
 
   expect(screen.getByRole("link", { name: "Open connection in Keycloak" })).toHaveAttribute("href",

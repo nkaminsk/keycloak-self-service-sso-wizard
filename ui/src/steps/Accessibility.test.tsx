@@ -112,6 +112,6 @@ it.each(["oidc", "saml"] as const)("marks actual %s automatic and manual control
       expect(host.querySelector<HTMLInputElement>(`#${id}`)?.required, id).toBe(true);
     }
     expect(host.querySelector<HTMLInputElement>("#userinfo-url")?.required ?? false).toBe(false);
-    expect(host.querySelector("#display-name")?.closest("details")?.open).toBe(false);
+    expect(host.querySelector("#display-name")).toBeNull();
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });

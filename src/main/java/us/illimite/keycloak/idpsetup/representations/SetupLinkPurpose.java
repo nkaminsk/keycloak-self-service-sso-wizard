@@ -28,7 +28,10 @@ public enum SetupLinkPurpose {
     ROTATE_CREDENTIALS,
 
     /** Frozen, explicitly scoped structural maintenance of an existing organization connection. */
-    MAINTAIN;
+    MAINTAIN,
+
+    /** Add provisioning to an existing, active connection; single sign-on settings are never offered. */
+    PROVISION;
 
     /**
      * Parses the admin request's optional purpose. Stored rows always carry an explicit enum value.

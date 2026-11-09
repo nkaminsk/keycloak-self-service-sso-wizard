@@ -10,6 +10,12 @@ function apiFor(item = event) {
  return { activity: vi.fn().mockResolvedValue({ items: [item], total: 21, first: 0, max: 20 }), activityDetail: vi.fn().mockResolvedValue({ event: item, deliveries: [{ id: "delivery-id", eventId: item.id, webhookId: "destination-id", destinationUrl: "https://hooks.example.com/customer/sso", state: "DELIVERED", attempts: 2, lastHttpStatus: 204, completedAt: 1800000100 }], deliveryCorrelationAvailable: true }) } as unknown as WorkspaceApi;
 }
 afterEach(cleanup);
+it("names provisioning turned on in plain words", async () => {
+ render(<ActivityWorkspace api={apiFor({ ...event, eventType: "PROVISIONING_ENABLED" })} />);
+ const grid = await screen.findByRole("grid", { name: "Setup activity" });
+ expect(within(grid).getByText(/Provisioning turned on/)).toBeInTheDocument();
+ expect(within(grid).queryByText(/PROVISIONING_ENABLED/)).not.toBeInTheDocument();
+});
 it("condenses the selected list while retaining scope, result and timestamp context and restores its columns on close", async () => {
  const item = { ...event, connectionAlias: "Customer SSO" };
  render(<ActivityWorkspace api={apiFor(item)} />);

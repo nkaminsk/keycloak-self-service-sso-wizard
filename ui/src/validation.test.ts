@@ -179,7 +179,6 @@ describe("typed setup payloads", () => {
       {
         ...emptyWizardData,
         providerType: "oidc",
-        displayName: "Acme Login",
         issuer: "https://idp.example.com",
         authorizationUrl: "https://idp.example.com/authorize",
         tokenUrl: "https://idp.example.com/token",
@@ -195,7 +194,6 @@ describe("typed setup payloads", () => {
 
     expect(payload).toEqual({
       providerType: "oidc",
-      displayName: "Acme Login",
       oidc: {
         issuer: "https://idp.example.com",
         authorizationUrl: "https://idp.example.com/authorize",

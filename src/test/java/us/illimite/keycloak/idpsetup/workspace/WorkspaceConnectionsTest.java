@@ -86,7 +86,7 @@ public class WorkspaceConnectionsTest {
                 assertEquals(0, db.factory.getStatistics().getEntityLoadCount());
                 assertEquals(0, db.factory.getStatistics().getCollectionLoadCount());
                 var summary = page.path("items").get(0).path("connection");
-                assertEquals(9, summary.size()); assertFalse(page.toString().contains("private-"));
+                assertEquals(11, summary.size()); assertTrue(summary.path("provisioningState").isNull()); assertFalse(page.toString().contains("private-"));
                 assertFalse(summary.has("config"));
             }
         }
@@ -126,6 +126,33 @@ public class WorkspaceConnectionsTest {
             assertEquals(0, db.factory.getStatistics().getEntityLoadCount());
             assertEquals(0, db.factory.getStatistics().getCollectionLoadCount());
         }
+    }
+
+    @Test
+    public void connectionsCarryProvisioningStateAndTokenExpiryOnlyWhenTheFeatureIsOn() {
+        try (var db = new Database()) {
+            db.realm("a", "alpha");
+            db.connection("provisioned", "a", "acme", "saml", true, Map.of());
+            db.connection("plain", "a", "plain", "oidc", true, Map.of());
+            db.provisioning("scim-old", "a", "provisioned", "DISABLED", 50L);
+            db.provisioning("scim-1", "a", "provisioned", "ACTIVE", 100L);
+            db.credential("current", "scim-1", 1_900_000_000L, false);
+            db.credential("revoked", "scim-1", 2_000_000_000L, true);
+            db.flush();
+            var page = connections(db.provisioningRepository(), null, null, null, false, null, 0, 20);
+            var provisioned = byId(page, "provisioned").path("connection");
+            assertEquals("ACTIVE", provisioned.path("provisioningState").asText());
+            assertEquals(1_900_000_000L, provisioned.path("provisioningTokenExpiresAt").asLong());
+            assertFalse("a provisioned connection cannot be shared", provisioned.path("linkOrganizationsAllowed").asBoolean());
+            assertTrue(byId(page, "plain").path("connection").path("provisioningState").isNull());
+            var off = connections(db.repository, null, null, null, false, null, 0, 20);
+            assertTrue(byId(off, "provisioned").path("connection").path("provisioningState").isNull());
+        }
+    }
+
+    private static JsonNode byId(JsonNode page, String id) {
+        for (JsonNode item : page.path("items")) if (id.equals(item.path("connection").path("id").asText())) return item;
+        throw new AssertionError("missing " + id);
     }
 
     static JsonNode connections(WorkspaceRepository repository, Set<String> realms, String realm, String organization,

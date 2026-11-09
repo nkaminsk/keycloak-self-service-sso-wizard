@@ -8,14 +8,34 @@ import javax.imageio.ImageIO;
 import org.junit.Test;
 
 public class BrandingNavigationTest {
-    @Test public void brandingKeepsFixedAttributionAndPlainBoundedFields() {
-        assertEquals("Powered by SSO Setup Links", SetupBrandingPolicy.ATTRIBUTION);
+    @Test public void brandingAcceptsOnlyPlainBoundedFields() {
         new SetupPolicy.Branding("Acme", null, "#004488");
         for (String name : Set.of("<img src=x>", "bad\nname", "x".repeat(81))) {
             assertThrows(IllegalArgumentException.class, () -> new SetupPolicy.Branding(name, null, "#004488"));
         }
         assertThrows(IllegalArgumentException.class, () -> new SetupPolicy.Branding("Acme", "https://tracker/logo.png", "#004488"));
         assertThrows(IllegalArgumentException.class, () -> new SetupPolicy.Branding("Acme", null, "red; background:url(x)"));
+    }
+
+    /** Auth0's custom introduction: up to 2,000 characters of plain text shown before setup starts. */
+    @Test public void introductionIsBoundedPlainTextWithLineBreaks() {
+        String intro = "Welcome to Acme single sign-on.\n\nQuestions? See https://acme.example/sso-help";
+        assertEquals(intro, new SetupPolicy.Branding("Acme", null, "#004488", intro).introduction());
+        assertNull("optional", new SetupPolicy.Branding("Acme", null, "#004488").introduction());
+        new SetupPolicy.Branding("Acme", null, "#004488", "x".repeat(2000));
+        for (String bad : Set.of("x".repeat(2001), "tab\tseparated", "bell\u0007", " ", "<script>alert(1)</script>")) {
+            assertThrows(bad, IllegalArgumentException.class, () -> new SetupPolicy.Branding("Acme", null, "#004488", bad));
+        }
+        var parsed = SetupPolicy.parse(SetupPolicy.generic().canonicalJson().replace("\"accent\":\"#006D77\"",
+                "\"accent\":\"#006D77\",\"introduction\":\"Hello\\nthere\""));
+        assertEquals("Hello\nthere", parsed.branding().introduction());
+        String generic = SetupPolicy.generic().canonicalJson();
+        assertThrows("unknown branding keys stay refused", IllegalArgumentException.class, () -> SetupPolicy.parse(generic.replace(
+                "\"accent\":\"#006D77\"", "\"accent\":\"#006D77\",\"css\":\"x\"")));
+        assertThrows("introduction must be text", IllegalArgumentException.class, () -> SetupPolicy.parse(generic.replace(
+                "\"accent\":\"#006D77\"", "\"accent\":\"#006D77\",\"introduction\":5")));
+        assertThrows("required branding fields stay required", IllegalArgumentException.class, () -> SetupPolicy.parse(generic.replace(
+                "\"accent\":\"#006D77\"", "\"introduction\":\"Hi\"")));
     }
 
     @Test public void exactOriginsAndNoCapabilityQueryValues() {

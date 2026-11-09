@@ -1,0 +1,65 @@
+package us.illimite.keycloak.scim.provisioning.scim;
+import java.time.Clock;
+import java.util.*;
+import org.keycloak.models.*;
+import org.keycloak.organization.OrganizationProvider;
+import org.keycloak.services.managers.AppAuthManager;
+import org.keycloak.services.managers.AuthenticationManager.AuthResult;
+import org.keycloak.urls.*;
+import org.keycloak.services.Urls;
+import org.keycloak.scim.protocol.response.ErrorResponse;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
+import us.illimite.keycloak.scim.provisioning.*;
+
+/** Fresh request authentication, using native verified bearer authentication or hashed p1 compatibility credentials. */
+public final class OrgScimAuthentication {
+    private OrgScimAuthentication(){}
+    public record Authorized(ProvisioningScope scope,ProvisioningConnectionEntity connection,ProvisioningStore store,ProvisioningNativeAccess nativeAccess,ProvisioningService lifecycle,ScopedScimAdminEvents events){}
+    public static Authorized authenticate(KeycloakSession session,String connectionId,boolean discoveryOnly){
+        return authenticate(session,connectionId,discoveryOnly,()->admit(session));
+    }
+    private static void admit(KeycloakSession session){
+        if(!new us.illimite.keycloak.scim.security.ScimRateLimiter(session,"provisioning-scim",ProvisioningPolicy.forSession(session).scimRateLimit())
+                .tryAcquire(session.getContext().getRealm().getId(),org.keycloak.common.util.Time.currentTime()))
+            throw new WebApplicationException(Response.status(429).type("application/scim+json").header("Retry-After","60")
+                .header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff")
+                .entity(new ErrorResponse("Too many requests",429)).build());
+    }
+    static Authorized authenticate(KeycloakSession session,String connectionId,boolean discoveryOnly,Runnable admission){
+        admission.run();
+        try{
+            var realm=session.getContext().getRealm();var store=new JpaProvisioningStore(session);var probe=new KeycloakProvisioningNativeAccess(session);
+            String authorization=session.getContext().getRequestHeaders().getHeaderString("Authorization");
+            if(authorization==null||!authorization.regionMatches(true,0,"Bearer ",0,7))throw denied();
+            String bearer=authorization.substring(7);ProvisioningScope scope;String clientId=null,userId=null,method;
+            if(bearer.startsWith("p1.")){
+                scope=new ProvisioningCredentialService(store,probe,Clock.systemUTC(),ProvisioningPolicy.forSession(session)).authenticate(realm.getId(),bearer);method="static-bearer";
+            }else{
+                AuthResult auth=new AppAuthManager.BearerTokenAuthenticator(session).authenticate();if(auth==null||auth.client()==null)throw denied();
+                var service=session.users().getServiceAccount(auth.client());String issuer=Urls.realmIssuer(session.getContext().getUri(UrlType.FRONTEND).getBaseUri(),realm.getName());
+                verifyPrincipal(auth,service,issuer,audience(session,connectionId));clientId=auth.client().getId();userId=auth.user().getId();method="oauth-service-account";
+                var row=store.clientConnection(realm.getId(),clientId);
+                if(discoveryOnly&&row!=null&&"DRAFT".equals(row.state)&&ProvisioningOAuthBindingService.bindingHash(realm.getId(),clientId).equals(row.clientBindingHash))scope=ProvisioningScope.of(row);
+                else scope=new ProvisioningOAuthBindingService(store,probe).resolveActive(realm.getId(),clientId);
+            }
+            if(!Objects.equals(connectionId,scope.connectionId())||!realm.getId().equals(scope.realmId()))throw denied();
+            var current=store.lockConnection(scope);if(current==null||!Objects.equals(scope.organizationId(),current.organizationId)||!("ACTIVE".equals(current.state)||(discoveryOnly&&"DRAFT".equals(current.state))))throw denied();
+            if(!probe.bindingPresent(current)){
+                current.state="RECOVERY_REQUIRED";current.stateChangedAt=java.time.Instant.now().getEpochSecond();store.flush();throw denied();
+            }
+            probe.requireOrganization(scope);
+            var events=new ScopedScimAdminEvents(session,connectionId,method,clientId,userId);var nativeAccess=new KeycloakProvisioningNativeAccess(session,events);
+            return new Authorized(scope,current,store,nativeAccess,new ProvisioningService(store,nativeAccess),events);
+        }catch(ProvisioningException|org.keycloak.scim.protocol.ForbiddenException denied){throw denied();}
+    }
+    public static String audience(KeycloakSession session,String connectionId){return Urls.realmBase(session.getContext().getUri(UrlType.FRONTEND).getBaseUri()).path("{realm}/scim-provisioning/connections/{connection}/scim/v2").build(session.getContext().getRealm().getName(),connectionId).toString();}
+    static void verifyPrincipal(AuthResult auth,UserModel service,String issuer,String audience){
+        if(auth==null||auth.client()==null||auth.user()==null||auth.token()==null||service==null)throw denied();
+        var client=auth.client();var user=auth.user();
+        if(!client.isEnabled()||client.isPublicClient()||!client.isServiceAccountsEnabled()||!user.isEnabled()||!service.isEnabled()
+            ||!service.getId().equals(user.getId())||!client.getId().equals(user.getServiceAccountClientLink())
+            ||!Objects.equals(issuer,auth.token().getIssuer())||!auth.token().hasAudience(audience))throw denied();
+    }
+    private static WebApplicationException denied(){return new WebApplicationException(Response.status(401).type("application/scim+json").header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff").header("WWW-Authenticate","Bearer").entity(new ErrorResponse("Unauthorized",401)).build());}
+}

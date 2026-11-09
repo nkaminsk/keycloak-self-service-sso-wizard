@@ -73,7 +73,7 @@ public final class IntegrationInspectionRepository {
     public DestinationCounts realmDestinations(String realmId) {
         if(realmId==null||realmId.isBlank())throw new IllegalArgumentException("Realm required");
         long total=0,enabled=0;
-        for(Object[] row:em.createQuery("select t.enabled,count(t) from WebhookTargetEntity t where t.realmId=:realm and t.realmWide=true and t.organizationId is null group by t.enabled",Object[].class)
+        for(Object[] row:em.createQuery("select t.enabled,count(t) from WebhookTargetEntity t where t.realmId=:realm and t.organizationId is null group by t.enabled",Object[].class)
                 .setParameter("realm",realmId).getResultList()) {
             total+=(Long)row[1];if(Boolean.TRUE.equals(row[0]))enabled+=(Long)row[1];
         }

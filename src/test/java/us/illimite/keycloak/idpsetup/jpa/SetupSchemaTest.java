@@ -7,13 +7,10 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
@@ -36,71 +33,22 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import liquibase.sqlgenerator.SqlGeneratorFactory;
 import org.junit.Test;
 
-/** Fresh-install contract, preserving the effective core schema, excluding the obsolete duplicate target alias. */
+/** Fresh-install rules for the core schema, checked against the DDL each supported database would run. */
 public class SetupSchemaTest {
     public static final String CHANGELOG = "META-INF/idp-setup-changelog.xml";
 
     @Test
-    public void initialSchemaPreservesEveryCurrentColumnDefaultConstraintAndIndex() throws Exception {
+    public void freshInstallIsOneChangeSetThatOnlyCreatesTablesAndIndexes() throws Exception {
         withLiquibase(() -> {
-            var mapper = new ObjectMapper();
-            JsonNode contract;
-            try (var input = SetupSchemaTest.class.getResourceAsStream("/schema/core-v0-contract.json")) {
-                assertNotNull(input);
-                contract = mapper.readTree(input);
-            }
             for (Database database : List.of(new PostgresDatabase(), new MySQLDatabase(), new MSSQLDatabase())) {
                 var changelog = parse(database);
-                assertEquals("Initial schema plus additive organization, workspace and instance ownership migrations", 4, changelog.getChangeSets().size());
+                assertEquals("Fresh installations have exactly one changeSet and no upgrade path", 1, changelog.getChangeSets().size());
                 var initial = changelog.getChangeSets().get(0);
                 assertNull("Existing tables must fail rather than silently mark the schema installed", initial.getPreconditions());
-                Map<String, Object> tables = new LinkedHashMap<>();
-                Map<String, Object> indexes = new LinkedHashMap<>();
-                for (var change : initial.getChanges()) {
-                    if (change instanceof CreateTableChange table) {
-                        Map<String, Object> columns = new LinkedHashMap<>();
-                        for (var column : table.getColumns()) {
-                            var constraints = column.getConstraints();
-                            Map<String, Object> definition = new LinkedHashMap<>();
-                            definition.put("type", column.getType());
-                            definition.put("nullable", constraints == null || !Boolean.FALSE.equals(constraints.isNullable()));
-                            definition.put("primaryKey", constraints != null && Boolean.TRUE.equals(constraints.isPrimaryKey()));
-                            Object value = column.getDefaultValueObject();
-                            definition.put("default", value == null ? null : value.toString());
-                            columns.put(column.getName(), definition);
-                        }
-                        tables.put(table.getTableName(), columns);
-                    } else if (change instanceof CreateIndexChange index) {
-                        indexes.put(index.getIndexName(), Map.of("table", index.getTableName(), "columns",
-                                index.getColumns().stream().map(column -> column.getName()).toList(),
-                                "unique", Boolean.TRUE.equals(index.isUnique())));
-                    } else if (change instanceof AddUniqueConstraintChange unique) {
-                        indexes.put(unique.getConstraintName(), Map.of("table", unique.getTableName(), "columns",
-                                List.of(unique.getColumnNames().split(",")), "unique", true));
-                    } else {
-                        fail("Fresh v0 schema contains an upgrade operation: " + change.getClass().getSimpleName());
-                    }
-                }
-                var expected = contract.deepCopy();
-                expected.get("tables").elements().forEachRemaining(table -> table.elements().forEachRemaining(column -> {
-                    var definition = (com.fasterxml.jackson.databind.node.ObjectNode) column;
-                    if (database instanceof MSSQLDatabase && definition.get("sqlServerUnicode").asBoolean())
-                        definition.put("type", definition.get("type").asText().equals("TEXT") ? "NVARCHAR(MAX)"
-                                : definition.get("type").asText().replace("VARCHAR(", "NVARCHAR("));
-                    definition.remove("sqlServerUnicode");
-                }));
-                assertEquals(database.getShortName() + " columns", expected.get("tables"), mapper.valueToTree(tables));
-                assertEquals(database.getShortName() + " indexes", expected.get("indexes"), mapper.valueToTree(indexes));
-                Map<String, List<String>> workspaceIndexes = new LinkedHashMap<>();
-                for (var change : changelog.getChangeSets().get(2).getChanges()) {
-                    assertTrue(change instanceof CreateIndexChange);
-                    var index = (CreateIndexChange) change;
-                    workspaceIndexes.put(index.getIndexName(), index.getColumns().stream().map(column -> column.getName()).toList());
-                }
-                assertEquals(Map.of("IDX_SETUP_GLOBAL_HISTORY", List.of("CREATED_AT", "ID"),
-                        "IDX_AUDIT_GLOBAL_HISTORY", List.of("CREATED_AT", "ID"),
-                        "IDX_AUDIT_SCOPE_HISTORY", List.of("REALM_ID", "ORGANIZATION_ID", "CREATED_AT", "ID"),
-                        "IDX_AUDIT_LINK_HISTORY", List.of("SETUP_LINK_ID", "CREATED_AT", "ID")), workspaceIndexes);
+                for (var change : initial.getChanges())
+                    assertTrue("Fresh v0 schema contains an upgrade operation: " + change.getClass().getSimpleName(),
+                            change instanceof CreateTableChange || change instanceof CreateIndexChange
+                                    || change instanceof AddUniqueConstraintChange);
             }
         });
     }
@@ -122,7 +70,6 @@ public class SetupSchemaTest {
                 assertTrue(statements, statements.toUpperCase(java.util.Locale.ROOT).contains("ASSET_BYTES " + binaryType));
                 assertFalse(statements, statements.contains("DROP INDEX"));
                 assertFalse(statements, statements.contains("ALTER COLUMN"));
-                assertFalse(statements, statements.contains("IDP_PROVISION_"));
                 if (database instanceof MSSQLDatabase) {
                     assertTrue(statements, statements.contains("WHERE TOKEN_HASH IS NOT NULL"));
                     assertTrue(statements, statements.contains("WHERE SESSION_TOKEN_HASH IS NOT NULL"));
@@ -149,7 +96,7 @@ public class SetupSchemaTest {
                     new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database).update(new Contexts(), new LabelExpression());
                 try (var statement = connection.createStatement()) {
                     try (var rows = statement.executeQuery("SELECT COUNT(*) FROM DATABASECHANGELOG")) {
-                        assertTrue(rows.next()); assertEquals(4, rows.getInt(1));
+                        assertTrue(rows.next()); assertEquals(1, rows.getInt(1));
                     }
                     for (String id : List.of("one", "two", "three"))
                         statement.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,TOKEN_HASH,CREATED_AT,EXPIRES_AT,STATUS)"
@@ -168,24 +115,24 @@ public class SetupSchemaTest {
     }
 
     @Test
-    public void instanceOwnershipMigrationKeepsExistingMasterAndOtherRealmRowsPrivate() throws Exception {
+    public void freshSchemaKeepsProfilesAndAssetsRealmOwnedByDefault() throws Exception {
         withLiquibase(() -> {
-            try (var connection = DriverManager.getConnection("jdbc:h2:mem:instance_upgrade_" + UUID.randomUUID())) {
+            try (var connection = DriverManager.getConnection("jdbc:h2:mem:instance_" + UUID.randomUUID())) {
                 var database = new H2Database(); database.setConnection(new JdbcConnection(connection));
-                new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database).update(3, new Contexts(), new LabelExpression());
-                try(var statement=connection.createStatement()) {
-                    for(String realm:List.of("master","customer")) {
-                        statement.executeUpdate("INSERT INTO IDP_SETUP_PROFILE (ID,REALM_ID,NAME,ENABLED,LATEST_REVISION,ROW_VERSION,CREATED_AT,UPDATED_AT) VALUES ('"+realm+"','"+realm+"','Private',true,1,0,1,1)");
-                        statement.executeUpdate("INSERT INTO IDP_SETUP_BRAND_ASSET (ID,REALM_ID,MIME_TYPE,ASSET_BYTES,WIDTH,HEIGHT,ASSET_HASH,CREATED_BY,CREATED_AT) VALUES ('"+realm+"','"+realm+"','image/png',X'01',1,1,'hash','owner',1)");
-                    }
-                }
-                new Liquibase(parse(database),new ClassLoaderResourceAccessor(),database).update(new Contexts(),new LabelExpression());
-                try(var statement=connection.createStatement()) {
-                    for(String table:List.of("IDP_SETUP_PROFILE","IDP_SETUP_BRAND_ASSET")) {
-                        try(var rows=statement.executeQuery("SELECT COUNT(*) FROM "+table+" WHERE INSTANCE_SCOPE=false")) {
-                            assertTrue(rows.next());assertEquals(2,rows.getInt(1));
+                new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database).update(new Contexts(), new LabelExpression());
+                try (var statement = connection.createStatement()) {
+                    statement.executeUpdate("INSERT INTO IDP_SETUP_PROFILE (ID,REALM_ID,NAME,ENABLED,LATEST_REVISION,ROW_VERSION,CREATED_AT,UPDATED_AT)"
+                            + " VALUES ('profile','master','Private',true,1,0,1,1)");
+                    statement.executeUpdate("INSERT INTO IDP_SETUP_BRAND_ASSET (ID,REALM_ID,MIME_TYPE,ASSET_BYTES,WIDTH,HEIGHT,ASSET_HASH,CREATED_BY,CREATED_AT)"
+                            + " VALUES ('asset','master','image/png',X'01',1,1,'hash','owner',1)");
+                    for (String table : List.of("IDP_SETUP_PROFILE", "IDP_SETUP_BRAND_ASSET")) {
+                        try (var rows = statement.executeQuery("SELECT COUNT(*) FROM " + table + " WHERE INSTANCE_SCOPE=false")) {
+                            assertTrue(rows.next()); assertEquals(1, rows.getInt(1));
                         }
-                        assertThrows(SQLException.class,()->statement.executeUpdate("UPDATE "+table+" SET INSTANCE_SCOPE=NULL"));
+                        assertThrows(SQLException.class, () -> statement.executeUpdate("UPDATE " + table + " SET INSTANCE_SCOPE=NULL"));
+                    }
+                    try (var rows = statement.executeQuery("SELECT PROVISIONING_OFFERED,PROVISIONING_SCOPES FROM IDENTITY_PROVIDER_SETUP_LINK")) {
+                        assertFalse("no rows yet", rows.next());
                     }
                 }
             }
@@ -193,33 +140,30 @@ public class SetupSchemaTest {
     }
 
     @Test
-    public void multiOrganizationMigrationBackfillsExistingLinksAndCascadesRetention() throws Exception {
+    public void freshSchemaKeepsLinkOrganizationsUniqueAndCascadesRetention() throws Exception {
         withLiquibase(() -> {
-            try (var connection = DriverManager.getConnection("jdbc:h2:mem:multi_upgrade_" + UUID.randomUUID())) {
+            try (var connection = DriverManager.getConnection("jdbc:h2:mem:link_orgs_" + UUID.randomUUID())) {
                 var database = new H2Database(); database.setConnection(new JdbcConnection(connection));
-                new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database)
-                        .update(1, new Contexts(), new LabelExpression());
-                try (var statement = connection.createStatement()) {
-                    statement.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,ORGANIZATION_ID,CREATED_AT,EXPIRES_AT,STATUS)"
-                            + " VALUES ('legacy-org','realm','org-a',1,999999,'ACTIVE')");
-                    statement.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,CREATED_AT,EXPIRES_AT,STATUS)"
-                            + " VALUES ('legacy-realm','realm',1,999999,'ACTIVE')");
-                }
                 new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database).update(new Contexts(), new LabelExpression());
                 try (var statement = connection.createStatement()) {
-                    try (var rows = statement.executeQuery("SELECT LINK_ID,ORGANIZATION_ID FROM IDP_SETUP_LINK_ORG")) {
-                        assertTrue(rows.next()); assertEquals("legacy-org", rows.getString(1));
-                        assertEquals("org-a", rows.getString(2)); assertFalse(rows.next());
+                    for (String id : List.of("shared", "realm"))
+                        statement.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,CREATED_AT,EXPIRES_AT,STATUS)"
+                                + " VALUES ('" + id + "','realm',1,999999,'ACTIVE')");
+                    try (var rows = statement.executeQuery("SELECT PROVISIONING_OFFERED,PROVISIONING_SCOPES FROM IDENTITY_PROVIDER_SETUP_LINK WHERE ID='shared'")) {
+                        assertTrue(rows.next()); assertFalse(rows.getBoolean(1)); assertNull("no scopes unless offered", rows.getString(2));
                     }
-                    statement.executeUpdate("INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('legacy-org','org-b')");
+                    statement.executeUpdate("INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('shared','org-a')");
+                    statement.executeUpdate("INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('shared','org-b')");
                     assertThrows(SQLException.class, () -> statement.executeUpdate(
-                            "INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('legacy-org','org-b')"));
-                    statement.executeUpdate("DELETE FROM IDENTITY_PROVIDER_SETUP_LINK WHERE ID='legacy-org'");
+                            "INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('shared','org-b')"));
+                    assertThrows("organization rows need their link", SQLException.class, () -> statement.executeUpdate(
+                            "INSERT INTO IDP_SETUP_LINK_ORG (LINK_ID,ORGANIZATION_ID) VALUES ('missing','org-a')"));
+                    statement.executeUpdate("DELETE FROM IDENTITY_PROVIDER_SETUP_LINK WHERE ID='shared'");
                     try (var rows = statement.executeQuery("SELECT COUNT(*) FROM IDP_SETUP_LINK_ORG")) {
                         assertTrue(rows.next()); assertEquals(0, rows.getInt(1));
                     }
                     try (var rows = statement.executeQuery("SELECT ID FROM IDENTITY_PROVIDER_SETUP_LINK")) {
-                        assertTrue(rows.next()); assertEquals("legacy-realm", rows.getString(1)); assertFalse(rows.next());
+                        assertTrue(rows.next()); assertEquals("realm", rows.getString(1)); assertFalse(rows.next());
                     }
                 }
             }

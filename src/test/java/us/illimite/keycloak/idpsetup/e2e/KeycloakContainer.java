@@ -70,6 +70,9 @@ public class KeycloakContainer {
                 "-e", "KC_IDP_SETUP_ALLOW_REALM_WIDE_LINKS=true",
                 "-e", "KC_IDP_SETUP_ALLOWED_HOSTS=idp.example.com",
                 "-e", "KC_IDP_SETUP_RATE_LIMIT_HMAC_KEY=e2e-rate-limit-key-32-bytes-long!",
+                // The whole suite runs with connection provisioning on; unit tests cover the feature-off paths.
+                "-e", "KC_IDP_SETUP_PROVISIONING_ENABLED=true",
+                "-e", "KC_SCIM_PROVISIONING_RATE_LIMIT_HMAC_KEY=e2e-scim-rate-limit-key-32-bytes!",
                 "-e", "KC_IDP_SETUP_EXCHANGE_RATE_LIMIT=" + EXCHANGE_RATE_LIMIT,
                 // The suite shares one remote address and deliberately sends bursts of session requests.
                 "-e", "KC_IDP_SETUP_SESSION_RATE_LIMIT=1000",

@@ -136,6 +136,7 @@ optout('realm mode deployment opt-out denies native owner issuance and hides the
   for (const purpose of ['ROTATE_CREDENTIALS', 'MAINTAIN']) await f.call(f.links, { method: 'POST', status: 403,
     data: { purpose, targetIdentityProviderId: target.internalId } });
   await issuerPanel(page, f, true);
+  await page.getByRole('button', { name: 'Links', exact: true }).click();
   await page.getByRole('button', { name: 'Create link', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Create setup link', exact: true });
   await expect(dialog.getByRole('checkbox', { name: 'Realm Connection (no orgs)', exact: true })).toHaveCount(0);

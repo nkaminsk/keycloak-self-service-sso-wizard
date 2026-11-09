@@ -36,6 +36,7 @@ export function WorkspaceCreateDialog({ workspaceApi, serverBaseUrl, keycloak, i
     realmSelector={selector} organizations={organizations}
     organizationsEnabled={current.access.organizationsEnabled}
     allowRealmWide={current.access.platformOwner && current.access.realmWideAllowed}
+    provisioningAvailable={Boolean(current.access.provisioningAvailable)}
     onClose={onClose} onCreated={link => onCreated(link, organizations)} /> :
     <Modal title="Create setup link" variant={ModalVariant.small} isOpen onClose={onClose}
       actions={[<Button key="cancel" variant="link" onClick={onClose}>Cancel</Button>]}>

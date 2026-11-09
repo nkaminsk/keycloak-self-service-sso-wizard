@@ -75,3 +75,21 @@
   color: var(--sso-primary-text, #fff);
   box-shadow: inset 0 0 0 1px var(--sso-primary-text, #fff);
 }
+
+.sso-provisioning { border-top: 1px solid var(--pf-v5-global--BorderColor--100); padding-top: var(--pf-v5-global--spacer--lg); }
+.sso-provisioning-value { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--pf-v5-global--spacer--xs) var(--pf-v5-global--spacer--sm); align-items: center; margin-block: var(--pf-v5-global--spacer--sm); }
+.sso-provisioning-label { grid-column: 1 / -1; font-weight: var(--pf-v5-global--FontWeight--bold); }
+.sso-provisioning-value code { overflow-wrap: anywhere; }
+
+/* The profile's introduction: readable plain-text paragraphs above the first step. */
+.sso-introduction { margin-bottom: var(--pf-v5-global--spacer--lg); max-width: 70ch; }
+.sso-introduction p + p { margin-top: var(--pf-v5-global--spacer--sm); }
+.sso-introduction a { overflow-wrap: anywhere; }
+.sso-provisioning-value .sso-provisioning-copy-failed { grid-column: 1 / -1; margin: 0; }
+
+.sso-provisioning h3 { margin-top: var(--pf-v5-global--spacer--lg); margin-bottom: var(--pf-v5-global--spacer--sm); }
+.sso-provisioning ul { list-style: disc; padding-left: var(--pf-v5-global--spacer--lg); }
+.sso-provisioning ul li + li { margin-top: var(--pf-v5-global--spacer--xs); }
+.sso-provisioning p + p { margin-top: var(--pf-v5-global--spacer--sm); }
+.sso-introduction a { color: var(--pf-v5-global--link--Color); text-decoration: underline; }
+.sso-provisioning > h2 { margin-bottom: var(--pf-v5-global--spacer--sm); }

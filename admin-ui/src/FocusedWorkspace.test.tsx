@@ -227,6 +227,38 @@ it("adds organizations through the selected row's native realm and refreshes the
  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("disables provisioning only through the selected realm's authorized API", async () => {
+ const { fetcher } = setup(); const original = fetcher.getMockImplementation()!;
+ let provisioningState: string | null = "ACTIVE";
+ const disableUrl = "https://sso.test/admin/realms/customer/idp-setup-links/connections/native-one/provisioning/disable";
+ fetcher.mockImplementation(async (url, init) => {
+  if (url.includes("/workspace/connections?")) return json({
+   items: [
+    { connection: { ...connection, organizationIds: [org.id], shared: false, provisioningState }, realm, organizations: [org], organizationsEnabled: true },
+    { connection: { ...connection, id: "native-two", organizationIds: [], shared: false, provisioningState: "ACTIVE" }, realm: other, organizations: [], organizationsEnabled: true },
+   ], total: 2, first: 0, max: 20,
+  });
+  if (url.endsWith("/idp-setup-links/access")) return json({
+   platformOwner: true, realmWideAllowed: true, organizationsEnabled: true, provisioningAvailable: url.includes("/realms/customer/"),
+  });
+  if (url === disableUrl && init?.method === "POST") {
+   provisioningState = null;
+   return new Response(null, { status: 204 });
+  }
+  return original(url);
+ });
+ const user = userEvent.setup();
+ await user.click(screen.getByRole("button", { name: "Connections" }));
+ const grid = await screen.findByRole("grid", { name: "Existing SSO connections" });
+ expect(within(grid).queryByRole("button", { name: "Disable provisioning" })).not.toBeInTheDocument();
+ await user.click(screen.getByRole("combobox", { name: "Realm" }));
+ await user.click(await screen.findByRole("option", { name: /Customer realm/ }));
+ await user.click(await screen.findByRole("button", { name: "Disable provisioning" }));
+ expect(await screen.findByText("Provisioning disabled.")).toBeVisible();
+ await waitFor(() => expect(screen.queryByRole("button", { name: "Disable provisioning" })).not.toBeInTheDocument());
+ expect(fetcher.mock.calls.filter(([url, init]) => url === disableUrl && init?.method === "POST")).toHaveLength(1);
+});
+
 it("hides unsupported row actions and retains a compact expandable association scope", async () => {
  const { fetcher } = setup(); const original = fetcher.getMockImplementation()!;
  fetcher.mockImplementation(async url => url.includes("/workspace/connections?") ? json({ items: [{ connection: { ...connection, updateAllowed: false, linkOrganizationsAllowed: false }, realm, organizations: [org], organizationsEnabled: true }], total: 1, first: 0, max: 20 }) : original(url));

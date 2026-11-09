@@ -20,7 +20,7 @@ export const MetadataStep = ({ context, data, update, errors, correcting, replac
   const endpointsInAdvanced = Boolean(oidc && correcting);
   const documentSource = metadataSource === "document";
   const keepingSecret = Boolean(correcting && !replaceCredential);
-  const field = (key: "issuer" | "authorizationUrl" | "tokenUrl" | "userInfoUrl" | "jwksUrl" | "clientId" | "clientSecret" | "entityId" | "ssoUrl" | "sloUrl" | "displayName", id: string, label: string, required = false) => <FormGroup key={key} label={label} fieldId={id} isRequired={required} labelIcon={key === "clientId" ? <ContextHelp label="client ID">The application identifier assigned by your identity provider.</ContextHelp> : key === "clientSecret" ? <ContextHelp label="client secret">The application password provided by your identity provider. Copy the secret value, not its name or ID.</ContextHelp> : undefined}>
+  const field = (key: "issuer" | "authorizationUrl" | "tokenUrl" | "userInfoUrl" | "jwksUrl" | "clientId" | "clientSecret" | "entityId" | "ssoUrl" | "sloUrl", id: string, label: string, required = false) => <FormGroup key={key} label={label} fieldId={id} isRequired={required} labelIcon={key === "clientId" ? <ContextHelp label="client ID">The application identifier assigned by your identity provider.</ContextHelp> : key === "clientSecret" ? <ContextHelp label="client secret">The application password provided by your identity provider. Copy the secret value, not its name or ID.</ContextHelp> : undefined}>
     <TextInput id={id} data-testid={id} value={data[key]} type={key === "clientSecret" ? "password" : "text"} isDisabled={key === "clientSecret" && keepingSecret} placeholder={key === "clientSecret" && keepingSecret ? "Saved secret is kept" : undefined} isRequired={required && !(key === "clientSecret" && keepingSecret)} aria-required={required && !(key === "clientSecret" && keepingSecret)} aria-describedby={errors[key] ? `${id}-error` : undefined} validated={errors[key] ? "error" : "default"} onChange={(_event, value) => update({ [key]: value })} />
     <ErrorText id={`${id}-error`} message={errors[key]} />
   </FormGroup>;
@@ -76,7 +76,6 @@ export const MetadataStep = ({ context, data, update, errors, correcting, replac
     </fieldset>}
     <details className="sso-advanced" open={Boolean(errors.clientAuthMethod || endpointsInAdvanced && (errors.issuer || errors.authorizationUrl || errors.tokenUrl || errors.jwksUrl || errors.userInfoUrl)) || undefined}><summary data-testid="advanced-settings">Advanced</summary>
       {endpointsInAdvanced && endpoints}
-      {field("displayName", "display-name", "Display name (optional)")}
       {oidc ? <>
         <FormGroup label="Client authentication" fieldId="client-auth-method" labelIcon={<ContextHelp label="OIDC client authentication">Match your provider's application setting. Use the application secret with the method configured by your provider.</ContextHelp>}>
           <p className="sso-field-hint" id="client-auth-method-description">Choose the method configured for this application at your identity provider.</p>

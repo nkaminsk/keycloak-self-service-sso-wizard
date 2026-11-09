@@ -900,7 +900,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
                 <div className="sso-field sso-bottom">
                   <div className="sso-profile-field-label">
                     <label htmlFor="profile-welcome-text">Welcome message (optional)</label>
-                    <ContextHelp label="welcome message">A short introduction above the steps, up to 500 characters. Leave blank for the standard message. Technical instructions stay the same.</ContextHelp>
+                    <ContextHelp label="welcome message">A short message above the steps, up to 500 characters. Leave blank for the standard message. Technical instructions stay the same.</ContextHelp>
                   </div>
                   <textarea
                     {...validation.props("profile-welcome-text")}
@@ -914,6 +914,29 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
                     })}
                   />
                   <OwnerFieldError id="profile-welcome-text" errors={validation.errors} />
+                </div>
+                <div className="sso-field sso-bottom">
+                  <label htmlFor="profile-introduction">Introduction (optional)</label>
+                  <textarea
+                    {...validation.props("profile-introduction", "profile-introduction-hint")}
+                    className="sso-input"
+                    rows={4}
+                    maxLength={2000}
+                    value={policy.branding.introduction ?? ""}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      change((current) => {
+                        if (value.trim()) current.branding.introduction = value;
+                        else delete current.branding.introduction;
+                      });
+                    }}
+                  />
+                  <p className="sso-field-hint" id="profile-introduction-hint">
+                    Shown before setup starts. Enter plain text, separate paragraphs with a blank line, and use
+                    HTTPS URLs for clickable links.{" "}
+                    <span aria-live="polite">{(policy.branding.introduction ?? "").length} / 2000 characters</span>
+                  </p>
+                  <OwnerFieldError id="profile-introduction" errors={validation.errors} />
                 </div>
                 <div className="sso-field sso-bottom">
                   <div className="sso-profile-field-label">

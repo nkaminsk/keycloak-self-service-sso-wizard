@@ -1,0 +1,38 @@
+package us.illimite.keycloak.scim.provisioning;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+
+/** Current native SQL reads. No native row is ever modified by these checks. */
+public final class ProvisioningOwnership {
+    private ProvisioningOwnership() {}
+    /**
+     * Take this before connection locks. Disabled-but-existing organizations still own metadata. Realm-wide scopes
+     * are owned by the realm itself; its removal deletes their metadata, so only existence is checked.
+     */
+    public static boolean lockOrganization(EntityManager em,ProvisioningScope scope){
+        if(scope.realmWide())return !em.createQuery("select r.id from RealmEntity r where r.id=:realm",String.class)
+            .setParameter("realm",scope.realmId()).setMaxResults(1).getResultList().isEmpty();
+        return !em.createQuery("select o.id from OrganizationEntity o where o.realmId=:realm and o.id=:id",String.class)
+            .setParameter("realm",scope.realmId()).setParameter("id",scope.organizationId())
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE).setMaxResults(1).getResultList().isEmpty();
+    }
+    public static boolean bindingPresent(EntityManager em,ProvisioningConnectionEntity row){
+        if(row.clientId!=null&&!exists(em,"ClientEntity",row.realmId,row.clientId))return false;
+        if(row.targetProviderId!=null){
+            if(!exists(em,"IdentityProviderEntity",row.realmId,row.targetProviderId))return false;
+            var orgs=em.createQuery("select p.organization.id from OrganizationIdentityProviderEntity p where p.identityProviderId=:provider",String.class)
+                .setParameter("provider",row.targetProviderId).setLockMode(LockModeType.PESSIMISTIC_READ).setMaxResults(2).getResultList();
+            // A realm-wide connection's provider must stay outside every organization; an organization connection's
+            // provider must stay bound to exactly that organization.
+            if(row.organizationId==null){if(!orgs.isEmpty())return false;}
+            else if(orgs.size()!=1||!row.organizationId.equals(orgs.get(0)))return false;
+        }
+        return true;
+    }
+    private static boolean exists(EntityManager em,String entity,String realm,String id){
+        String key="IdentityProviderEntity".equals(entity)?"internalId":"id";
+        return !em.createQuery("select n."+key+" from "+entity+" n where n.realmId=:realm and n."+key+"=:id",String.class)
+            .setParameter("realm",realm).setParameter("id",id).setLockMode(LockModeType.PESSIMISTIC_READ).setMaxResults(1).getResultList().isEmpty();
+    }
+}

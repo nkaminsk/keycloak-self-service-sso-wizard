@@ -488,6 +488,12 @@ public class SetupLinkRepository {
         entity.setSessionExpiresAt(link.getSessionExpiresAt());
         entity.setPurpose(link.getPurpose() == null ? null : link.getPurpose().name());
         entity.setRequireTwoSuccessfulTests(link.isRequireTwoSuccessfulTests());
+        entity.setProvisioningOffered(link.isProvisioningOffered());
+        entity.setProvisioningScopes(link.getProvisioningScopes());
+        entity.setConnectionDisplayName(link.getConnectionDisplayName());
+        entity.setShowOnLogin(link.isShowOnLogin());
+        entity.setProvisioningTokenDays(link.getProvisioningTokenDays());
+        entity.setProvisioningConnectionId(link.getProvisioningConnectionId());
         entity.setProfileId(link.getProfileId());
         entity.setProfileRevision(link.getProfileRevision());
         entity.setPolicySnapshotJson(link.getPolicySnapshotJson());
@@ -539,6 +545,12 @@ public class SetupLinkRepository {
         link.setSessionExpiresAt(entity.getSessionExpiresAt());
         link.setPurpose(SetupLinkPurpose.valueOf(entity.getPurpose()));
         link.setRequireTwoSuccessfulTests(entity.isRequireTwoSuccessfulTests());
+        link.setProvisioningOffered(entity.isProvisioningOffered());
+        link.setProvisioningScopes(entity.getProvisioningScopes());
+        link.setConnectionDisplayName(entity.getConnectionDisplayName());
+        link.setShowOnLogin(entity.isShowOnLogin());
+        link.setProvisioningTokenDays(entity.getProvisioningTokenDays());
+        link.setProvisioningConnectionId(entity.getProvisioningConnectionId());
         link.setProfileId(entity.getProfileId());
         link.setProfileRevision(entity.getProfileRevision());
         link.setPolicySnapshotJson(entity.getPolicySnapshotJson());

@@ -50,8 +50,8 @@ export function LinkDetail({
   realm: string;
   organizations?: OrganizationSummary[];
 }) {
-  const updating = link.purpose === "ROTATE_CREDENTIALS" || link.purpose === "MAINTAIN";
-  const consoleAlias = link.status === "ACTIVATED" && updating
+  const targetsExisting = link.purpose === "ROTATE_CREDENTIALS" || link.purpose === "MAINTAIN" || link.purpose === "PROVISION";
+  const consoleAlias = link.status === "ACTIVATED" && targetsExisting
     ? link.targetIdentityProviderAlias
     : link.status === "ACTIVATED" || !isTerminal(link.status) ? link.pendingIdentityProviderAlias : undefined;
   return (
@@ -64,7 +64,9 @@ export function LinkDetail({
           ? "Update connection"
           : link.purpose === "ROTATE_CREDENTIALS"
             ? "Update credentials only"
-            : "New connection"}
+            : link.purpose === "PROVISION"
+              ? "Add provisioning"
+              : "New connection"}
         {(link.purpose === "MAINTAIN" || link.purpose === "ROTATE_CREDENTIALS") && (
           <ContextHelp label="allowed connection changes">
             {link.purpose === "MAINTAIN"
@@ -73,9 +75,22 @@ export function LinkDetail({
           </ContextHelp>
         )}
       </Row>
-      <Row term="Tests">
+      {(!link.purpose || link.purpose === "CREATE") && (
+        <Row term="Login page">
+          {link.showOnLoginPage
+            ? `Button${link.connectionDisplayName ? ` \u201c${link.connectionDisplayName}\u201d` : ""}`
+            : `Hidden${link.connectionDisplayName ? ` · named \u201c${link.connectionDisplayName}\u201d` : ""}`}
+        </Row>
+      )}
+      {link.purpose !== "PROVISION" && <Row term="Tests">
         {link.requireTwoSuccessfulTests ? "Two tests required" : "Optional tests"}
-      </Row>
+      </Row>}
+      {link.provisioningOffered && (
+        <Row term="Provisioning">
+          {link.provisioningEnabled ? "Provisioning on" : "Provisioning offered"}
+          {link.provisioningScopes?.some((scope) => scope.endsWith(":groups")) ? " · users and groups" : " · users"}
+        </Row>
+      )}
       <Row term="Connection">
         {link.targetIdentityProviderAlias ?? link.pendingIdentityProviderAlias ?? "Pending setup"}
       </Row>

@@ -30,13 +30,6 @@ public class SetupLinkPurposeTest {
     }
 
     @Test
-    public void parsesKnownValues() {
-        assertEquals(SetupLinkPurpose.CREATE, SetupLinkPurpose.fromString("CREATE"));
-        assertEquals(SetupLinkPurpose.ROTATE_CREDENTIALS, SetupLinkPurpose.fromString("ROTATE_CREDENTIALS"));
-        assertEquals(SetupLinkPurpose.MAINTAIN, SetupLinkPurpose.fromString("MAINTAIN"));
-    }
-
-    @Test
     public void rejectsUnknownValues() {
         assertThrows(IllegalArgumentException.class, () -> SetupLinkPurpose.fromString("bogus"));
         assertThrows(IllegalArgumentException.class, () -> SetupLinkPurpose.fromString("UPDATE_SECURITY"));

@@ -21,7 +21,7 @@ public final class OutboxEventRepository {
     }
 
     public void append(IntegrationEventEntity row, int enabledTargetLimit) {
-        var targets = em.createQuery("select t.id from WebhookTargetEntity t where t.realmId=:realm and t.realmWide=true and t.organizationId is null and t.enabled=true", String.class)
+        var targets = em.createQuery("select t.id from WebhookTargetEntity t where t.realmId=:realm and t.organizationId is null and t.enabled=true", String.class)
                 .setParameter("realm", row.realmId).setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .setMaxResults(enabledTargetLimit + 1).getResultList();
         if (targets.size() > enabledTargetLimit) {

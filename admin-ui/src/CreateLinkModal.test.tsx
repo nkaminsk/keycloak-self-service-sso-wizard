@@ -124,9 +124,10 @@ it("previews every chosen organization and waits for fresh rules before issuing 
   await screen.findByRole("option", { name: "Standard rules (no profile)" });
   await user.click(screen.getByRole("checkbox", { name: "Beta" }));
   await waitFor(() => expect(api.previewDefaultProfile).toHaveBeenLastCalledWith(expect.objectContaining({ organizationIds: ["a", "b"] })));
-  await user.click(screen.getByRole("button", { name: "Create" }));
+  expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
   expect(api.createLink).not.toHaveBeenCalled();
   await act(async () => shared.resolve(rules));
+  expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Create" }));
   expect(api.createLink).toHaveBeenCalledWith(expect.objectContaining({ organizationIds: ["a", "b"] }));
   expect(vi.mocked(api.createLink).mock.calls[0][0]).not.toHaveProperty("organizationId");
@@ -332,7 +333,29 @@ describe("create setup link dialog", () => {
     expect(await screen.findByRole("heading", { name: /Identity provider setup.*standard rules/i })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Setup profile" })).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(api.createLink).toHaveBeenCalledWith({ organizationId: "org-a", allowedProviderTypes: ["saml", "oidc"], expirationSeconds: 604800, requireTwoSuccessfulTests: false });
+    expect(api.createLink).toHaveBeenCalledWith({ organizationId: "org-a", showOnLoginPage: false, allowedProviderTypes: ["saml", "oidc"], expirationSeconds: 604800, requireTwoSuccessfulTests: false });
+  });
+  it("keeps Create unavailable while the rules for a changed option load, then issues on the first click", async () => {
+    const standard = { profileId: null, profileRevision: 1, policyHash: "hash", ttlSeconds: 604800, policy: blankPolicy() };
+    let finish!: (value: typeof standard) => void;
+    const api = {
+      listProfiles: vi.fn().mockResolvedValue([]),
+      previewDefaultProfile: vi.fn()
+        .mockResolvedValueOnce(standard)
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })),
+      createLink: vi.fn().mockResolvedValue({ id: "link" }),
+    } as unknown as AdminApi;
+    const user = userEvent.setup();
+    render(<CreateLinkModal api={api} organizations={[{ id: "org-a", name: "Acme", domains: [] }]} onCreated={vi.fn()} onClose={vi.fn()} />);
+    await screen.findByRole("heading", { name: /standard rules/i });
+    await user.click(screen.getByRole("checkbox", { name: "Require two successful sign-in tests" }));
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await act(async () => finish(standard));
+    expect(create).toBeEnabled();
+    await user.click(create);
+    expect(api.createLink).toHaveBeenCalledTimes(1);
+    expect(api.createLink).toHaveBeenCalledWith(expect.objectContaining({ requireTwoSuccessfulTests: true }));
   });
   it("adapts link options to a profile that permits only OIDC", async () => {
     const limited = { profileId: "oidc-only", profileRevision: 2, policyHash: "hash", ttlSeconds: 86400, policy: { allowedProtocols: ["oidc"], requireTwoSuccessfulTests: true, branding: { name: "OIDC setup" }, domains: { verificationRequired: false } } };

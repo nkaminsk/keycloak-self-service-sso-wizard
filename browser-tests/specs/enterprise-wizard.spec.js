@@ -152,7 +152,7 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   await page.getByTestId('next').click();
   expect((await saved).status()).toBe(200);
   await expect(page.getByTestId('probe-1-result')).toHaveCount(0);
-  const blocked = await sessionRequest(page, f, '/activate', { hideOnLogin: true });
+  const blocked = await sessionRequest(page, f, '/activate', { acceptUntestedRisk: true });
   expect(blocked.status).toBe(409);
   const mapperPath = `/admin/realms/${f.realm}/identity-provider/instances/${draft.alias}/mappers`;
   expect((await f.call(mapperPath)).map(mapper => mapper.config['user.attribute']).sort()).toEqual(['email', 'firstName', 'lastName']);

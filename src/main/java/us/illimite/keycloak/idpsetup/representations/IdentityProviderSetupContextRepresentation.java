@@ -67,6 +67,21 @@ public class IdentityProviderSetupContextRepresentation {
     private SetupPolicy.Completion completion;
     private boolean allowDraftCorrections;
     private Set<SetupPolicy.OidcAuthMethod> allowedOidcAuthMethods;
+    private boolean provisioningOffered;
+    private boolean provisioningEnabled;
+    private List<String> provisioningScopes;
+    private String connectionDisplayName;
+    private boolean showOnLoginPage;
+    public String getConnectionDisplayName() { return connectionDisplayName; }
+    public void setConnectionDisplayName(String value) { connectionDisplayName = value; }
+    public boolean isShowOnLoginPage() { return showOnLoginPage; }
+    public void setShowOnLoginPage(boolean value) { showOnLoginPage = value; }
+    public boolean isProvisioningOffered() { return provisioningOffered; }
+    public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public boolean isProvisioningEnabled() { return provisioningEnabled; }
+    public void setProvisioningEnabled(boolean value) { provisioningEnabled = value; }
+    public List<String> getProvisioningScopes() { return provisioningScopes; }
+    public void setProvisioningScopes(List<String> value) { provisioningScopes = value; }
     private Boolean requiredClaimsPassed;
     private List<RequiredClaimEvaluator.Diagnostic> requiredClaimDiagnostics;
     public boolean isAllowDraftCorrections() { return allowDraftCorrections; }

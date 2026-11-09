@@ -14,14 +14,16 @@ test('owned draft correction keeps or replaces credential and invalidates prior 
   const profile = await f.call(`${f.links}/profiles`, { method: 'POST', status: 201,
     data: { name: 'Correctable OIDC', policy } });
   const beforeUsers = await f.federation();
-  const link = await f.issue('oidc', { profileId: profile.id, profileRevision: profile.revision });
+  const connectionDisplayName = 'Acme Workforce';
+  const link = await f.issue('oidc', { profileId: profile.id, profileRevision: profile.revision, connectionDisplayName });
   await openLink(page, link);
-  const draftInput = { providerType: 'oidc', displayName: 'Before correction',
+  const draftInput = { providerType: 'oidc',
     oidc: { ...f.oidc, clientAuthMethod: 'client_secret_post' } };
   const created = await sessionRequest(page, f, '/draft', draftInput);
   expect(created.status).toBe(200);
   await f.pin('oidc', created.body.redirectUri);
   const nativeBefore = (await f.providers())[0];
+  expect(nativeBefore.displayName).toBe(connectionDisplayName);
   const read = await sessionRequest(page, f, '/draft');
   expect(read.status).toBe(200);
   expect(read.body.draftRevision).toBe(created.body.draftRevision);
@@ -43,8 +45,12 @@ test('owned draft correction keeps or replaces credential and invalidates prior 
     await expect(probe.getByRole('heading', { name: 'Returning to setup', exact: true })).toBeVisible();
     expect((await sessionRequest(page, f, '/probe-result')).body.verdict).toBe('STABLE_CONFIRMED');
   } finally { await probe.close(); }
-  const correctedInput = { ...draftInput, displayName: 'After correction',
-    oidc: { ...f.oidc, clientAuthMethod: 'client_secret_post', clientSecret: undefined } };
+  const authorizationUrl = `${f.oidc.authorizationUrl}?fixture-correction=1`;
+  const correctedInput = { ...draftInput,
+    oidc: { ...draftInput.oidc, authorizationUrl, clientSecret: undefined } };
+  // The link's issuer owns the display name; a correction cannot rename the connection.
+  expect((await sessionRequest(page, f, '/draft', { expectedDraftRevision: read.body.draftRevision,
+    credentialAction: 'KEEP', draft: { ...correctedInput, displayName: 'Renamed by customer' } }, { method: 'PUT' })).status).toBe(400);
   const keep = await sessionRequest(page, f, '/draft', { expectedDraftRevision: read.body.draftRevision,
     credentialAction: 'KEEP', draft: correctedInput }, { method: 'PUT' });
   expect(keep.status).toBe(200);
@@ -56,7 +62,8 @@ test('owned draft correction keeps or replaces credential and invalidates prior 
   expect(nativeKept.internalId).toBe(nativeBefore.internalId);
   expect(nativeKept.alias).toBe(nativeBefore.alias);
   expect(nativeKept.config.clientSecret).toBe(nativeBefore.config.clientSecret);
-  expect(nativeKept.displayName).toBe('After correction');
+  expect(nativeKept.config.authorizationUrl).toBe(authorizationUrl);
+  expect(nativeKept.displayName).toBe(nativeBefore.displayName);
   const keepTest = await sessionRequest(page, f, '/test', {});
   expect(keepTest.status).toBe(200);
   const keepProbe = await page.context().newPage();

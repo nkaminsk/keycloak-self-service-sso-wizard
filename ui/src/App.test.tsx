@@ -14,10 +14,12 @@ it("shows the profile welcome copy while keeping the connection steps fixed", as
   vi.stubGlobal("fetch", async (input: string) => input.endsWith("/exchange")
     ? json({ csrfToken: "csrf", expiresAt: now + 3600 })
     : json({ purpose: "CREATE", allowedProviderTypes: ["oidc", "saml"], draftCreated: false,
-      branding: { name: "Example app", welcomeHeading: "Connect to Example app", welcomeText: "Set up your organization’s single sign-on." } }));
+      branding: { name: "Example app", welcomeHeading: "Connect to Example app", welcomeText: "Set up your organization’s single sign-on.",
+        introduction: "Find setup instructions at https://docs.example.com/sso." } }));
   await act(async () => root.render(<App />));
   expect(container.querySelector("h1")?.textContent).toBe("Connect to Example app");
   expect(container.textContent).toContain("Set up your organization’s single sign-on.");
+  expect(container.querySelector('.sso-introduction a')?.getAttribute("href")).toBe("https://docs.example.com/sso");
   expect(container.textContent).toContain("Choose connection type");
 });
 
@@ -44,16 +46,14 @@ it.each([false, true])("keeps domain aftercare and organization routing out of c
     requested.push(input);
     if (input.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-    if (input.endsWith("/session/domains")) return json([]);
     return json({ purpose: "CREATE", organizationScoped, allowedProviderTypes: ["oidc"],
       status: "ACTIVATED", draftCreated: false,
-      canChooseOrganization: false, canChooseExistingIdentityProvider: false, canEditAlias: false,
-      domains: { verificationRequired: true, routingPublicationAllowed: true } });
+      canChooseOrganization: false, canChooseExistingIdentityProvider: false, canEditAlias: false });
   });
   await act(async () => root.render(<App />));
   expect(container.textContent).toContain("Your connection is active.");
   expect(container.querySelector('[aria-label="Domain ownership"]')).toBeNull();
-  expect(container.textContent).not.toMatch(/SCIM|provisioning|your organization's Keycloak policies/i);
+  expect(container.querySelector(".sso-provisioning")).toBeNull();
   expect(requested.some(path => path.includes("/session/domains"))).toBe(false);
 });
 
@@ -95,7 +95,7 @@ afterEach(async () => {
   window.history.replaceState(null, "", "/");
 });
 
-async function openDraft(purpose: SetupLinkPurpose, providerType: "saml" | "oidc", requireTwoSuccessfulTests: boolean, result: ProbeResult, options: { shared?: boolean; organizationScoped?: boolean; startTestWait?: Promise<void>; activationError?: { error: string; errorDescription: string }; completed?: boolean; unsaved?: boolean; redirectUri?: string } = {}) {
+async function openDraft(purpose: SetupLinkPurpose, providerType: "saml" | "oidc", requireTwoSuccessfulTests: boolean, result: ProbeResult, options: { shared?: boolean; organizationScoped?: boolean; startTestWait?: Promise<void>; activationError?: { error: string; errorDescription: string }; completed?: boolean; unsaved?: boolean; redirectUri?: string; provisioningOffered?: boolean } = {}) {
   let currentResult = result;
   let activation: unknown;
   const context: SetupContext = {
@@ -103,7 +103,7 @@ async function openDraft(purpose: SetupLinkPurpose, providerType: "saml" | "oidc
     canChooseOrganization: false, canChooseExistingIdentityProvider: false, canEditAlias: false,
     status: options.completed ? "ACTIVATED" : "TEST_STARTED", draftCreated: !options.completed && !options.unsaved, draftProviderType: providerType,
     testUrl: "https://idp.example/test", testReauthUrl: "https://idp.example/reauth", redirectUri: options.redirectUri ?? "https://keycloak.example/callback",
-    requireTwoSuccessfulTests,
+    requireTwoSuccessfulTests, provisioningOffered: options.provisioningOffered,
   };
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     if (input.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
@@ -251,8 +251,10 @@ describe("required two-test wizard flow", () => {
       { organizationScoped: true });
     expect(container.querySelector('[data-testid="domain-select"]')).toBeNull();
     expect(container.querySelector('[data-testid="hide-when-org-unknown"]')).toBeNull();
+    expect(container.querySelector('[data-testid="hide-on-login"]')).toBeNull();
+    expect(container.textContent).toContain("Hidden from the login page.");
     await act(async () => button("activate").click());
-    expect(session.activation()).toEqual({ hideOnLogin: false, acceptUntestedRisk: false });
+    expect(session.activation()).toEqual({ acceptUntestedRisk: false });
     expect(container.textContent).toContain("Single sign-on activated");
   });
   it("activates one shared connection without domain or membership controls", async () => {
@@ -262,9 +264,7 @@ describe("required two-test wizard flow", () => {
     const risk = container.querySelector<HTMLInputElement>("#accept-untested-risk")!;
     await act(async () => risk.click());
     await act(async () => button("activate").click());
-    expect(session.activation()).toBeDefined();
-    expect(session.activation()).not.toHaveProperty("domain");
-    expect(session.activation()).not.toHaveProperty("hideWhenOrgUnknown");
+    expect(session.activation()).toEqual({ acceptUntestedRisk: true });
   });
   it.each(["CREATE", "ROTATE_CREDENTIALS"] as const)("restores the exact SAML SP metadata handoff for %s under a deployment prefix", async purpose => {
     await openDraft(purpose, "saml", true, { available: false, run: 0, verdict: "NONE" }, {
@@ -342,7 +342,8 @@ describe("required two-test wizard flow", () => {
       if (init?.method === "PUT" || init?.method === "POST") mutations.push({ method: init.method, path, body: String(init.body) });
       if (path.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (path.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-      if (path.endsWith("/session/draft") && init?.method === "PUT") return json({ ...view, displayName: "Saved revision", draftRevision: 4 });
+      if (path.endsWith("/session/draft") && init?.method === "PUT") return json({ ...view, draftRevision: 4,
+        configuration: { ...view.configuration, singleLogoutServiceUrl: "https://idp.example/saved-revision" } });
       if (path.endsWith("/session/draft") && init?.method === "POST") throw Error("A saved correction must not create another draft");
       if (path.endsWith("/session/draft")) return json(view);
       if (path.endsWith("/session/probe-result")) return json({ available: false, run: 0, verdict: "NONE" });
@@ -358,7 +359,7 @@ describe("required two-test wizard flow", () => {
     });
     await act(async () => root.render(<App />));
     await clickText("Edit draft settings");
-    await fill("display-name", "Saved revision");
+    await fill("slo-url", "https://idp.example/saved-revision");
     await clickText("Next"); await clickText("Save draft changes");
     expect(container.textContent).toContain("Test the connection");
     expect(button("run-probe-1").disabled).toBe(true);
@@ -370,7 +371,7 @@ describe("required two-test wizard flow", () => {
       { method: "PUT", path: expect.stringContaining("/session/draft"), body: expect.any(String) },
     ]);
     await clickText("Edit draft settings");
-    expect(container.querySelector<HTMLInputElement>('[data-testid="display-name"]')?.value).toBe("Saved revision");
+    expect(container.querySelector<HTMLInputElement>('[data-testid="slo-url"]')?.value).toBe("https://idp.example/saved-revision");
     await clickText("Next"); await clickText("Save draft changes");
     const corrections = mutations.filter(item => item.method === "PUT");
     expect(JSON.parse(corrections[1].body!)).toMatchObject({ expectedDraftRevision: 4 });
@@ -406,9 +407,8 @@ describe("required two-test wizard flow", () => {
     expect(signing).not.toBeNull();
     expect(signing!.checked).toBe(signed);
     expect(signing!.disabled).toBe(required);
-    await fill("display-name", "Corrected display name");
     await clickText("Next"); await clickText("Save draft changes");
-    expect(corrected?.displayName).toBe("Corrected display name");
+    expect(corrected).not.toHaveProperty("displayName");
     expect(corrected?.saml).toMatchObject({ singleLogoutServiceUrl: "https://idp.example/slo", signAuthnRequests: signed });
     expect(corrected?.saml).not.toHaveProperty("metadataXml");
   });
@@ -1260,4 +1260,63 @@ it("locks claim and identifier controls while saving the mapped draft", async ()
   await act(async () => finishCreate());
   expect(container.textContent).toContain("Test the connection");
   expect(button("run-probe-1").disabled).toBe(false);
+});
+
+it("offers optional provisioning after single sign-on activates", async () => {
+  const session = await openDraft("CREATE", "oidc", true,
+    { available: true, run: 2, verdict: "STABLE_CONFIRMED", subjectStable: true, sameUser: true, recordedAt: now },
+    { organizationScoped: true, provisioningOffered: true });
+  expect(container.querySelector(".sso-provisioning")).toBeNull();
+  await act(async () => button("activate").click());
+  expect(session.activation()).toEqual({ acceptUntestedRisk: false });
+  expect(container.querySelector(".sso-provisioning h2")?.textContent).toBe("Provisioning (optional)");
+  await clickText("Skip");
+  expect(container.querySelector(".sso-provisioning")).toBeNull();
+  expect(container.textContent).toContain("Single sign-on activated");
+  expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).endsWith("/session/provisioning"))).toBe(false);
+});
+
+it("an add-provisioning link shows only the provisioning step for the existing connection", async () => {
+  const requested: { path: string; init?: RequestInit }[] = [];
+  const context: SetupContext = {
+    purpose: "PROVISION", organizationScoped: true, organizationDisplayName: "Acme", allowedProviderTypes: ["saml"],
+    canChooseOrganization: false, canChooseExistingIdentityProvider: false, canEditAlias: false,
+    status: "ACTIVE", draftCreated: false, provisioningOffered: true, provisioningEnabled: false, provisioningScopes: ["get:users", "post:users"],
+    branding: { name: "Acme", accent: "#004488", introduction: "Acme IT asks you to connect your directory." },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    requested.push({ path: input, init });
+    if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
+    if (input.endsWith("/session")) return json(context);
+    if (input.endsWith("/session/activity")) return new Response(null, { status: 204 });
+    if (input.endsWith("/session/provisioning")) return json({ connectionId: "scim-id", scimBaseUrl: "https://sso.example/scim/v2",
+      token: "p1.provisioning-token", expiresAt: now + 7200 });
+    throw new Error(`Unexpected setup request: ${input}`);
+  }));
+  await act(async () => root.render(<App />));
+  expect(container.textContent).toContain("Add provisioning");
+  expect(container.textContent).toContain("Acme IT asks you to connect your directory.");
+  expect(container.textContent).not.toContain("(optional)");
+  expect([...container.querySelectorAll("button")].some(item => item.textContent === "Skip")).toBe(false);
+  expect(container.querySelector('[data-testid="next"]')).toBeNull();
+  await clickText("Turn on provisioning");
+  expect(container.textContent).toContain("https://sso.example/scim/v2");
+  expect(container.textContent).toContain("p1.provisioning-token");
+  const setupMutations = requested.filter(({ path, init }) => path.includes("/session/") && init?.method === "POST");
+  expect(setupMutations.map(({ path }) => path.split("/").at(-1))).toEqual(["activity", "provisioning"]);
+  expect(new Headers(setupMutations.at(-1)?.init?.headers).get("X-IDP-Setup-CSRF")).toBe("csrf");
+});
+
+it("shows the issuer's login-page button and display name instead of asking for them", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
+    if (input.endsWith("/session")) return json({ purpose: "CREATE", organizationScoped: true, organizationDisplayName: "Acme",
+      allowedProviderTypes: ["oidc"], status: "ACTIVE", connectionDisplayName: "Acme Workforce", showOnLoginPage: true });
+    if (input.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
+    throw new Error(`Unexpected setup request: ${input}`);
+  }));
+  await act(async () => root.render(<App />));
+  expect(container.textContent).toContain("Shown as \u201cAcme Workforce\u201d when Keycloak knows the organization.");
+  await act(async () => button("next").click()); await act(async () => button("next").click());
+  expect(container.querySelector('[data-testid="display-name"]')).toBeNull();
 });

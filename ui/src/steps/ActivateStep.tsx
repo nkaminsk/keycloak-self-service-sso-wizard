@@ -1,3 +1,4 @@
+import { loginPageSummary } from "../loginPage";
 import { ContextHelp } from "../ContextHelp";
 import {
   Alert,
@@ -33,22 +34,14 @@ export const ActivateStep = ({ context, data, update, errors, probeSuccessful }:
             : "Enable your tested single sign-on connection."}
       </p>
       {!isRotation && !isMaintenance && (
-        <FormGroup fieldId="hide-on-login">
-          <div className="sso-test-requirement">
-            <Switch
-              id="hide-on-login"
-              data-testid="hide-on-login"
-              label="Hide the login-page button"
-              isChecked={data.hideOnLogin}
-              onChange={(_event, checked) => update({ hideOnLogin: checked })}
-            />
-            <ContextHelp label="sign-in access">
-              Hide this connection’s sign-in button on the Keycloak login page. Applications can still
-              send users directly to this connection.
-              {context.organizationScoped && " Organization-scoped connections also follow Keycloak’s organization visibility rules."}
-            </ContextHelp>
-          </div>
-        </FormGroup>
+        <p data-testid="login-page-choice">
+          {loginPageSummary(context)}
+          <ContextHelp label="sign-in access">
+            The person who sent this link decides whether the connection appears on the login page and what it is
+            called. Access follows your identity provider, Keycloak and application policies. Test sign-ins do not
+            create or link user accounts.
+          </ContextHelp>
+        </p>
       )}
       {context.requireTwoSuccessfulTests && (
         <Alert

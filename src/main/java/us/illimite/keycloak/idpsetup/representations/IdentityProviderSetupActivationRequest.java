@@ -20,19 +20,9 @@ package us.illimite.keycloak.idpsetup.representations;
  */
 public class IdentityProviderSetupActivationRequest {
 
-    /** Whether the activated provider should remain hidden on the login page. */
-    private boolean hideOnLogin;
 
     /** Explicit acknowledgement when activation proceeds without a successful stability probe. */
     private boolean acceptUntestedRisk;
-
-    public boolean isHideOnLogin() {
-        return hideOnLogin;
-    }
-
-    public void setHideOnLogin(boolean hideOnLogin) {
-        this.hideOnLogin = hideOnLogin;
-    }
 
     public boolean isAcceptUntestedRisk() {
         return acceptUntestedRisk;

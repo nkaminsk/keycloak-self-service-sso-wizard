@@ -26,6 +26,7 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             admin-ui/package-lock.json
+            addons/scim/admin-ui/package-lock.json
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -35,10 +36,12 @@ jobs:
         run: |
           npm --prefix ui ci
           npm --prefix admin-ui ci
+          npm --prefix addons/scim/admin-ui ci
           npm --prefix ui run verify
           npm --prefix admin-ui run verify
+          npm --prefix addons/scim/admin-ui run verify
           node --test scripts/check-generated-bundles.test.mjs scripts/check-distribution.test.mjs scripts/write-ui-notices.test.mjs scripts/fixture-mailbox.test.mjs
-          node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party
+          node scripts/check-generated-bundles.mjs src/main/resources/idp-setup-ui src/main/resources/idp-setup-admin-ui src/main/resources/META-INF/third-party addons/scim/src/main/resources/scim-provisioning-admin-ui addons/scim/src/main/resources/META-INF/third-party
       - name: Verify Java boundaries and package
         run: |
           node --test scripts/check-layer-boundaries.test.mjs
@@ -62,7 +65,31 @@ jobs:
         run: |
           npm --prefix ui audit --audit-level=high
           npm --prefix admin-ui audit --audit-level=high
+          npm --prefix addons/scim/admin-ui audit --audit-level=high
           npm --prefix browser-tests audit --audit-level=high
+  native-http:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sso-wizard-provider
+          path: target
+      - name: Exercise native setup, maintenance and service-account HTTP contracts
+        run: ./mvnw -B -ntp -Pe2e -Dit.test=IdpSetupE2EIT,MaintenanceE2EIT,ServiceAccountIssuanceE2EIT test-compile failsafe:integration-test failsafe:verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: native-http
+          path: target/failsafe-reports
+          retention-days: 7
   native-sign-in:
     needs: build
     runs-on: ubuntu-24.04
@@ -95,7 +122,7 @@ jobs:
           FULL_SUITE: ${{ inputs.full_browser_suite }}
           BROWSER: ${{ matrix.browser }}
         run: |
-          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/delegated-updates.spec.js specs/saml-signing.spec.js specs/usability.spec.js specs/admin-regressions.spec.js specs/enterprise-wizard.spec.js)
+          specs=(specs/flows.spec.js specs/failures.spec.js specs/recipient-journey.spec.js specs/multiple-organizations.spec.js specs/session-isolation.spec.js specs/session-idle.spec.js specs/boundaries.spec.js specs/draft-broker-guard.spec.js specs/delegated-updates.spec.js specs/saml-signing.spec.js specs/usability.spec.js specs/admin-regressions.spec.js specs/enterprise-wizard.spec.js specs/connection-provisioning.spec.js)
           if [ "$FULL_SUITE" = true ]; then specs=(); fi
           npx playwright test "${specs[@]}" --project="$BROWSER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

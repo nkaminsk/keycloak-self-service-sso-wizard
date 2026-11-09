@@ -18,7 +18,7 @@ public final class LifecycleOutbox {
     public static IntegrationEvent.Status setupStatus(SetupAuditService.AuditEvent event) {
         if(event.outcome()!=SetupAuditService.Outcome.SUCCESS)return IntegrationEvent.Status.FAILED;
         return switch(event.eventType()) {
-            case ACTIVATED,CREDENTIALS_ROTATED,MAINTENANCE_COMPLETED -> IntegrationEvent.Status.ACTIVE;
+            case ACTIVATED,CREDENTIALS_ROTATED,MAINTENANCE_COMPLETED,PROVISIONING_ENABLED -> IntegrationEvent.Status.ACTIVE;
             case LINK_REVOKED,LINK_EXPIRED,CANCELLED,CLEANED_UP -> IntegrationEvent.Status.REVOKED;
             case FAILED -> IntegrationEvent.Status.FAILED;
             case TEST_SUCCEEDED -> IntegrationEvent.Status.COMPLETED;

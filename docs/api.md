@@ -18,7 +18,18 @@ Content-Type: application/json
 
 For a realm connection, omit organization IDs when deployment policy permits it. Several organization IDs create one shared connection. `organizationId` remains available for a single organization; use one form consistently.
 
-The response contains the invitation ID and shown-once `setupUrl`. Store and transmit that URL as a credential. It cannot be retrieved later; revoke and replace a lost invitation.
+A successful request returns HTTP 201 with the invitation ID and a one-time copy of the setup URL. For example:
+
+```json
+{
+  "id": "7fa0185a-3ed4-4509-80f7-11752e7bd608",
+  "purpose": "CREATE",
+  "status": "ACTIVE",
+  "setupUrl": "https://sso.northstar.example/realms/northstar/idp-setup#ticket=<setup-ticket>"
+}
+```
+
+The response includes additional invitation metadata. Store and transmit that URL as a credential. It cannot be retrieved later; revoke and replace a lost invitation.
 
 ## Purposes
 
@@ -27,6 +38,7 @@ The response contains the invitation ID and shown-once `setupUrl`. Store and tra
 | `CREATE` | Create a new connection. This is the default. |
 | `ROTATE_CREDENTIALS` | Replace an OIDC client secret or SAML verification certificate on a fixed existing target. Requires a successful sign-in test. |
 | `MAINTAIN` | Apply only the update operations allowed by the selected profile. Requires two successful sign-ins. |
+| `PROVISION` | Let the recipient turn on SCIM for an existing connection. Supply `targetIdentityProviderId` and `provisioning`. |
 
 An update request supplies `targetIdentityProviderId`, the immutable provider ID, and a compatible profile when broader maintenance is requested. Use the connection catalogue or administrator panel to obtain the target ID. Its associations and configuration are rechecked before applying changes.
 
@@ -38,12 +50,18 @@ Treat an update invitation as administrator access to that connection: whoever c
 
 ```json
 {
-  "organizationIds": ["organization-id-a", "organization-id-b"],
+  "organizationIds": ["organization-id"],
   "allowedProviderTypes": ["oidc"],
   "expirationSeconds": 86400,
   "requireTwoSuccessfulTests": true,
   "profileId": "profile-id",
-  "profileRevision": 1
+  "profileRevision": 1,
+  "connectionDisplayName": "Northstar Workforce",
+  "showOnLoginPage": true,
+  "provisioning": {
+    "scopes": ["get:users", "post:users", "patch:users"],
+    "tokenLifetimeDays": 90
+  }
 }
 ```
 
@@ -54,6 +72,9 @@ Treat an update invitation as administrator access to that connection: whoever c
 | `requireTwoSuccessfulTests` | Boolean; cannot weaken a profile requirement. |
 | `profileId` | Enabled realm or shared instance profile. |
 | `profileRevision` | Optional latest enabled revision, with `profileId`. |
+| `connectionDisplayName` | Plain-text label of up to 80 characters for a new connection. A single organization supplies the default when it has a valid name. |
+| `showOnLoginPage` | Boolean, false by default. Organization connections with a button appear after Keycloak knows the organization. Available for `CREATE`. |
+| `provisioning` | Optional object for `CREATE` or required for `PROVISION`. Requires enabled SCIM and native realm, identity-provider and user management. Supply allowed token `scopes` and a `tokenLifetimeDays` value from 1 to 366. See [connection provisioning](connection-provisioning.md). |
 
 Omit profile fields to use the realm default, instance default, or standard rules. A shared profile changes defaults, not the invitation's realm or organization scope.
 
@@ -67,12 +88,13 @@ Branding belongs to the profile policy, rather than the invitation request:
     "accent": "#006D77",
     "headerColor": "#fffefa",
     "welcomeHeading": "Connect to Example app",
-    "welcomeText": "Configure your organization's single sign-on."
+    "welcomeText": "Configure your organization's single sign-on.",
+    "introduction": "Have your identity provider administrator console open before you start."
   }
 }
 ```
 
-`accent` sets accent and button colors. Optional `headerColor` sets the header background; omit it or use null for the default dark header. Both accept six-digit hex colors, with readable black or white text chosen automatically. Upload a PNG or JPEG through the profile editor for `logoAssetId`; transparent PNGs display directly on the header. The optional heading accepts up to 80 plain-text characters; the optional message accepts up to 500 and allows line breaks. Omit either welcome field, or use null, for the standard wording. These values are copied into each issued invitation; editing a profile affects new invitations. Native and external identity-provider sign-in pages keep their own themes.
+`accent` sets accent and button colors. Optional `headerColor` sets the header background; omit it or use null for the default dark header. Both accept six-digit hex colors, with readable black or white text chosen automatically. Upload a PNG or JPEG through the profile editor for `logoAssetId`; transparent PNGs display directly on the header. The optional heading accepts up to 80 plain-text characters; the optional message accepts up to 500 and allows line breaks. Omit either welcome field, or use null, for the standard wording. The optional `introduction` provides up to 2,000 plain-text characters, including line breaks. These values are copied into each issued invitation; editing a profile affects new invitations. Native and external identity-provider sign-in pages keep their own themes.
 
 ## Management
 
@@ -94,4 +116,4 @@ The list accepts up to 32 existing custom fields; an empty list clears it. This 
 
 The bundled guide's API page documents current filters, pagination, profile selection and accepted update settings. Customer-session endpoints are driven by the recipient wizard and do not use the administrator bearer token.
 
-The session's probe result can include `details` for both sign-ins. Claims use `valueJson` (JSON text) to preserve exact values, including large numbers. These redacted previews expire after 900 seconds and are removed with their tests. Link-creation responses, activity events and notifications do not include claim values; invitation request fields are unchanged.
+The session's probe result can include `details` for both sign-ins. Claims use `valueJson` (JSON text) to preserve exact values, including large numbers. These redacted previews expire after 900 seconds and are removed with their tests. Link-creation responses, activity events and notifications do not include claim values.

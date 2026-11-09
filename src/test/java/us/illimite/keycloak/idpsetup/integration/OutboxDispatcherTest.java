@@ -23,7 +23,7 @@ public class OutboxDispatcherTest {
             byte[] master="0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8);
             WebhookSecrets secrets=new WebhookSecrets(master);
             EntityManager em=factory.createEntityManager(); em.getTransaction().begin();
-            WebhookTargetEntity hook=new WebhookTargetEntity(); hook.id="hook"; hook.realmId="realm"; hook.realmWide=true;
+            WebhookTargetEntity hook=new WebhookTargetEntity(); hook.id="hook"; hook.realmId="realm";
             hook.targetUrl="https://owner.example/hook"; hook.approvedOrigin="https://owner.example"; hook.enabled=true;
             hook.keyCiphertext=secrets.encryptRealm("realm","hook","delivery-secret-value".getBytes(StandardCharsets.UTF_8)); em.persist(hook);
             new OutboxService(new OutboxEventRepository(em)).record(new IntegrationEvent("event","realm","org","resource",

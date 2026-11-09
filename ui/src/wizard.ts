@@ -43,7 +43,6 @@ export function policyMappersFor(type: ProviderType, rules?: MappingRule[], defa
 
 export type WizardData = {
   providerType: ProviderType;
-  displayName: string;
   /** SAML metadata XML or OIDC discovery document, depending on providerType. */
   metadataXml: string;
   // SAML
@@ -68,13 +67,11 @@ export type WizardData = {
   jwksUrl: string;
   issuer: string;
   mappers: DraftMapper[];
-  hideOnLogin: boolean;
   acceptUntestedRisk: boolean;
 };
 
 export const emptyWizardData: WizardData = {
   providerType: "saml",
-  displayName: "",
   metadataXml: "",
   entityId: "",
   ssoUrl: "",
@@ -95,7 +92,6 @@ export const emptyWizardData: WizardData = {
   jwksUrl: "",
   issuer: "",
   mappers: defaultMappersFor("saml"),
-  hideOnLogin: false,
   acceptUntestedRisk: false,
 };
 
@@ -140,7 +136,6 @@ export function buildCreatePayload(
 ): DraftRequest {
   const common = {
     providerType: data.providerType,
-    displayName: optional(data.displayName),
     mappers: data.mappers
       .filter(
         (mapper) =>

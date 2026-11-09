@@ -86,13 +86,21 @@ test('native owner callback supports master and realm owners through the native 
   const clientPath = `${nativeBase(f)}/clients`;
   const client = (await f.call(`${clientPath}?clientId=security-admin-console`))[0];
   const original = await f.call(`${clientPath}/${client.id}`);
+  const panelPath = `/realms/${f.realm}/scim-provisioning/admin`;
+  const callback = f.base + panelPath;
+  const nativeRedirects = original.redirectUris.filter(uri => !uri.endsWith(panelPath) && !uri.endsWith(panelPath + '/*'));
+
+  // Changing a registered root needs an explicit redirect update in the native console.
+  await f.call(`${clientPath}/${client.id}`, { method: 'PUT', status: 204, data: { ...original, rootUrl: '' } });
+  expect((await fetch(callback)).status).toBe(409);
   for (const rootUrl of ['', new URL(f.base).origin, f.base]) {
-   await f.call(`${clientPath}/${client.id}`, { method: 'PUT', status: 204, data: { ...original, rootUrl } });
+   const redirect = rootUrl === f.base ? panelPath : stack.path + panelPath;
+   const redirectUris = [...nativeRedirects, redirect, redirect + '/*'];
+   await f.call(`${clientPath}/${client.id}`, { method: 'PUT', status: 204, data: { ...original, rootUrl, redirectUris } });
    expect((await f.call(`${clientPath}/${client.id}`)).rootUrl).toBe(rootUrl);
    const context = await browser.newContext();
    try {
     const page = await context.newPage();
-    const callback = `${f.base}/realms/${f.realm}/scim-provisioning/admin`;
     await page.goto(callback); await login(page, 'callback-owner', password);
     await expect(page.getByRole('region', { name: 'SCIM provisioning', exact: true })).toBeVisible();
     await expect(page).toHaveURL(callback);
@@ -233,6 +241,28 @@ test('native disable preserves foreign membership and roles, and failed ownershi
  expect(await f.call(`${nativeBase(f)}/users/${driftUser.native.id}`)).toMatchObject({ id: driftUser.native.id, enabled: true });
 });
 
+test('native capacity admits concurrent connections for different providers in one organization', async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const providers = [];
+ for (const alias of ['northstar-directory', 'contoso-directory']) {
+  await f.call(`${nativeBase(f)}/identity-provider/instances`, { method: 'POST', status: 201,
+   data: { alias, providerId: 'oidc', enabled: true, config: { clientId: alias } },
+  });
+  await f.call(`${nativeBase(f)}/organizations/${f.org.id}/identity-providers`,
+   { method: 'POST', status: 204, data: alias });
+  providers.push((await f.call(`${nativeBase(f)}/identity-provider/instances/${alias}`)).internalId);
+ }
+ const rows = await Promise.all(providers.map(targetProviderInternalId =>
+  connection(f, { targetProviderInternalId, externalIdIsBrokerSubject: true })));
+ expect(rows.map(row => row.targetProviderId)).toEqual(providers);
+ expect(rows.every(row => row.state === 'DRAFT')).toBe(true);
+ const duplicate = await f.call(endpoint(f), { method: 'POST', status: 409, data: {
+  organizationId: f.org.id, targetProviderInternalId: providers[0],
+  externalIdIsBrokerSubject: true, usersAllowed: true, groupsAllowed: true,
+ } });
+ expect(duplicate.error).toBe('provisioning_already_enabled');
+});
+
 test('native capacity races, credential rotation and metadata cleanup preserve identities and valid predecessors', async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const before = (await f.users()).map(user => user.id).sort();
@@ -240,7 +270,10 @@ test('native capacity races, credential rotation and metadata cleanup preserve i
  expect(results.filter(result => result.status === 201)).toHaveLength(10); expect(results.filter(result => result.status === 409 && result.body.error === 'provisioning_connection_limit')).toHaveLength(2);
  const row = results.find(result => result.status === 201).body; const credentials = `${endpoint(f)}/${row.id}/credentials`;
  const issued = await burst(f, credentials, 6, { data: { expiresAt: seconds() + 86400 } });
- expect(issued.filter(result => result.status === 201)).toHaveLength(2); expect(issued.filter(result => result.status === 409 && result.body.error === 'provisioning_active_credential_limit')).toHaveLength(4);
+ const outcomes = issued.map(({ status, body }) => [status, body.error]);
+ expect(outcomes.filter(([status]) => status === 201), JSON.stringify(outcomes)).toHaveLength(2);
+ expect(outcomes.filter(([status, code]) => status === 409 && code === 'provisioning_active_credential_limit'),
+  JSON.stringify(outcomes)).toHaveLength(4);
  let current = issued.find(result => result.status === 201).body; const first = current;
  for (let index = 0; index < 18; index++) current = await f.call(`${credentials}/${current.id}/rotate`, { method: 'POST', status: 201, data: { expiresAt: seconds() + 86400 } });
  expect((await scim(f, row, first.secret)).status).toBe(401); expect((await scim(f, row, current.secret)).status).toBe(200);
@@ -302,7 +335,13 @@ test('native owner SPA independently issues and rotates one-time secrets and dis
  const made = page.waitForResponse(response => response.url().endsWith(endpoint(f)) && response.request().method() === 'POST');
  await workspace.getByRole('button', { name: 'Create connection', exact: true }).click();
  const row = await (await made).json(); await workspace.getByRole('button', { name: `Manage connection ${row.id}`, exact: true }).click();
- await workspace.getByRole('button', { name: 'Issue credential', exact: true }).click();
+ await expect(workspace.getByText('Loading credentials…', { exact: true })).toBeHidden();
+ const [issued] = await Promise.all([
+  page.waitForResponse(response => response.url().endsWith(`${endpoint(f)}/${row.id}/credentials`)
+   && response.request().method() === 'POST'),
+  workspace.getByRole('button', { name: 'Issue credential', exact: true }).click(),
+ ]);
+ expect(issued.status()).toBe(201);
  const modal = page.getByRole('dialog', { name: 'Save this secret now', exact: true }); await expect(modal).toBeVisible();
  const original = await modal.locator('code').innerText(); expect(original).toMatch(/^p1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
  await page.screenshot({ path: test.info().outputPath('02-scim-secret-masked.png'), fullPage: true, mask: [modal.locator('code')] });

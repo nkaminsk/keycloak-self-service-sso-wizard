@@ -186,6 +186,7 @@ export const App = () => {
         if (!active) return;
         setContext(ctx);
         if (ctx.purpose === "PROVISION") {
+          setDone(ctx.status === "ACTIVATED");
           setLoading(false);
           return;
         }
@@ -326,10 +327,16 @@ export const App = () => {
               {context.organizationDisplayName && <div className="sso-eyebrow">{context.organizationDisplayName}</div>}
               <Title headingLevel="h1" className="pf-v5-u-mb-lg">Add provisioning</Title>
               <IntroText text={context.branding?.introduction} />
-              <p>Turn on provisioning to sync users and groups from your directory to this connection.</p>
-              {context.provisioningOffered
+              {context.provisioningOffered && !context.provisioningEnabled && !context.provisioningWithdrawn &&
+                <p>Turn on provisioning to sync users and groups from your directory to this connection.</p>}
+              {context.provisioningOffered || context.provisioningEnabled || context.provisioningWithdrawn
                 ? <ProvisioningPanel standalone provisioningEnabled={Boolean(context.provisioningEnabled)}
-                    scopes={context.provisioningScopes ?? []} onTurnOn={() => client.turnOnProvisioning()} />
+                    provisioningWithdrawn={context.provisioningWithdrawn} scopes={context.provisioningScopes ?? []}
+                    onTurnOn={async () => {
+                      const issued = await client.turnOnProvisioning();
+                      setDone(true);
+                      return issued;
+                    }} />
                 : <Alert variant="warning" isInline title="Provisioning is not available">
                     Ask the person who sent this link for a new one.</Alert>}
             </CardBody>
@@ -900,9 +907,10 @@ export const App = () => {
                 {supportUrl && <Button component="a" variant="secondary" href={supportUrl}>Get support</Button>}
               </nav>
             )}
-            {!isRotation && !isMaintenance && context.provisioningOffered && (
+            {!isRotation && !isMaintenance && (context.provisioningOffered || context.provisioningEnabled || context.provisioningWithdrawn) && (
               <ProvisioningPanel provisioningEnabled={Boolean(context.provisioningEnabled)}
-                scopes={context.provisioningScopes ?? []} onTurnOn={() => client.turnOnProvisioning()} />
+                provisioningWithdrawn={context.provisioningWithdrawn} scopes={context.provisioningScopes ?? []}
+                onTurnOn={() => client.turnOnProvisioning()} />
             )}
           </CardBody>
         </Card>

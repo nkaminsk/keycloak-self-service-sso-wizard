@@ -49,6 +49,14 @@ public class ProvisionForLinkTest {
         assertTrue(IdentityProviderSetupService.provisioningOffered(activatedOffer(), true));
     }
 
+    @Test public void withdrawnOfferPreservesCompletedSingleSignOn() {
+        IdentityProviderSetupLink link = activatedOffer();
+        link.setProvisioningWithdrawnAt(NOW - 1);
+        assertEquals(IdentityProviderSetupStatus.ACTIVATED, link.getStatus());
+        assertFalse(IdentityProviderSetupService.provisioningOffered(link, true));
+        rejects("provisioning_withdrawn", Status.CONFLICT, link, true);
+    }
+
     @Test public void secondProvisionCallIsRejectedWithoutSecret() {
         IdentityProviderSetupLink link = activatedOffer();
         link.setProvisioningConnectionId("connection-1");
@@ -63,7 +71,7 @@ public class ProvisionForLinkTest {
         revoked.setStatus(IdentityProviderSetupStatus.REVOKED);
         rejects("provisioning_not_ready", Status.CONFLICT, revoked, true);
         IdentityProviderSetupLink expired = activatedOffer();
-        expired.setExpiresAt(NOW - 1);
+        expired.setExpiresAt(NOW);
         rejects("provisioning_not_ready", Status.CONFLICT, expired, true);
         IdentityProviderSetupLink rotation = activatedOffer();
         rotation.setPurpose(SetupLinkPurpose.ROTATE_CREDENTIALS);
@@ -91,6 +99,10 @@ public class ProvisionForLinkTest {
     @Test public void addProvisioningLinkIsReadyWhileLiveWithoutActivation() {
         IdentityProviderSetupService.requireProvisioningReady(addProvisioningLink(), true, NOW);
         assertTrue(IdentityProviderSetupService.provisioningOffered(addProvisioningLink(), true));
+        IdentityProviderSetupLink completed = addProvisioningLink();
+        completed.setStatus(IdentityProviderSetupStatus.ACTIVATED);
+        completed.setProvisioningConnectionId("connection-1");
+        rejects("provisioning_already_enabled", Status.CONFLICT, completed, true);
         IdentityProviderSetupLink expired = addProvisioningLink();
         expired.setExpiresAt(NOW - 1);
         rejects("provisioning_not_ready", Status.CONFLICT, expired, true);

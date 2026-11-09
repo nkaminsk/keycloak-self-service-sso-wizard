@@ -111,7 +111,7 @@ public final class WorkspaceRepository {
             boolean enabled = (boolean) row[5]; boolean orgsEnabled = availability.get(providerRealm);
             boolean allScopesManaged = !invalidAssociations.contains(id) && (orgs.isEmpty() || orgsEnabled);
             Provisioning status = provisioned.get(id);
-            boolean blocksSharing = status != null && ("ACTIVE".equals(status.state()) || "DRAFT".equals(status.state()));
+            boolean blocksSharing = status != null && !"DISABLED".equals(status.state());
             var summary = new IdentityProviderConnectionSummary(id, (String) row[2], (String) row[3], (String) row[4],
                     orgs.stream().map(Organization::id).toList(), orgs.size() > 1,
                     allScopesManaged && (!orgs.isEmpty() || deploymentPolicy.allowRealmWideLinks()),
@@ -124,12 +124,12 @@ public final class WorkspaceRepository {
 
     private record Provisioning(String state, Long tokenExpiresAt) {}
 
-    /** The most recently changed provisioning connection per provider on this page, with its newest live token expiry. */
+    /** The current provisioning reservation, or the latest disabled record, with its newest live token expiry. */
     private Map<String, Provisioning> provisioning(Set<String> providerIds) {
         if (!provisioning || providerIds.isEmpty()) return Map.of();
         Map<String, Object[]> latest = new LinkedHashMap<>();
         em.createQuery("select c.targetProviderId,c.id,c.state from ProvisioningConnectionEntity c"
-                        + " where c.targetProviderId in :ids order by c.stateChangedAt desc,c.id", Object[].class)
+                        + " where c.targetProviderId in :ids order by case when c.state='DISABLED' then 1 else 0 end,c.stateChangedAt desc,c.id", Object[].class)
                 .setParameter("ids", providerIds).setMaxResults(10_000).getResultList()
                 .forEach(row -> latest.putIfAbsent((String) row[0], row));
         if (latest.isEmpty()) return Map.of();
@@ -272,6 +272,14 @@ public final class WorkspaceRepository {
         result.setCreatedByUserId(row.getCreatedByUserId()); result.setCreatedAt(row.getCreatedAt()); result.setExpiresAt(row.getExpiresAt());
         result.setUsedAt(row.getUsedAt()); result.setRevokedAt(row.getRevokedAt()); result.setStatus(IdentityProviderSetupStatus.valueOf(row.getStatus()));
         result.setLastError(row.getLastError());
+        result.setConnectionDisplayName(row.getConnectionDisplayName());
+        result.setShowOnLoginPage(row.isShowOnLogin());
+        boolean withdrawn = row.getProvisioningWithdrawnAt() != null;
+        result.setProvisioningWithdrawn(withdrawn);
+        result.setProvisioningOffered(row.isProvisioningOffered() && !withdrawn);
+        result.setProvisioningEnabled(row.getProvisioningConnectionId() != null);
+        result.setProvisioningScopes(us.illimite.keycloak.scim.provisioning.ProvisioningScopes.parse(row.getProvisioningScopes())
+                .stream().sorted().toList());
         result.setAllowedProviderTypes(readStrings(row.getAllowedProviderTypesJson()));
         return result;
     }

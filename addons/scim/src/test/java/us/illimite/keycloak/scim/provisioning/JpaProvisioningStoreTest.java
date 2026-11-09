@@ -10,34 +10,83 @@ import static org.junit.Assert.*;
 public class JpaProvisioningStoreTest {
     final ProvisioningScope scope=new ProvisioningScope("realm","org","connection");
 
-    @Test public void everyLockedLookupRefreshesManagedStateBeforeReturningIt() {
-        var connection=new ProvisioningConnectionEntity();connection.organizationId="org";connection.id="connection";connection.realmId="realm";connection.state="ACTIVE";connection.clientId="client";
+    @Test public void lockedResourceLookupsRefreshManagedStateBeforeReturningIt() {
         var resource=new ProvisionedResourceEntity();resource.id="resource";resource.realmId="realm";resource.connectionId="connection";resource.kind="USER";resource.externalIdHash="hash";resource.active=true;
         List<Object> refreshed=new ArrayList<>();
-        EntityManager em=entityManager(connection,resource,refreshed);
+        EntityManager em=entityManager(resource,refreshed);
         var store=new JpaProvisioningStore(em);
-        assertEquals("DISABLED",store.lockConnection(scope).state);
         assertFalse(store.lockResource(scope,"resource").active);
         resource.active=true;
         assertFalse(store.findExternal(scope,"USER","hash").active);
-        connection.state="ACTIVE";
-        assertEquals("DISABLED",store.clientConnection("realm","client").state);
-        assertEquals(List.of(connection,resource,resource,connection),refreshed);
+        assertEquals(List.of(resource,resource),refreshed);
     }
 
-    private static EntityManager entityManager(ProvisioningConnectionEntity connection,ProvisionedResourceEntity resource,List<Object> refreshed) {
+    @Test public void quotaReadsCurrentRevocationEvenWhenAnOlderCredentialIsManaged() {
+        try (var factory = ProvisioningAdmissionConcurrencyTest.database(); var reader = factory.createEntityManager()) {
+            var credential = ProvisioningAdmissionConcurrencyTest.tx(factory,
+                    em -> ProvisioningAdmissionTest.service(em).issue(scope, 2000));
+            reader.getTransaction().begin();
+            var previous = reader.find(ProvisioningCredentialEntity.class, credential.id());
+            assertFalse(previous.revoked);
+
+            ProvisioningAdmissionConcurrencyTest.tx(factory, em -> {
+                ProvisioningAdmissionTest.service(em).revoke(scope, credential.id());
+                return null;
+            });
+
+            var store = new JpaProvisioningStore(reader);
+            assertNotNull(store.lockConnection(scope));
+            assertEquals(List.of(new ProvisioningStore.CredentialUsage(credential.id(), 2000, true)),
+                    store.credentialUsage(scope, 3));
+            assertFalse("Quota accounting does not mutate the previously managed entity", previous.revoked);
+            reader.getTransaction().commit();
+        }
+    }
+
+    @Test public void retainedDisabledHistoryDoesNotReserveAnAccount() {
+        ProvisioningAdmissionTest.database(em -> {
+            var store = new JpaProvisioningStore(em);
+            for (String state : List.of("DISABLED", "DRAFT", "ACTIVE", "RECOVERY_REQUIRED")) {
+                var connection = new ProvisioningConnectionEntity();
+                connection.id = state;
+                connection.realmId = "realm";
+                connection.organizationId = "org";
+                connection.clientBindingHash = "binding-" + state;
+                connection.state = state;
+                em.persist(connection);
+                persistUserBinding(em, state, "shared-user");
+            }
+            persistUserBinding(em, "DISABLED", "retired-user");
+            em.flush();
+
+            assertEquals(0L, store.otherUserBindings(scope, "retired-user"));
+            assertEquals(3L, store.otherUserBindings(scope, "shared-user"));
+        });
+    }
+
+    private static void persistUserBinding(EntityManager em, String connectionId, String nativeId) {
+        var row = new ProvisionedResourceEntity();
+        row.id = connectionId + "-" + nativeId;
+        row.realmId = "realm";
+        row.connectionId = connectionId;
+        row.kind = "USER";
+        row.nativeId = nativeId;
+        row.externalIdHash = nativeId;
+        em.persist(row);
+    }
+
+    private static EntityManager entityManager(ProvisionedResourceEntity resource,List<Object> refreshed) {
         return proxy(EntityManager.class,(method,args)->switch(method){
             case "createQuery"->{
-                Object row=args[1]==ProvisioningConnectionEntity.class?connection:resource;
                 final Object[] query=new Object[1];
                 query[0]=proxy(TypedQuery.class,(name,values)->switch(name){
                     case "setParameter","setLockMode"->query[0];
-                    case "getResultStream"->java.util.stream.Stream.of(row);
+                    case "getResultStream"->java.util.stream.Stream.of(resource);
                     default->null;
                 });
                 yield query[0];
             }
-            case "refresh"->{refreshed.add(args[0]);if(args[0]==connection)connection.state="DISABLED";else resource.active=false;yield null;}
+            case "refresh"->{refreshed.add(args[0]);resource.active=false;yield null;}
             default->null;
         });
     }

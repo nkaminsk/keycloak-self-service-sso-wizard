@@ -151,7 +151,6 @@ public class ProvisioningCoreTest {
         service.setActive(scope,created.id(),false,created.version());
         assertFalse(nativeUsers.users.get(created.nativeId()).enabled);
         assertTrue(nativeUsers.users.get(created.nativeId()).organizations.isEmpty());
-        assertTrue(store.bindings.get(created.id()).disabledByConnector);
     }
     @Test public void deactivationKeepsSharedAccountEnabled() {
         brokerPinned(); nativeUsers.exclusive=false;
@@ -159,24 +158,29 @@ public class ProvisioningCoreTest {
         service.setActive(scope,created.id(),false,created.version());
         assertTrue(nativeUsers.users.get(created.nativeId()).enabled);
         assertTrue(nativeUsers.users.get(created.nativeId()).organizations.isEmpty());
-        assertFalse(store.bindings.get(created.id()).disabledByConnector);
     }
-    @Test public void reactivationEnablesOnlyConnectorDisabledAccount() {
+    @Test public void reactivationRequiresAnAdministratorToEnableTheNativeAccountFirst() {
         brokerPinned();
         var created=service.createUser(scope,"subject-1",profile);
         var suspended=service.setActive(scope,created.id(),false,created.version());
+        var user=nativeUsers.users.get(created.nativeId());
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+                ()->service.setActive(scope,created.id(),true,suspended.version())).getMessage());
+        assertFalse(user.enabled);
+        assertTrue(user.organizations.isEmpty());
+        assertEquals(suspended,service.getUser(scope,created.id()));
+
+        user.enabled=true;
         var restored=service.setActive(scope,created.id(),true,suspended.version());
         assertTrue(restored.active());
-        assertTrue(nativeUsers.users.get(created.nativeId()).enabled);
-        assertEquals(Set.of("org"),nativeUsers.users.get(created.nativeId()).organizations);
-        assertFalse(store.bindings.get(created.id()).disabledByConnector);
+        assertTrue(user.enabled);
+        assertEquals(Set.of("org"),user.organizations);
     }
     @Test public void reactivationNeverEnablesForeignDisable() {
         brokerPinned();
         var created=service.createUser(scope,"subject-1",profile);
         nativeUsers.users.get(created.nativeId()).enabled=false;
         var suspended=service.setActive(scope,created.id(),false,created.version());
-        assertFalse(store.bindings.get(created.id()).disabledByConnector);
         assertThrows(ProvisioningException.class,()->service.setActive(scope,created.id(),true,suspended.version()));
         assertFalse(nativeUsers.users.get(created.nativeId()).enabled);
     }
@@ -307,23 +311,42 @@ public class ProvisioningCoreTest {
         assertThrows(ProvisioningException.class,()->service.createUser(scope,"u",profile));
         assertTrue(store.credentials.isEmpty());assertTrue(nativeUsers.users.isEmpty());
     }
-    @Test public void reprovisionReenablesOnlyConnectorDisabledAccount() {
+    @Test public void reprovisionRequiresAnAdministratorToEnableTheNativeAccountFirst() {
         brokerPinned();
         var created=service.createUser(scope,"subject-1",profile);
         service.deleteUser(scope,created.id(),created.version());
-        assertFalse(nativeUsers.users.get(created.nativeId()).enabled);
+        var user=nativeUsers.users.get(created.nativeId());
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"subject-1",profile)).getMessage());
+        assertFalse(user.enabled);
+        assertTrue(user.organizations.isEmpty());
+        assertTrue(store.bindings.get(created.id()).deleted);
+
+        user.enabled=true;
         var again=service.createUser(scope,"subject-1",profile);
         assertEquals(created.id(),again.id());
+        assertEquals(created.nativeId(),again.nativeId());
         assertTrue(again.active());
-        assertTrue(nativeUsers.users.get(created.nativeId()).enabled);
-        assertFalse(store.bindings.get(created.id()).disabledByConnector);
+        assertTrue(user.enabled);
+        assertEquals(Set.of("org"),user.organizations);
+    }
+    @Test public void enabledAccountWithIndependentOwnershipCannotBeReprovisioned() {
+        var created=service.createUser(scope,"external",profile);
+        service.deleteUser(scope,created.id(),created.version());
+        nativeUsers.exclusive=false;
+        assertEquals("reprovision_conflict",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"external",profile)).getMessage());
+        var user=nativeUsers.users.get(created.nativeId());
+        assertTrue(user.enabled);
+        assertTrue(user.organizations.isEmpty());
+        assertTrue(store.bindings.get(created.id()).deleted);
     }
     @Test public void reprovisionNeverEnablesAdministratorDisable() {
         brokerPinned();
         var created=service.createUser(scope,"subject-1",profile);
         nativeUsers.users.get(created.nativeId()).enabled=false;
         service.deleteUser(scope,created.id(),created.version());
-        assertEquals("reprovision_conflict",assertThrows(ProvisioningException.class,()->service.createUser(scope,"subject-1",profile)).getMessage());
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,()->service.createUser(scope,"subject-1",profile)).getMessage());
         assertFalse(nativeUsers.users.get(created.nativeId()).enabled);
     }
     @Test public void organizationAdoptionRejectsAccountInGroupsTheConnectionDoesNotOwn() {
@@ -365,7 +388,10 @@ public class ProvisioningCoreTest {
         assertEquals(Set.of(group.nativeId()),user.groups);
         var suspended=service.setActive(realm,created.id(),false,created.version());
         assertFalse(suspended.active());assertFalse(user.enabled);assertTrue(user.groups.isEmpty());
-        assertTrue(store.bindings.get(created.id()).disabledByConnector);
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+                ()->service.setActive(realm,created.id(),true,suspended.version())).getMessage());
+        assertFalse(user.enabled);
+        user.enabled=true;
         assertTrue(service.setActive(realm,created.id(),true,suspended.version()).active());
         assertTrue(user.enabled);
     }
@@ -440,18 +466,32 @@ public class ProvisioningCoreTest {
         assertTrue(nativeUsers.users.get(created.nativeId()).organizations.isEmpty());
         assertFalse(store.bindings.get(adopted.id()).active);assertFalse(store.bindings.get(created.id()).active);
     }
-    @Test public void administratorReenableEndsTheConnectorDisableClaim() {
+    @Test public void enabledAccountWithIndependentOwnershipCannotBeReactivated() {
         brokerPinned();
         var created=service.createUser(scope,"subject-1",profile);
         var suspended=service.setActive(scope,created.id(),false,created.version());
         var user=nativeUsers.users.get(created.nativeId());
-        user.enabled=true;               // an administrator turns the account back on
-        service.getUser(scope,created.id()); // the next directory sync reads it
-        assertFalse(store.bindings.get(created.id()).disabledByConnector);
-        user.enabled=false;              // and later disables it for their own reasons
-        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+        user.enabled=true;
+        nativeUsers.exclusive=false;
+        assertEquals("membership_conflict",assertThrows(ProvisioningException.class,
                 ()->service.setActive(scope,created.id(),true,suspended.version())).getMessage());
-        assertFalse(user.enabled);
+        assertTrue(user.enabled);
+        assertTrue(user.organizations.isEmpty());
+        assertEquals(suspended,service.getUser(scope,created.id()));
+    }
+    @Test public void adoptedAccountReactivationKeepsNativeMembershipAfterAdministratorEnable() {
+        var earlier=earlierMember();
+        var adopted=service.createUser(scope,"subject-1",profile);
+        var suspended=service.setActive(scope,adopted.id(),false,adopted.version());
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+                ()->service.setActive(scope,adopted.id(),true,suspended.version())).getMessage());
+        assertFalse(earlier.enabled);
+        assertEquals(Set.of("org"),earlier.organizations);
+
+        earlier.enabled=true;
+        assertTrue(service.setActive(scope,adopted.id(),true,suspended.version()).active());
+        assertTrue(earlier.managed);
+        assertEquals(Set.of("org"),earlier.organizations);
     }
     ProvisioningCredentialService credentials() {return new ProvisioningCredentialService(store,nativeUsers,Clock.fixed(Instant.ofEpochSecond(1000),ZoneOffset.UTC));}
 
@@ -460,8 +500,10 @@ public class ProvisioningCoreTest {
         final Map<String,ProvisionedResourceEntity> bindings=new LinkedHashMap<>();
         final Map<String,ProvisioningCredentialEntity> credentials=new LinkedHashMap<>();
         public ProvisioningConnectionEntity lockConnection(ProvisioningScope scope) {return connection;}
-        public ProvisioningScope connectionScope(String realmId,String connectionId) {
-            return Objects.equals(realmId,connection.realmId)&&Objects.equals(connectionId,connection.id)?ProvisioningScope.of(connection):null;
+        public ProvisioningScope credentialScope(String realmId,String credentialId) {
+            var row = credentials.get(credentialId);
+            return row != null && Objects.equals(realmId, row.realmId) && Objects.equals(realmId, connection.realmId)
+                    && Objects.equals(row.connectionId, connection.id) ? ProvisioningScope.of(connection) : null;
         }
         public ProvisioningConnectionEntity clientConnection(String realmId,String clientId) {
             return Objects.equals(realmId,connection.realmId)&&Objects.equals(clientId,connection.clientId)?connection:null;
@@ -470,10 +512,17 @@ public class ProvisioningCoreTest {
         public ProvisionedResourceEntity findExternal(ProvisioningScope scope,String kind,String hash) {return bindings.values().stream().filter(b->Objects.equals(hash,b.externalIdHash)&&kind.equals(b.kind)).findFirst().orElse(null);}
         public void insert(ProvisionedResourceEntity entity) {bindings.put(entity.id,entity);}
         public void insert(ProvisioningCredentialEntity entity) {credentials.put(entity.id,entity);}
-        public ProvisioningCredentialEntity credential(String id) {return credentials.get(id);}
+        public ProvisioningCredentialEntity lockedCredential(ProvisioningScope scope, String id) {
+            var row = credentials.get(id);
+            return row != null && scope.realmId().equals(row.realmId) && scope.connectionId().equals(row.connectionId) ? row : null;
+        }
         public long otherUserBindings(ProvisioningScope scope,String userId) {return bindings.values().stream().filter(b->b.nativeId.equals(userId)&&!b.connectionId.equals(scope.connectionId())).count();}
         public List<ProvisionedResourceEntity> resources(ProvisioningScope scope,String kind) {return bindings.values().stream().filter(b->b.kind.equals(kind)).toList();}
-        public List<ProvisioningCredentialEntity> credentials(ProvisioningScope scope,int max){return credentials.values().stream().filter(c->scope.connectionId().equals(c.connectionId)).limit(max).toList();}
+        public List<CredentialUsage> credentialUsage(ProvisioningScope scope,int max) {
+            return credentials.values().stream().filter(c -> scope.realmId().equals(c.realmId)
+                    && scope.connectionId().equals(c.connectionId)).limit(max)
+                    .map(c -> new CredentialUsage(c.id, c.expiresAt, c.revoked)).toList();
+        }
         public void flush() {}
     }
     static final class Native implements ProvisioningNativeAccess {
@@ -494,7 +543,7 @@ public class ProvisioningCoreTest {
         public boolean usernameMatches(String id,String username) {return users.get(id).username.equals(username);}
         boolean exclusive=true;
         public boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String id,String providerId) {return exclusive;}
-        public void setEnabled(String id,boolean enabled) {users.get(id).enabled=enabled;}
+        public void disableAccount(String id) {users.get(id).enabled=false;}
         public String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject) {
             return users.entrySet().stream().filter(e->(providerId+":"+subject).equals(e.getValue().broker)).map(Map.Entry::getKey).findFirst().orElse(null);
         }

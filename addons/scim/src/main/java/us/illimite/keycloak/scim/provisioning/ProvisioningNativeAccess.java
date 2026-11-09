@@ -25,8 +25,8 @@ public interface ProvisioningNativeAccess {
     default Set<String> groupMembers(ProvisioningScope scope,String id){throw new ProvisioningException("groups_unsupported");}
     default void joinGroup(ProvisioningScope scope,String userId,String groupId){throw new ProvisioningException("groups_unsupported");}
     default void removeGroup(ProvisioningScope scope,String id){throw new ProvisioningException("groups_unsupported");}
-    /** Enables or disables an account this connection exclusively owns. */
-    default void setEnabled(String userId,boolean enabled){throw new ProvisioningException("enable_unsupported");}
+    /** Disables an existing account this connection exclusively owns. */
+    default void disableAccount(String userId){throw new ProvisioningException("disable_unsupported");}
     /** The account already linked to this provider with exactly this subject, or null. */
     default String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject){return null;}
     void rollbackOnly();

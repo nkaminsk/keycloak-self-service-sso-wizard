@@ -63,6 +63,24 @@ it("refreshes an open detail drawer and closes it when the selected record disap
   expect(screen.queryByText("Setup link details")).not.toBeInTheDocument();
 });
 
+it("offers withdrawal through the realm link details and preserves SSO progress", async () => {
+  let withdrawn = false;
+  const record = { ...link("ACTIVATED"), purpose: "CREATE", expiresAt: 2800003600 };
+  const listLinks = vi.fn(async () => ({
+    ...page("ACTIVATED"), items: [{ ...record, provisioningOffered: !withdrawn, provisioningWithdrawn: withdrawn }],
+  }));
+  const api = show(listLinks);
+  api.revokeLink = vi.fn(async () => { withdrawn = true; });
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("issuer-link"));
+  await user.click(screen.getByRole("button", { name: "Withdraw provisioning" }));
+  const dialog = screen.getByRole("dialog", { name: "Withdraw provisioning?" });
+  await user.click(within(dialog).getByRole("button", { name: "Withdraw provisioning" }));
+  expect(await screen.findByText("Provisioning offer withdrawn")).toBeVisible();
+  expect(screen.getByText("Setup link details")).toBeVisible();
+  expect(api.revokeLink).toHaveBeenCalledExactlyOnceWith("link");
+});
+
 it("filters on the server before pagination and uses the matching total", async () => {
   const records = [...Array.from({ length: 100 }, (_, i) => link("ACTIVE", String(i))), link("FAILED", "failed")];
   const listLinks = vi.fn(async (first: number, max: number, status?: SetupStatus) => {

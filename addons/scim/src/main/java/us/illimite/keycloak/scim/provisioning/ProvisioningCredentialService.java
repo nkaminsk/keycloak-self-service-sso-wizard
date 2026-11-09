@@ -28,9 +28,9 @@ public final class ProvisioningCredentialService {
         lifecycle.connection(scope,false);
         long now=clock.instant().getEpochSecond();
         if(expiresAt<=now||expiresAt-now>366L*24*60*60)throw new ProvisioningException("invalid_expiry");
-        var rows=store.credentials(scope,policy.totalCredentialLimit()+1);
+        var rows=store.credentialUsage(scope,policy.totalCredentialLimit()+1);
         if(rows.size()>=policy.totalCredentialLimit())throw new ProvisioningException("provisioning_total_credential_limit");
-        long active=rows.stream().filter(c->!c.revoked&&c.expiresAt>now&&(predecessor==null||!c.id.equals(predecessor.id))).count();
+        long active=rows.stream().filter(c->!c.revoked()&&c.expiresAt()>now&&(predecessor==null||!c.id().equals(predecessor.id))).count();
         if(active>=policy.activeCredentialLimit())throw new ProvisioningException("provisioning_active_credential_limit");
         String id=UUID.randomUUID().toString();byte[] bytes=new byte[32];random.nextBytes(bytes);
         String secret="p1."+id+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -54,13 +54,10 @@ public final class ProvisioningCredentialService {
         if(bearer==null||bearer.length()!=83||!bearer.startsWith("p1.")||bearer.charAt(39)!='.')throw new ProvisioningException("unauthorized");
         String id=bearer.substring(3,39);
         try {UUID.fromString(id);} catch(IllegalArgumentException invalid) {throw new ProvisioningException("unauthorized");}
-        var row=store.credential(id);
-        if(row==null||!Objects.equals(realmId,row.realmId))throw new ProvisioningException("unauthorized");
-        // The credential names only its connection; the connection row carries the organization (or none).
-        var scope=store.connectionScope(row.realmId,row.connectionId);
+        var scope=store.credentialScope(realmId,id);
         if(scope==null)throw new ProvisioningException("unauthorized");
         lifecycle.connection(scope,false); // Also locks against revocation/disable before checking current row state.
-        row=store.lockedCredential(scope,id);
+        var row=store.lockedCredential(scope,id);
         if(row==null||row.revoked||row.expiresAt<=clock.instant().getEpochSecond()
             ||!MessageDigest.isEqual(row.secretHash.getBytes(StandardCharsets.US_ASCII),ProvisioningService.hash(bearer).getBytes(StandardCharsets.US_ASCII)))throw new ProvisioningException("unauthorized");
         return scope;

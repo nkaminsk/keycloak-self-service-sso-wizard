@@ -2,11 +2,14 @@ package us.illimite.keycloak.scim.management;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 import us.illimite.keycloak.scim.provisioning.ProvisioningConnectionEntity;
 import us.illimite.keycloak.scim.provisioning.ProvisioningOAuthBindingService;
+import us.illimite.keycloak.scim.provisioning.ProvisioningScope;
 
 /** Scoped connection state transitions. The Store must join the caller's native transaction. */
 public final class ProvisioningConnectionManager {
@@ -14,9 +17,14 @@ public final class ProvisioningConnectionManager {
         ProvisioningConnectionEntity find(ManagementScope scope,String id,boolean lock);
         void insert(ProvisioningConnectionEntity row);
         void flush();
+        /** Locks the owner scope before checking its quota and the provider reservation. */
         void admit(ManagementScope scope,int limit);
+        void lockProvider(String realmId, String providerId);
+        void lockProviderForActivation(ProvisioningScope scope);
+        void requireUnreservedProvider(String realmId, String providerId, String exceptConnection);
         default boolean bindingPresent(ProvisioningConnectionEntity row) {return true;}
-        void deactivateAccess(us.illimite.keycloak.scim.provisioning.ProvisioningScope scope);
+        void deactivateAccess(ProvisioningScope scope);
+        void retireCredentials(ProvisioningScope scope, long now);
     }
     public record View(String id,String organizationId,String targetProviderId,
             String clientId,String state,boolean usersAllowed,boolean groupsAllowed,
@@ -41,6 +49,7 @@ public final class ProvisioningConnectionManager {
         catch(us.illimite.keycloak.scim.provisioning.ProvisioningException invalid){throw new ManagementException(invalid.getMessage());}
         if(scope==null || !Objects.equals(scope.organizationId(),requestedOrganizationId)
                 || (clientId!=null && (clientId.isBlank() || clientId.length()>36))) throw new ManagementException("invalid_request");
+        if (scope.providerId() != null) store.lockProvider(scope.realmId(), scope.providerId());
         store.admit(scope,policy.connectionLimit());
         var row=new ProvisioningConnectionEntity();row.id=UUID.randomUUID().toString();
         row.realmId=scope.realmId();row.organizationId=scope.organizationId();
@@ -49,23 +58,51 @@ public final class ProvisioningConnectionManager {
         row.externalIdIsBrokerSubject=brokerSubject;
         row.scopes=us.illimite.keycloak.scim.provisioning.ProvisioningScopes.format(scopes);
         if(!store.bindingPresent(row))throw new ManagementException("provisioning_recovery_required");
-        row.state="DRAFT";row.stateChangedAt=java.time.Instant.now().getEpochSecond();store.insert(row);store.flush();return view(row);
+        row.state="DRAFT";row.stateChangedAt=Instant.now().getEpochSecond();store.insert(row);store.flush();return view(row);
     }
     public View get(ManagementScope scope,String id) {return view(required(scope,id,false));}
-    public View activate(ManagementScope scope,String id,long expectedVersion) {return state(scope,id,expectedVersion,"ACTIVE");}
-    public View disable(ManagementScope scope,String id,long expectedVersion) {return state(scope,id,expectedVersion,"DISABLED");}
-    private View state(ManagementScope scope,String id,long expectedVersion,String next) {
-        var row=required(scope,id,true);
-        if(row.version!=expectedVersion) throw new ManagementException("version_conflict");
-        if("RECOVERY_REQUIRED".equals(row.state)&&!"DISABLED".equals(next))throw new ManagementException("provisioning_recovery_required");
-        if(!row.state.equals(next)){
-            if("DISABLED".equals(next))store.deactivateAccess(us.illimite.keycloak.scim.provisioning.ProvisioningScope.of(row));
-            row.state=next;row.stateChangedAt=java.time.Instant.now().getEpochSecond();store.flush();
+    public View activate(ManagementScope scope, String id, long expectedVersion) {
+        return activate(scope, id, expectedVersion, ignored -> { throw new ManagementException("invalid_client"); });
+    }
+    public View activate(ManagementScope scope, String id, long expectedVersion, Consumer<String> validateClient) {
+        requireScope(scope, id);
+        store.lockProviderForActivation(new ProvisioningScope(scope.realmId(), scope.organizationId(), id));
+        var row = required(scope, id, true);
+        requireVersion(row, expectedVersion);
+        if ("DISABLED".equals(row.state)) throw new ManagementException("provisioning_disabled");
+        if ("RECOVERY_REQUIRED".equals(row.state)) throw new ManagementException("provisioning_recovery_required");
+        if (row.clientId != null) validateClient.accept(row.clientId);
+        if ("DRAFT".equals(row.state)) {
+            if (row.targetProviderId != null) store.requireUnreservedProvider(row.realmId, row.targetProviderId, row.id);
+            transition(row, "ACTIVE", Instant.now().getEpochSecond());
         }
         return view(row);
     }
+    public View disable(ManagementScope scope, String id, long expectedVersion) {
+        var row = required(scope, id, true);
+        requireVersion(row, expectedVersion);
+        if (!"DISABLED".equals(row.state)) {
+            var connection = ProvisioningScope.of(row);
+            long now = Instant.now().getEpochSecond();
+            store.deactivateAccess(connection);
+            store.retireCredentials(connection, now);
+            transition(row, "DISABLED", now);
+        }
+        return view(row);
+    }
+    private void transition(ProvisioningConnectionEntity row, String state, long now) {
+        row.state = state;
+        row.stateChangedAt = now;
+        store.flush();
+    }
+    private static void requireVersion(ProvisioningConnectionEntity row, long expectedVersion) {
+        if (row.version != expectedVersion) throw new ManagementException("version_conflict");
+    }
+    private static void requireScope(ManagementScope scope, String id) {
+        if (scope == null || id == null || id.length() > 64) throw new ManagementException("not_found");
+    }
     public ProvisioningConnectionEntity required(ManagementScope scope,String id,boolean lock) {
-        if(scope==null || id==null || id.length()>64) throw new ManagementException("not_found");
+        requireScope(scope, id);
         var row=store.find(scope,id,true);
         if(row==null || !scope.realmId().equals(row.realmId) || !Objects.equals(scope.organizationId(),row.organizationId))
             throw new ManagementException("not_found");

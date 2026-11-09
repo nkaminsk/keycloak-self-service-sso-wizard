@@ -82,7 +82,7 @@ public class ProvisioningConcurrencyTest {
         private int attempts;
         private boolean armed;
         LockedStore(ProvisioningCoreTest.MemoryStore delegate){this.delegate=delegate;}
-        @Override public ProvisioningScope connectionScope(String realmId,String connectionId){return delegate.connectionScope(realmId,connectionId);}
+        @Override public ProvisioningScope credentialScope(String realmId,String credentialId){return delegate.credentialScope(realmId,credentialId);}
         void arm(){attempts=0;armed=true;firstLock=new CountDownLatch(1);secondAttempt=new CountDownLatch(1);releaseFirst=new CountDownLatch(1);}
         <T> T transaction(Supplier<T> work){try{return work.get();}finally{while(lock.isHeldByCurrentThread())lock.unlock();}}
         public ProvisioningConnectionEntity lockConnection(ProvisioningScope scope){
@@ -98,10 +98,10 @@ public class ProvisioningConcurrencyTest {
         public ProvisionedResourceEntity findExternal(ProvisioningScope scope,String kind,String hash){return delegate.findExternal(scope,kind,hash);}
         public void insert(ProvisionedResourceEntity row){delegate.insert(row);}
         public void insert(ProvisioningCredentialEntity row){delegate.insert(row);}
-        public ProvisioningCredentialEntity credential(String id){return delegate.credential(id);}
+        public ProvisioningCredentialEntity lockedCredential(ProvisioningScope scope, String id) {return delegate.lockedCredential(scope, id);}
         public long otherUserBindings(ProvisioningScope scope,String id){return delegate.otherUserBindings(scope,id);}
         public List<ProvisionedResourceEntity> resources(ProvisioningScope scope,String kind){return delegate.resources(scope,kind);}
-        public List<ProvisioningCredentialEntity> credentials(ProvisioningScope scope,int max){return delegate.credentials(scope,max);}
+        public List<CredentialUsage> credentialUsage(ProvisioningScope scope,int max){return delegate.credentialUsage(scope,max);}
         public void flush(){delegate.flush();}
     }
 }

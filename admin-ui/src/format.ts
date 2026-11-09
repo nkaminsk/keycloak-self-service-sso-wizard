@@ -27,11 +27,17 @@ export function linkNeedsAttention(link: SetupLink): boolean {
     && Boolean(link.lastError?.startsWith("probe_"));
 }
 
-/** Terminal links cannot be used or revoked. */
+/** Terminal status for the invitation's main task. */
 export function isTerminal(status: SetupStatus): boolean {
   return (
     status === "ACTIVATED" || status === "REVOKED" || status === "EXPIRED" || status === "FAILED"
   );
+}
+
+export function canWithdrawProvisioning(link: SetupLink): boolean {
+  return link.purpose === "CREATE" && link.status === "ACTIVATED"
+    && link.expiresAt > Date.now() / 1000
+    && Boolean(link.provisioningOffered && !link.provisioningEnabled && !link.provisioningWithdrawn);
 }
 
 /** Formats an epoch-seconds timestamp as a locale date-time, or an em dash when absent. */

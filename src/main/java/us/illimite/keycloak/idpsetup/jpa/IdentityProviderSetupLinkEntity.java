@@ -72,6 +72,8 @@ public class IdentityProviderSetupLinkEntity {
     private boolean requireTwoSuccessfulTests;
     @Column(name = "PROVISIONING_OFFERED", nullable = false)
     private boolean provisioningOffered;
+    @Column(name = "PROVISIONING_WITHDRAWN_AT")
+    private Integer provisioningWithdrawnAt;
     /** The offered SCIM token scopes, canonical; empty unless provisioning is offered. */
     @Column(name = "PROVISIONING_SCOPES", length = 160)
     private String provisioningScopes;
@@ -81,6 +83,8 @@ public class IdentityProviderSetupLinkEntity {
     private String provisioningConnectionId;
     public boolean isProvisioningOffered() { return provisioningOffered; }
     public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public Integer getProvisioningWithdrawnAt() { return provisioningWithdrawnAt; }
+    public void setProvisioningWithdrawnAt(Integer value) { provisioningWithdrawnAt = value; }
     @Column(name = "CONNECTION_DISPLAY_NAME", length = 80)
     private String connectionDisplayName;
     @Column(name = "SHOW_ON_LOGIN", nullable = false)

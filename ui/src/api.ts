@@ -56,6 +56,7 @@ export type SetupContext = {
   requiredClaimDiagnostics?: ClaimDiagnostic[];
   provisioningOffered?: boolean;
   provisioningEnabled?: boolean;
+  provisioningWithdrawn?: boolean;
   /** The issuer's display name for a new connection, and whether it is a login-page button. */
   connectionDisplayName?: string | null;
   showOnLoginPage?: boolean;

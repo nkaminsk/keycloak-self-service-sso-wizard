@@ -1,21 +1,42 @@
 package us.illimite.keycloak.scim.provisioning;
 
-import java.time.*;
+import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.concurrent.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.hibernate.SessionFactory;
 import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import org.keycloak.connections.jpa.JpaConnectionProvider;
+import org.keycloak.models.KeycloakSession;
 import us.illimite.keycloak.scim.management.*;
 
 /** Real database transactions, deliberately overlapping admission and maintenance. */
 public class ProvisioningAdmissionConcurrencyTest {
-    static SessionFactory database(){
+    static SessionFactory database() { return database(null); }
+    private static SessionFactory database(String targetProviderId) {
         var registry=new StandardServiceRegistryBuilder().applySettings(Map.of("hibernate.connection.driver_class","org.h2.Driver","hibernate.connection.url","jdbc:h2:mem:provRace"+System.nanoTime()+";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000","hibernate.hbm2ddl.auto","create-drop")).build();
-        var factory=new MetadataSources(registry).addAnnotatedClass(ProvisioningAdmissionTest.OrganizationRow.class).addAnnotatedClass(ProvisioningConnectionEntity.class).addAnnotatedClass(ProvisioningCredentialEntity.class).addAnnotatedClass(ProvisionedResourceEntity.class).buildMetadata().buildSessionFactory();
-        tx(factory,em->{var org=new ProvisioningAdmissionTest.OrganizationRow();org.id="org";org.realmId="realm";em.persist(org);var c=new ProvisioningConnectionEntity();c.id="connection";c.realmId="realm";c.organizationId="org";c.clientBindingHash="binding";c.state="ACTIVE";em.persist(c);return null;});return factory;
+        var factory=new MetadataSources(registry).addAnnotatedClass(ProvisioningAdmissionTest.OrganizationRow.class).addAnnotatedClass(ProvisioningOwnershipTest.Provider.class).addAnnotatedClass(ProvisioningConnectionEntity.class).addAnnotatedClass(ProvisioningCredentialEntity.class).addAnnotatedClass(ProvisionedResourceEntity.class).buildMetadata().buildSessionFactory();
+        tx(factory, em -> {
+            var org = new ProvisioningAdmissionTest.OrganizationRow();
+            org.id = "org";
+            org.realmId = "realm";
+            em.persist(org);
+            if (targetProviderId != null) createProvider(em);
+            var connection = new ProvisioningConnectionEntity();
+            connection.id = "connection";
+            connection.realmId = "realm";
+            connection.organizationId = "org";
+            connection.clientBindingHash = "binding";
+            connection.state = "ACTIVE";
+            connection.targetProviderId = targetProviderId;
+            em.persist(connection);
+            return null;
+        });
+        return factory;
     }
     static <T>T tx(SessionFactory f,java.util.function.Function<jakarta.persistence.EntityManager,T> work){try(var em=f.createEntityManager()){em.getTransaction().begin();try{T result=work.apply(em);em.getTransaction().commit();return result;}catch(RuntimeException|Error e){if(em.getTransaction().isActive())em.getTransaction().rollback();throw e;}}}
     static void await(CountDownLatch latch){try{assertTrue(latch.await(10,TimeUnit.SECONDS));}catch(InterruptedException e){Thread.currentThread().interrupt();throw new AssertionError(e);}}
@@ -41,6 +62,75 @@ public class ProvisioningAdmissionConcurrencyTest {
                 assertEquals(10L,tx(f,em->em.createQuery("select count(c) from ProvisioningConnectionEntity c",Long.class).getSingleResult()).longValue());
             }finally{pool.shutdownNow();}
         }
+    }
+    @Test public void onlyOneConcurrentDraftCanReserveAnIdentityProvider() throws Exception {
+        try (var factory = database()) {
+            tx(factory, em -> {
+                createProvider(em);
+                return null;
+            });
+            var owner = new ManagementScope("realm", "org", "provider");
+            var start = new CountDownLatch(1);
+            var pool = Executors.newFixedThreadPool(2);
+            try {
+                Callable<Boolean> create = () -> {
+                    await(start);
+                    try {
+                        tx(factory, em -> new ProvisioningConnectionManager(new JpaManagementStore(em))
+                                .create(owner, "org", null, true, true, false));
+                        return true;
+                    } catch (ManagementException e) {
+                        assertEquals("provisioning_already_enabled", e.code());
+                        return false;
+                    }
+                };
+                var first = pool.submit(create);
+                var second = pool.submit(create);
+                start.countDown();
+                assertNotEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+    @Test public void scimConnectionReadWaitsForTheProviderWithoutHoldingTheOrganization() throws Exception {
+        try (var factory = database("provider"); var owner = factory.createEntityManager()) {
+            // Prime Hibernate's queries before measuring blocking between live transactions.
+            assertEquals("connection", tx(factory, em -> new JpaProvisioningStore(session(em))
+                    .lockConnection(ProvisioningAdmissionTest.scope()).id));
+            var started = new CountDownLatch(1);
+            var pool = Executors.newSingleThreadExecutor();
+            try {
+                owner.getTransaction().begin();
+                owner.find(ProvisioningOwnershipTest.Provider.class, "provider", LockModeType.PESSIMISTIC_WRITE);
+                var scimRead = pool.submit(() -> tx(factory, em -> {
+                    var store = new JpaProvisioningStore(session(em));
+                    em.find(ProvisioningConnectionEntity.class, "connection");
+                    started.countDown();
+                    return store.lockConnection(ProvisioningAdmissionTest.scope()).id;
+                }));
+                await(started);
+                assertThrows(TimeoutException.class, () -> scimRead.get(2, TimeUnit.SECONDS));
+                assertTrue(ProvisioningOwnership.lockOrganization(owner, ProvisioningAdmissionTest.scope()));
+                owner.getTransaction().commit();
+                assertEquals("connection", scimRead.get(15, TimeUnit.SECONDS));
+            } finally {
+                if (owner.getTransaction().isActive()) owner.getTransaction().rollback();
+                pool.shutdownNow();
+            }
+        }
+    }
+    private static void createProvider(EntityManager em) {
+        var provider = new ProvisioningOwnershipTest.Provider();
+        provider.internalId = "provider";
+        provider.realmId = "realm";
+        em.persist(provider);
+    }
+    private static KeycloakSession session(EntityManager em) {
+        var jpa = (JpaConnectionProvider) Proxy.newProxyInstance(JpaConnectionProvider.class.getClassLoader(),
+                new Class<?>[]{JpaConnectionProvider.class}, (ignored, method, args) -> em);
+        return (KeycloakSession) Proxy.newProxyInstance(KeycloakSession.class.getClassLoader(),
+                new Class<?>[]{KeycloakSession.class}, (ignored, method, args) -> jpa);
     }
     @Test public void activationCommittedWhileSweeperWaitsPreservesCurrentOwnership() throws Exception {
         try(var f=database()){

@@ -472,7 +472,7 @@ export function CreateLinkModal({
   if (!targetsExisting && (trimmedDisplayName.length > 80 || !plainText))
     fields["connection-display-name"] = "Use up to 80 characters of plain text, without < or >.";
   if (isProvision && selectedTarget?.provisioned)
-    fields["target-idp"] = "Provisioning is already on for this connection. Rotate or revoke its token in the provisioning panel.";
+    fields["target-idp"] = "This connection already has a provisioning record. Review its status in the provisioning panel.";
   if (isProvision && targetOrganizationIds.length > 1)
     fields["target-idp"] = "Provisioning is available for realm connections and connections linked to one organization.";
   if (!targetsExisting && !providerTypes.length)

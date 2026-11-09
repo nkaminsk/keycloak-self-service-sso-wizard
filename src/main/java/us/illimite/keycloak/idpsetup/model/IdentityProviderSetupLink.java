@@ -113,11 +113,14 @@ public class IdentityProviderSetupLink {
     }
 
     private boolean provisioningOffered;
+    private Integer provisioningWithdrawnAt;
     private String provisioningScopes;
     private Integer provisioningTokenDays;
     private String provisioningConnectionId;
     public boolean isProvisioningOffered() { return provisioningOffered; }
     public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public Integer getProvisioningWithdrawnAt() { return provisioningWithdrawnAt; }
+    public void setProvisioningWithdrawnAt(Integer value) { provisioningWithdrawnAt = value; }
     private String connectionDisplayName;
     private boolean showOnLogin;
     /** The issuer's display name for a new connection (Auth0 ticket display name); null leaves Keycloak's default. */

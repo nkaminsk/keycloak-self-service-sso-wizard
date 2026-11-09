@@ -37,6 +37,7 @@ public class IdentityProviderSetupLinkRepresentation {
     public void setProfileRevision(Integer value) { profileRevision = value; }
 
     private boolean provisioningOffered;
+    private boolean provisioningWithdrawn;
     private java.util.List<String> provisioningScopes;
     private String connectionDisplayName;
     private boolean showOnLoginPage;
@@ -47,6 +48,8 @@ public class IdentityProviderSetupLinkRepresentation {
     private boolean provisioningEnabled;
     public boolean isProvisioningOffered() { return provisioningOffered; }
     public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public boolean isProvisioningWithdrawn() { return provisioningWithdrawn; }
+    public void setProvisioningWithdrawn(boolean value) { provisioningWithdrawn = value; }
     public java.util.List<String> getProvisioningScopes() { return provisioningScopes; }
     public void setProvisioningScopes(java.util.List<String> value) { provisioningScopes = value; }
     public boolean isProvisioningEnabled() { return provisioningEnabled; }

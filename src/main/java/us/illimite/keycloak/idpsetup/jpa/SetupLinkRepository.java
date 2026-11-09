@@ -489,6 +489,7 @@ public class SetupLinkRepository {
         entity.setPurpose(link.getPurpose() == null ? null : link.getPurpose().name());
         entity.setRequireTwoSuccessfulTests(link.isRequireTwoSuccessfulTests());
         entity.setProvisioningOffered(link.isProvisioningOffered());
+        entity.setProvisioningWithdrawnAt(link.getProvisioningWithdrawnAt());
         entity.setProvisioningScopes(link.getProvisioningScopes());
         entity.setConnectionDisplayName(link.getConnectionDisplayName());
         entity.setShowOnLogin(link.isShowOnLogin());
@@ -546,6 +547,7 @@ public class SetupLinkRepository {
         link.setPurpose(SetupLinkPurpose.valueOf(entity.getPurpose()));
         link.setRequireTwoSuccessfulTests(entity.isRequireTwoSuccessfulTests());
         link.setProvisioningOffered(entity.isProvisioningOffered());
+        link.setProvisioningWithdrawnAt(entity.getProvisioningWithdrawnAt());
         link.setProvisioningScopes(entity.getProvisioningScopes());
         link.setConnectionDisplayName(entity.getConnectionDisplayName());
         link.setShowOnLogin(entity.isShowOnLogin());

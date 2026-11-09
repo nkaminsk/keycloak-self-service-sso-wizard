@@ -21,6 +21,7 @@ public final class ProvisioningCleanupTask implements ScheduledTask {
                 int remaining=policy.cleanupBatch()-total.metadataWork();if(remaining==0)break;
                 var stats=KeycloakModelUtils.runJobInTransactionWithResult(factory,s->{
                     var em=s.getProvider(JpaConnectionProvider.class).getEntityManager();
+                     ProvisioningOwnership.lockProviderForConnection(em, scope);
                     boolean organization=ProvisioningOwnership.lockOrganization(em,scope);
                     return new ProvisioningCleanup(em,policy,row->!organization?ProvisioningCleanup.Ownership.MISSING_ORGANIZATION:
                         ProvisioningOwnership.bindingPresent(em,row)?ProvisioningCleanup.Ownership.PRESENT:ProvisioningCleanup.Ownership.BROKEN_BINDING).clean(scope,now,remaining);

@@ -29,10 +29,15 @@ setup link. Organization-delegated issuers cannot. Provisioning is offered on co
 for exactly one organization**, never on shared connections:
 
 - **New connection:** tick **Include provisioning** on the create link. The step appears after single sign-on is
-  active.
+  active. To withdraw a pending offer after activation, open the completed link in setup history and choose
+  **Withdraw provisioning offer**. The existing single sign-on connection and its setup receipt stay available.
+  If the connection changes after activation, send a new **Add provisioning** link to grant SCIM access.
 - **Existing connection** (Auth0's edit-connection ticket): open **Create link to update** on the connection and choose
   **Add provisioning** under *Allowed updates*. The link offers only the provisioning step; single sign-on settings,
-  tests and activation are refused on it. A connection that already has provisioning cannot be offered it again.
+  tests and activation are refused on it. The profile still supplies branding and lifetime limits. The existing
+  connection's protocol determines eligibility. If the target connection changes after the link is issued, create
+  a new invitation. After the token is issued, the link moves to completed history and the original browser session
+  can still view its receipt.
 
 Choose the **Token permissions** (Auth0's provisioning scopes): Read, Create, Replace, Update and Delete, for users and
 for groups, which map to `get`, `post`, `put`, `patch` and `delete` on `/Users` and `/Groups`. At least one user
@@ -48,7 +53,7 @@ After single sign-on is tested and active, the completion screen shows an option
 connection's identity provider and shows, once:
 
 - the SCIM base URL `/realms/{realm}/scim-provisioning/connections/{id}/scim/v2`;
-- a bearer token (never shown again; a reload reports that provisioning is already on);
+- a one-time bearer token. On reload, the receipt shows that provisioning was set up; use the connection list to see its current state;
 - its expiry date, what the token may do, and the attributes to send.
 
 **`externalId` must equal the user ID this connection receives at sign-in**: the OIDC `sub` claim, or the SAML NameID
@@ -74,9 +79,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   this connection created. Anything else is a SCIM conflict; there is no matching by username or email. An adopted
   person keeps the organization membership they already had: they can join the connection's groups, and leaving
   (deactivation or delete) removes those groups and disables the account without removing that membership.
-- Deactivating or deleting a person disables the account when this connection exclusively owns it. Reactivation, and
-  re-creating a deleted person, re-enable only accounts the connection itself disabled; an administrator's disable
-  always stands.
+- Deactivating or deleting a person disables the account when this connection exclusively owns it. To restore a
+  disabled account, a Keycloak administrator must enable it in the Users console before the directory retries
+  activation or reprovisioning. A retry against a disabled account returns SCIM 409. Restoration also requires the
+  connection to retain exclusive ownership of the account.
 - Provisioned email addresses are not limited to verified domains: provisioning gets the same trust as the
   connection's identity provider.
 - While provisioning is on, the connection cannot be shared with more organizations. If a realm-wide connection's
@@ -84,6 +90,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   until it is disabled. **Disable provisioning** on the connection (realm connections view) uses the add-on's safe
   disable, which removes only the access it granted: organization membership it added and groups it created. It does
   not disable accounts, so people keep signing in through the connection, as with Auth0 when SCIM is turned off.
+  Disabling provisioning retires its bearer credentials. To set it up again, issue a new invitation and use the
+  new connection's credentials. If a retained group name collides with the replacement directory's groups, review
+  the native group in Keycloak and rename or delete it before the directory retries. In standalone OAuth mode, use
+  a new dedicated service account for the replacement.
 - Realm-wide connections appear under **Realm-wide connections** in the provisioning panel
   (`/realms/{realm}/scim-provisioning/admin`), where their tokens are rotated or revoked. They share one connection
   quota per realm (`KC_SCIM_PROVISIONING_CONNECTION_LIMIT`).

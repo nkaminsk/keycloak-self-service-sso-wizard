@@ -137,7 +137,6 @@ public final class SetupProfileService {
         int resolvedRevision = 1;
         if (reference == null) {
             policy = SetupPolicy.generic();
-            policy.validateTargets(nativeAttributes.get(), false);
         } else {
             SetupProfileEntity row = required(reference.profileId(), false);
             if (!row.isEnabled()) throw new ProfileNotFoundException();
@@ -161,7 +160,8 @@ public final class SetupProfileService {
                 ? policy : policy.narrow(protocols == null ? policy.allowedProtocols() : protocols, ttl, tests);
         if (purpose == null || purpose == SetupLinkPurpose.CREATE)
             effective = RealmMappingFields.apply(effective, RealmMappingFields.configured(realm), nativeAttributes.get());
-        effective.validateTargets(nativeAttributes.get(), resolvedId != null);
+        if (purpose != SetupLinkPurpose.PROVISION)
+            effective.validateTargets(nativeAttributes.get(), resolvedId != null);
         return EffectiveSetupPolicy.of(resolvedId, resolvedRevision, effective, ttl);
     }
 

@@ -98,10 +98,6 @@
       <column name="LOCK_VERSION" type="BIGINT" defaultValueNumeric="0">
         <constraints nullable="false" />
       </column>
-      <!-- Set only when this connection disabled the account, so reactivation never overrides an administrator. -->
-      <column name="DISABLED_BY_CONNECTOR" type="BOOLEAN" defaultValueBoolean="false">
-        <constraints nullable="false" />
-      </column>
     </createTable>
     <addUniqueConstraint tableName="IDP_PROVISION_RESOURCE" columnNames="CONNECTION_ID,KIND,EXTERNAL_ID_HASH" constraintName="UK_PROV_EXTERNAL" />
     <addUniqueConstraint tableName="IDP_PROVISION_RESOURCE" columnNames="CONNECTION_ID,KIND,NATIVE_ID" constraintName="UK_PROV_NATIVE" />

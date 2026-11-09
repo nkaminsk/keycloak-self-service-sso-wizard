@@ -274,6 +274,34 @@ it("hides unsupported row actions and retains a compact expandable association s
  expect(within(grid).getByText("Acme")).toBeVisible();
 });
 
+it("withdraws pending provisioning from an activated link and keeps its SSO details open", async () => {
+ const { fetcher } = setup(); const original = fetcher.getMockImplementation()!;
+ let withdrawn = false;
+ const linkUrl = `https://sso.test/admin/realms/customer/idp-setup-links/${link.id}`;
+ fetcher.mockImplementation(async (url, init) => {
+  if (url === linkUrl && init?.method === "DELETE") {
+   withdrawn = true;
+   return new Response(null, { status: 204 });
+  }
+  if (url.includes("/workspace/links?")) return json({ items: [{
+   link: { ...link, purpose: "CREATE", status: "ACTIVATED", provisioningOffered: !withdrawn, provisioningWithdrawn: withdrawn },
+   realm, organizations: [org],
+  }], total: 1, first: 0, max: 20 });
+  return original(url);
+ });
+ const user = userEvent.setup();
+ await user.click(await screen.findByRole("button", { name: "View details" }));
+ const details = screen.getByRole("complementary", { name: "Setup progress" });
+ await user.click(within(details).getByRole("button", { name: "Withdraw provisioning" }));
+ const dialog = screen.getByRole("dialog", { name: "Withdraw provisioning?" });
+ expect(dialog).toHaveTextContent("Single sign-on stays active.");
+ await user.click(within(dialog).getByRole("button", { name: "Withdraw provisioning" }));
+ expect(await within(details).findByText("Provisioning offer withdrawn")).toBeVisible();
+ expect(within(details).getByText("Activated")).toBeVisible();
+ expect(within(details).queryByRole("button", { name: "Withdraw provisioning" })).not.toBeInTheDocument();
+ expect(fetcher.mock.calls.filter(([url, init]) => url === linkUrl && init?.method === "DELETE")).toHaveLength(1);
+});
+
 it("does not expose instance management to a realm administrator with no realm filter", async () => {
  const { fetcher } = setup();
  const original = fetcher.getMockImplementation()!;

@@ -5,7 +5,7 @@ import { AdminApi, AdminApiError, safeAdminError, type WorkspaceApi } from "./ap
 import { ActivityWorkspace } from "./ActivityWorkspace";
 import { ContextHelp } from "./ContextHelp";
 import { CreatedLinkModal } from "./CreatedLinkModal";
-import { formatExpiry, isTerminal, linkNeedsAttention, providerTypeLabel, statusColor, statusLabel } from "./format";
+import { canWithdrawProvisioning, formatExpiry, isTerminal, linkNeedsAttention, providerTypeLabel, statusColor, statusLabel } from "./format";
 import { LinkDetail } from "./LinkDetail";
 import { ConnectionsWorkspace } from "./ConnectionsWorkspace";
 import { PluginSettingsWorkspace } from "./PluginSettingsWorkspace";
@@ -51,6 +51,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
   const [creating, setCreating] = useState<{ mode: ConnectionLinkMode; realm?: WorkspaceRealm; connection?: IdentityProviderTargetSummary; organization?: OrganizationSummary; organizations?: OrganizationSummary[] }>();
   const [created, setCreated] = useState<{ link: SetupLink; organizations: OrganizationSummary[] }>();
   const [revoking, setRevoking] = useState<WorkspaceLink>();
+  const withdrawingProvisioning = revoking?.link.status === "ACTIVATED";
   const [revokeBusy, setRevokeBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const context = JSON.stringify([realm?.id, organization?.id, realmOnly, status, first]);
@@ -154,7 +155,12 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
           <WorkspaceScope realm={selected.realm} organizations={selected.organizations} />
           <LinkDetail link={selected.link} organizations={organizationsFor(selected)} serverBaseUrl={serverBaseUrl} realm={selected.realm.name} />
           <h3 className="sso-top">Setup activity</h3><ActivityWorkspace key={selected.link.id} api={api} query={{ realmId: selected.realm.id, setupLinkId: selected.link.id }} refreshKey={revision} compact />
-          <div className="sso-row sso-top"><Button variant="secondary" onClick={() => setCreating({ mode: "new", realm: selected.realm })}>Create another link</Button><Button variant="danger" isDisabled={isTerminal(selected.link.status)} onClick={() => setRevoking(selected)}>Revoke link</Button></div>
+          <div className="sso-row sso-top">
+            <Button variant="secondary" onClick={() => setCreating({ mode: "new", realm: selected.realm })}>Create another link</Button>
+            {canWithdrawProvisioning(selected.link)
+              ? <Button variant="danger" onClick={() => setRevoking(selected)}>Withdraw provisioning</Button>
+              : <Button variant="danger" isDisabled={isTerminal(selected.link.status)} onClick={() => setRevoking(selected)}>Revoke link</Button>}
+          </div>
         </aside>}
       </div>}
       {section === "Activity" && <ActivityWorkspace api={api} query={{ realmId: realm?.id, organizationId: organization?.id, outcome }} refreshKey={revision} />}
@@ -175,12 +181,19 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
     </PageSection>
     {creating && <WorkspaceCreateDialog workspaceApi={api} serverBaseUrl={serverBaseUrl} keycloak={keycloak} initialRealm={creating.realm} mode={creating.mode} connection={creating.connection} organization={creating.organization} initialOrganizations={creating.organizations} onClose={() => setCreating(undefined)} onCreated={(link, organizations) => { setCreating(undefined); setCreated({ link, organizations }); setFirst(0); setRevision(value => value + 1); }} />}
     {created && <CreatedLinkModal link={created.link} organizations={created.organizations} onClose={() => setCreated(undefined)} />}
-    {revoking && <Modal title="Revoke setup link?" variant={ModalVariant.small} isOpen onClose={() => { if (!revokeBusy) setRevoking(undefined); }} actions={[
+    {revoking && <Modal title={withdrawingProvisioning ? "Withdraw provisioning?" : "Revoke setup link?"} variant={ModalVariant.small} isOpen onClose={() => { if (!revokeBusy) setRevoking(undefined); }} actions={[
       <Button key="revoke" variant="danger" isLoading={revokeBusy} isDisabled={revokeBusy} onClick={() => {
         setRevokeBusy(true); setNotice(undefined);
-        new AdminApi(serverBaseUrl, revoking.realm.name, keycloak).revokeLink(revoking.link.id).then(() => { setRevoking(undefined); setSelectedId(undefined); setRevision(value => value + 1); })
-          .catch(reason => setNotice(safeAdminError(reason, "Could not revoke the setup link."))).finally(() => setRevokeBusy(false));
-      }}>Revoke</Button>, <Button key="cancel" variant="link" isDisabled={revokeBusy} onClick={() => setRevoking(undefined)}>Cancel</Button>,
-    ]}>This permanently disables the link and removes any unactivated draft connection.</Modal>}
+        new AdminApi(serverBaseUrl, revoking.realm.name, keycloak).revokeLink(revoking.link.id).then(() => {
+          setRevoking(undefined);
+          if (!withdrawingProvisioning) setSelectedId(undefined);
+          setRevision(value => value + 1);
+        }).catch(reason => setNotice(safeAdminError(reason, withdrawingProvisioning ? "Could not withdraw provisioning." : "Could not revoke the setup link.")))
+          .finally(() => setRevokeBusy(false));
+      }}>{withdrawingProvisioning ? "Withdraw provisioning" : "Revoke"}</Button>,
+      <Button key="cancel" variant="link" isDisabled={revokeBusy} onClick={() => setRevoking(undefined)}>Cancel</Button>,
+    ]}>{withdrawingProvisioning
+      ? "The recipient will lose the option to turn on provisioning with this link. Single sign-on stays active."
+      : "This permanently disables the link and removes any unactivated draft connection."}</Modal>}
   </>;
 }

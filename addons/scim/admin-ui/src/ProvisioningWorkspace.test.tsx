@@ -57,7 +57,7 @@ it("creates realm-wide connections only for a realm-wide identity provider", asy
   expect(api.listProviders).toHaveBeenCalledWith(undefined, 0, expect.any(Number));
 });
 
-it("blocks new credential issuance for a DISABLED connection", async () => {
+it("shows a disabled connection as terminal with no activation or credential actions", async () => {
   const api = {
     listConnections: vi.fn().mockResolvedValue([connection("disabled", "DISABLED")]),
     listProviders: vi.fn().mockResolvedValue([]),
@@ -67,6 +67,8 @@ it("blocks new credential issuance for a DISABLED connection", async () => {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Manage connection disabled" }));
   expect(screen.getByRole("button", { name: "Issue credential" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Activate" })).not.toBeInTheDocument();
+  expect(screen.getByText(/credentials have been retired/i)).toBeInTheDocument();
   expect(api.issueCredential).not.toHaveBeenCalled();
 });
 

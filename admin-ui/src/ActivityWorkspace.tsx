@@ -9,7 +9,8 @@ const actions: Record<string, string> = {
   LINK_ISSUED: "Link created", LINK_EXCHANGED: "Link opened", LINK_REVOKED: "Link revoked", LINK_EXPIRED: "Link expired",
   DRAFT_CREATED: "Configuration saved", TEST_STARTED: "Sign-in test started", TEST_SUCCEEDED: "Sign-in test passed", TEST_FAILED: "Sign-in test failed",
   UNTESTED_ACKNOWLEDGED: "Untested setup acknowledged", ACTIVATED: "Connection activated", CREDENTIALS_ROTATED: "Credentials updated",
-  MAINTENANCE_COMPLETED: "Connection updated", PROVISIONING_ENABLED: "Provisioning turned on", CANCELLED: "Setup cancelled", CLEANED_UP: "Draft cleaned up", RECONCILED: "Connection reconciled", FAILED: "Setup failed",
+  MAINTENANCE_COMPLETED: "Connection updated", PROVISIONING_ENABLED: "Provisioning turned on",
+  PROVISIONING_WITHDRAWN: "Provisioning offer withdrawn", CANCELLED: "Setup cancelled", CLEANED_UP: "Draft cleaned up", RECONCILED: "Connection reconciled", FAILED: "Setup failed",
 };
 export function ActivityWorkspace({ api, query = {}, compact = false, refreshKey = 0 }: { api: WorkspaceApi; query?: WorkspaceQuery; compact?: boolean; refreshKey?: number }) {
   const context = JSON.stringify(query);

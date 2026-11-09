@@ -1307,6 +1307,24 @@ it("an add-provisioning link shows only the provisioning step for the existing c
   expect(new Headers(setupMutations.at(-1)?.init?.headers).get("X-IDP-Setup-CSRF")).toBe("csrf");
 });
 
+it.each([
+  { purpose: "CREATE", provisioningWithdrawn: true, expected: "Provisioning offer withdrawn" },
+  { purpose: "PROVISION", provisioningEnabled: true, expected: "Provisioning was set up for this connection." },
+])("shows read-only provisioning status after $purpose completes", async ({ expected, ...provisioning }) => {
+  const fetcher = vi.fn(async (input: string) => {
+    if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
+    if (input.endsWith("/session")) return json({ status: "ACTIVATED", draftCreated: false, allowedProviderTypes: [],
+      provisioningOffered: false, ...provisioning });
+    throw new Error(`Unexpected setup request: ${input}`);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<App />));
+  expect(container.textContent).toContain(expected);
+  if (provisioning.purpose === "CREATE") expect(container.textContent).toContain("Single sign-on activated");
+  expect(container.textContent).not.toContain("Turn on provisioning");
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith("/session/activity"))).toBe(false);
+});
+
 it("shows the issuer's login-page button and display name instead of asking for them", async () => {
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     if (input.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });

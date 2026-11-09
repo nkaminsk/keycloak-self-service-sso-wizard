@@ -74,12 +74,11 @@ public final class ProvisioningService {
                 // A create retry cannot silently reassign a subject or reactivate a suspended projection.
                 if(!nativeAccessUsernameMatches(scope,existing,profile))throw new ProvisioningException("conflict");
                 if(existing.deleted) {
-                    // An account this connection disabled on delete comes back; an administrator's disable stands.
-                    if(!existing.connectorCreated||!existing.membershipOwned||(!state.enabled()&&!existing.disabledByConnector)
-                        ||!state.organizationIds().isEmpty()||state.managedMembership()||!state.organizationGroupIds().isEmpty())
+                    if(!existing.connectorCreated||!existing.membershipOwned||!accessDetached(state)
+                        ||!ownedByThisConnectionOnly(scope,connection,existing.nativeId,state))
                         throw new ProvisioningException("reprovision_conflict");
+                    requireEnabledAccount(state);
                     nativeAccess.addMember(scope,existing.nativeId);
-                    if(existing.disabledByConnector){nativeAccess.setEnabled(existing.nativeId,true);existing.disabledByConnector=false;}
                     existing.deleted=false;existing.active=true;existing.version++;changed(existing);
                 }
                 return view(existing,nativeAccess.lockUser(scope,existing.nativeId));
@@ -145,7 +144,14 @@ public final class ProvisioningService {
         boolean disable=(brokerPinned(connection)||scope.realmWide())&&ownedByThisConnectionOnly(scope,connection,binding.nativeId,state);
         if(binding.membershipOwned||!disable)detachOwnedAccess(scope,binding,state);
         else leaveOwnedGroups(scope,binding,state); // Adopted: the membership predates this connection and stays.
-        if(disable&&state.enabled()){nativeAccess.setEnabled(binding.nativeId,false);binding.disabledByConnector=true;}
+        if(disable&&state.enabled())nativeAccess.disableAccount(binding.nativeId);
+    }
+    private static boolean accessDetached(ProvisioningNativeAccess.UserState state) {
+        return state.organizationIds().isEmpty()&&!state.managedMembership()&&state.organizationGroupIds().isEmpty();
+    }
+    private static void requireEnabledAccount(ProvisioningNativeAccess.UserState state) {
+        // Keycloak does not track which actor last disabled an account. A Keycloak administrator must enable it.
+        if(!state.enabled())throw new ProvisioningException("native_account_disabled");
     }
     private boolean nativeAccessUsernameMatches(ProvisioningScope scope,ProvisionedResourceEntity binding,UserProfile profile) {
         // Retry identity includes username; no profile data is stored in the binding.
@@ -171,16 +177,16 @@ public final class ProvisioningService {
     private Resource setActiveInternal(ProvisioningScope scope,String id,boolean active,long expectedVersion) {
         var connection=connection(scope,true); var binding=resource(scope,id,"USER");if(binding.deleted)throw new ProvisioningException("not_found");expected(binding,expectedVersion);
         var state=checkedUser(scope,binding);
-        if(active&&!state.enabled()&&!binding.disabledByConnector)throw new ProvisioningException("native_account_disabled");
+        if(active)requireEnabledAccount(state);
         if(binding.active==active)return view(binding,state);
         if(active) {
+            if(!ownedByThisConnectionOnly(scope,connection,binding.nativeId,state))
+                throw new ProvisioningException("membership_conflict");
             if(binding.membershipOwned) {
-                if(!state.organizationIds().isEmpty()||state.managedMembership()
-                    ||!state.organizationGroupIds().isEmpty())throw new ProvisioningException("membership_conflict");
+                if(!accessDetached(state))throw new ProvisioningException("membership_conflict");
                 nativeAccess.addMember(scope,binding.nativeId);
-            } else if(!binding.disabledByConnector)throw new ProvisioningException("membership_conflict");
-            // Re-enable only what this connection disabled; an independent administrator's disable stands.
-            if(binding.disabledByConnector){nativeAccess.setEnabled(binding.nativeId,true);binding.disabledByConnector=false;}
+            } else if(!(brokerPinned(connection)||scope.realmWide())||!onlyInScope(scope,state))
+                throw new ProvisioningException("membership_conflict");
         } else {
             deactivate(scope,connection,binding,state);
         }
@@ -305,8 +311,6 @@ public final class ProvisioningService {
     private ProvisioningNativeAccess.UserState checkedUser(ProvisioningScope scope,ProvisionedResourceEntity binding) {
         var user=nativeAccess.lockUser(scope,binding.nativeId);
         if(!user.local()||user.privileged())throw new ProvisioningException("user_not_manageable");
-        // Seen enabled again: someone else re-enabled it, so a later disable is theirs and must stand.
-        if(binding.disabledByConnector&&user.enabled())binding.disabledByConnector=false;
         if(binding.active&&!inScope(scope,user))throw new ProvisioningException("membership_drift");
         return user;
     }

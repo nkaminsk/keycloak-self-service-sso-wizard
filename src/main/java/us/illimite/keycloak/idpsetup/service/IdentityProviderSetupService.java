@@ -185,28 +185,33 @@ public class IdentityProviderSetupService {
 
         int ttl;
         try {
-            Set<SetupPolicy.Protocol> requestedProtocols = request.getAllowedProviderTypes() == null
+            Set<SetupPolicy.Protocol> requestedProtocols = purpose == SetupLinkPurpose.PROVISION
+                    || request.getAllowedProviderTypes() == null
                     || request.getAllowedProviderTypes().isEmpty() ? null
                     : request.getAllowedProviderTypes().stream().map(SetupPolicy.Protocol::valueOf).collect(Collectors.toSet());
             EffectiveSetupPolicy effective = new SetupProfileService(session, realm).resolveOrganizations(actor,
                     link.getOrganizationIds(), request.getProfileId(), request.getProfileRevision(),
                     requestedProtocols, request.getExpirationSeconds() == null
                             ? null : request.getExpirationSeconds(),
-                    request.isRequireTwoSuccessfulTests() ? Boolean.TRUE : null, purpose);
+                    purpose != SetupLinkPurpose.PROVISION && request.isRequireTwoSuccessfulTests() ? Boolean.TRUE : null,
+                    purpose);
             SetupPolicy policy = effective.policy();
             if (purpose == SetupLinkPurpose.MAINTAIN && (effective.profileId() == null
                     || policy.maintenanceCapabilities().isEmpty() || !policy.requireTwoSuccessfulTests()))
                 throw new IllegalArgumentException("Maintenance requires an explicit tested profile");
-            List<String> permitted = link.getAllowedProviderTypes().stream()
-                    .filter(policy.allowedProtocols().stream().map(Enum::name).toList()::contains).toList();
-            if (permitted.isEmpty() || !policy.allowedProviderIds().containsAll(permitted.stream()
-                    .map(type -> "generic-" + type).toList())) throw new IllegalArgumentException("Invalid setup profile scope");
-            link.setAllowedProviderTypes(permitted);
+            if (purpose != SetupLinkPurpose.PROVISION) {
+                List<String> permitted = link.getAllowedProviderTypes().stream()
+                        .filter(policy.allowedProtocols().stream().map(Enum::name).toList()::contains).toList();
+                if (permitted.isEmpty() || !policy.allowedProviderIds().containsAll(permitted.stream()
+                        .map(type -> "generic-" + type).toList()))
+                    throw new IllegalArgumentException("Invalid setup profile scope");
+                link.setAllowedProviderTypes(permitted);
+            }
             link.setProfileId(effective.profileId());
             link.setProfileRevision(effective.profileId() == null ? null : effective.profileRevision());
             link.setPolicySnapshotJson(effective.policySnapshotJson());
             link.setPolicyHash(effective.policyHash());
-            link.setRequireTwoSuccessfulTests(policy.requireTwoSuccessfulTests());
+            link.setRequireTwoSuccessfulTests(purpose != SetupLinkPurpose.PROVISION && policy.requireTwoSuccessfulTests());
             ttl = effective.ttlSeconds();
         } catch (SetupProfileService.ProfileNotFoundException e) {
             throw error(Status.NOT_FOUND, "Setup profile is unavailable");
@@ -222,7 +227,7 @@ public class IdentityProviderSetupService {
                     link.getOrganizationIds() == null ? 0 : link.getOrganizationIds().size(), actor,
                     us.illimite.keycloak.scim.ProvisioningFeature.available(session));
             if (purpose == SetupLinkPurpose.PROVISION && new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session)
-                    .activeForProvider(link.getTargetProviderInternalId()))
+                    .lockActiveForProvider(link.getTargetProviderInternalId()))
                 throw new IdentityProviderSetupException("provisioning_already_enabled",
                         "Provisioning is already on for this connection", Status.CONFLICT);
             link.setProvisioningOffered(true);
@@ -322,7 +327,7 @@ public class IdentityProviderSetupService {
         if (target == null) {
             throw error(Status.BAD_REQUEST, "Identity provider not found in realm");
         }
-        if ("oidc".equals(target.getProviderId())) {
+        if (link.getPurpose() != SetupLinkPurpose.PROVISION && "oidc".equals(target.getProviderId())) {
             try { OidcConfigurationPolicy.authMethod(target.getConfig().get("clientAuthMethod")); }
             catch (IllegalArgumentException retired) { throw error(Status.BAD_REQUEST, "Existing OIDC authentication is unsupported; ask the realm owner to configure a secret-based method"); }
         }
@@ -355,7 +360,8 @@ public class IdentityProviderSetupService {
             throw error(Status.BAD_REQUEST, "Maintenance requires an enabled connection and, when associated, an enabled organization");
         link.setTargetProviderInternalId(target.getInternalId());
         link.setTargetProviderAliasSnapshot(target.getAlias());
-        link.setTargetProviderFingerprint(targetFingerprint(target));
+        link.setTargetProviderFingerprint(link.getPurpose() == SetupLinkPurpose.PROVISION
+                ? provisioningTargetFingerprint(target) : targetFingerprint(target));
         link.setTargetUpdateRevision(new TargetUpdateGuardRepository(session).snapshot(realm.getId(), targetId));
         link.setTargetProviderOrganizationId(targetOrganizationId);
         // Updates keep the existing connection's protocol and organization scope.
@@ -502,8 +508,7 @@ public class IdentityProviderSetupService {
         var provisioning = provisioningStatus(us.illimite.keycloak.scim.ProvisioningFeature.available(session),
                 () -> new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session)
                         .statusForProvider(provider.getInternalId()));
-        boolean provisioned = provisioning.map(status -> "ACTIVE".equals(status.state()) || "DRAFT".equals(status.state()))
-                .orElse(false);
+        boolean provisioned = provisioning.map(status -> !"DISABLED".equals(status.state())).orElse(false);
         return new IdentityProviderConnectionSummary(provider.getInternalId(), provider.getAlias(),
                 provider.getDisplayName(), provider.getProviderId(),
                 organizationIds.stream().filter(id -> visibleOrganizationIds == null || visibleOrganizationIds.contains(id))
@@ -604,10 +609,11 @@ public class IdentityProviderSetupService {
         if (!us.illimite.keycloak.scim.ProvisioningFeature.available(session))
             throw new IdentityProviderSetupException("provisioning_unavailable",
                     "Provisioning is not enabled on this server", Status.NOT_FOUND);
-        IdentityProviderModel provider = providerId == null ? null : targetProviders().getById(providerId);
+        if (providerId == null || !new NativeIdentityProviderRepository(session).lockTarget(realm.getId(), providerId))
+            throw error(Status.NOT_FOUND, "Connection not found");
+        IdentityProviderModel provider = targetProviders().getById(providerId);
         if (provider == null) throw error(Status.NOT_FOUND, "Connection not found");
         if (!canManageConnection(provider, actor)) throw new SetupLinkActor.AccessDeniedException("Connection access denied");
-        lockTarget(providerId);
         try {
             new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session).disableForProvider(providerId, adminEvent);
         } catch (us.illimite.keycloak.scim.provisioning.ProvisioningException
@@ -677,6 +683,14 @@ public class IdentityProviderSetupService {
         }
         requireActorScope(link, actor);
         if (link.getStatus().isTerminal()) {
+            int now = Time.currentTime();
+            if (link.getPurpose() == SetupLinkPurpose.CREATE && link.getStatus() == IdentityProviderSetupStatus.ACTIVATED
+                    && link.isProvisioningOffered() && link.getProvisioningWithdrawnAt() == null
+                    && link.getProvisioningConnectionId() == null && link.getExpiresAt() > now) {
+                link.setProvisioningWithdrawnAt(now);
+                store().update(link);
+                audit(SetupAuditEventType.PROVISIONING_WITHDRAWN, link, actor.userId());
+            }
             return;
         }
         removePendingProvider(link);
@@ -808,9 +822,11 @@ public class IdentityProviderSetupService {
         IdentityProviderSetupContextRepresentation context = new IdentityProviderSetupContextRepresentation();
         context.setPurpose(link.getPurpose());
         context.setRequireTwoSuccessfulTests(link.isRequireTwoSuccessfulTests());
-        boolean provisioningOffered = provisioningOffered(link, us.illimite.keycloak.scim.ProvisioningFeature.available(session));
+        boolean featureEnabled = us.illimite.keycloak.scim.ProvisioningFeature.available(session);
+        boolean provisioningOffered = provisioningOffered(link, featureEnabled);
         context.setProvisioningOffered(provisioningOffered);
-        context.setProvisioningEnabled(provisioningOffered && link.getProvisioningConnectionId() != null);
+        context.setProvisioningWithdrawn(link.getProvisioningWithdrawnAt() != null);
+        context.setProvisioningEnabled(featureEnabled && link.getProvisioningConnectionId() != null);
         context.setProvisioningScopes(provisioningOffered ? scopeList(link) : java.util.List.of());
         context.setConnectionDisplayName(link.getConnectionDisplayName());
         context.setShowOnLoginPage(link.isShowOnLogin());
@@ -1292,6 +1308,7 @@ public class IdentityProviderSetupService {
             return activateSecurityUpdate(link, idp);
         }
 
+        if (link.isProvisioningOffered()) lockTarget(idp.getInternalId());
         // The provider is going live: drop the draft marker so subsequent real logins are no longer intercepted
         // as configuration probes. Activated connections use the default first-broker-login flow.
         idp.setConfig(activatedConfiguration(idp.getConfig(), idp.getProviderId(), !organizations.isEmpty()));
@@ -1309,6 +1326,12 @@ public class IdentityProviderSetupService {
         response.setActivated(true);
         response.setLinkedToOrganization(linkedToOrganization);
         response.setStatus(IdentityProviderSetupStatus.ACTIVATED);
+        if (link.isProvisioningOffered()) {
+            IdentityProviderModel live = targetProviders().getById(idp.getInternalId());
+            link.setTargetProviderFingerprint(provisioningTargetFingerprint(live));
+            link.setTargetUpdateRevision(new TargetUpdateGuardRepository(session).snapshot(realm.getId(), live.getInternalId()));
+            store().update(link);
+        }
         return completeActivation(link, response);
     }
 
@@ -1485,25 +1508,28 @@ public class IdentityProviderSetupService {
 
     /** A link offers provisioning only while the deployment still enables it. */
     static boolean provisioningOffered(IdentityProviderSetupLink link, boolean featureEnabled) {
-        return featureEnabled && link.isProvisioningOffered()
+        return featureEnabled && link.isProvisioningOffered() && link.getProvisioningWithdrawnAt() == null
                 && (link.getPurpose() == SetupLinkPurpose.CREATE || link.getPurpose() == SetupLinkPurpose.PROVISION);
     }
 
-    /** Provisioning is turned on once, from a live activated create link that offered it. */
+    /** Provisioning is turned on once, from a live provision-only link or an activated create link. */
     static void requireProvisioningReady(IdentityProviderSetupLink link, boolean featureEnabled, int now) {
         if (!featureEnabled || !link.isProvisioningOffered())
             throw new IdentityProviderSetupException("provisioning_unavailable",
                     "Provisioning is not available for this setup link", Status.NOT_FOUND);
+        if (link.getProvisioningWithdrawnAt() != null)
+            throw new IdentityProviderSetupException("provisioning_withdrawn",
+                    "The issuer withdrew this provisioning offer", Status.CONFLICT);
+        if (link.getProvisioningConnectionId() != null)
+            throw new IdentityProviderSetupException("provisioning_already_enabled",
+                    "Provisioning is already on for this connection", Status.CONFLICT);
         // A new connection must be activated first; an existing one is ready while its add-provisioning link is live.
         IdentityProviderSetupStatus ready = link.getPurpose() == SetupLinkPurpose.PROVISION
                 ? IdentityProviderSetupStatus.ACTIVE : IdentityProviderSetupStatus.ACTIVATED;
         if ((link.getPurpose() != SetupLinkPurpose.CREATE && link.getPurpose() != SetupLinkPurpose.PROVISION)
-                || link.getStatus() != ready || link.getExpiresAt() < now)
+                || link.getStatus() != ready || link.getExpiresAt() <= now)
             throw new IdentityProviderSetupException("provisioning_not_ready",
                     "Activate single sign-on before turning on provisioning", Status.CONFLICT);
-        if (link.getProvisioningConnectionId() != null)
-            throw new IdentityProviderSetupException("provisioning_already_enabled",
-                    "Provisioning is already on for this connection", Status.CONFLICT);
     }
 
     /**
@@ -1516,13 +1542,19 @@ public class IdentityProviderSetupService {
         IdentityProviderSetupLink link = store().lockById(linkId);
         if (link == null || !realm.getId().equals(link.getRealmId())) throw error(Status.NOT_FOUND, "Setup link not found");
         requireProvisioningReady(link, feature, Time.currentTime());
-        String providerId = link.getPurpose() == SetupLinkPurpose.PROVISION
-                ? link.getTargetProviderInternalId() : link.getPendingProviderInternalId();
-        if (providerId != null) lockTarget(providerId);
-        IdentityProviderModel provider = providerId == null ? null : identityProviders().getById(providerId);
+        boolean existingConnection = link.getPurpose() == SetupLinkPurpose.PROVISION;
+        String providerId = existingConnection ? link.getTargetProviderInternalId() : link.getPendingProviderInternalId();
+        if (providerId == null) throw error(Status.CONFLICT, "The activated connection is unavailable");
+        lockTarget(providerId);
+        IdentityProviderModel provider = targetProviders().getById(providerId);
         if (provider == null || !provider.isEnabled() || isDraft(provider))
             throw new IdentityProviderSetupException("provisioning_not_ready",
                     "The activated connection is unavailable", Status.CONFLICT);
+        if (!Objects.equals(link.getTargetProviderFingerprint(), provisioningTargetFingerprint(provider))
+                || !Objects.equals(link.getTargetUpdateRevision(),
+                        new TargetUpdateGuardRepository(session).snapshot(realm.getId(), providerId)))
+            throw new IdentityProviderSetupException("provisioning_target_changed",
+                    "The connection changed; ask the issuer for a new provisioning link", Status.CONFLICT);
         us.illimite.keycloak.scim.integration.ConnectionProvisioning.Issued issued;
         try {
             issued = new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session).provision(
@@ -1534,6 +1566,10 @@ public class IdentityProviderSetupService {
             throw provisioningFailure(e);
         }
         link.setProvisioningConnectionId(issued.connectionId());
+        if (existingConnection) {
+            link.setStatus(IdentityProviderSetupStatus.ACTIVATED);
+            link.setUsedAt(Time.currentTime());
+        }
         store().update(link);
         audit(SetupAuditEventType.PROVISIONING_ENABLED, link, null);
         return new us.illimite.keycloak.idpsetup.representations.ProvisioningIssuedRepresentation(
@@ -1817,6 +1853,11 @@ public class IdentityProviderSetupService {
                     .forEach(id -> routing.add("association:" + organizationId + ":" + id));
         }
         return TargetFingerprint.compute(target, targetProviders().getMappersByAliasStream(target.getAlias()), routing);
+    }
+
+    /** Provisioning pins the provider and its native scope regardless of other connections in the organization. */
+    private String provisioningTargetFingerprint(IdentityProviderModel provider) {
+        return TargetFingerprint.compute(provider, targetProviders().getMappersByAliasStream(provider.getAlias()), List.of());
     }
 
     /** Serializes competing extension activations on the actual native target row across cluster nodes. */
@@ -2159,7 +2200,8 @@ public class IdentityProviderSetupService {
         rep.setId(link.getId());
         rep.setPurpose(link.getPurpose());
         rep.setRequireTwoSuccessfulTests(link.isRequireTwoSuccessfulTests());
-        rep.setProvisioningOffered(link.isProvisioningOffered());
+        rep.setProvisioningOffered(provisioningOffered(link, true));
+        rep.setProvisioningWithdrawn(link.getProvisioningWithdrawnAt() != null);
         rep.setProvisioningScopes(scopeList(link));
         rep.setConnectionDisplayName(link.getConnectionDisplayName());
         rep.setShowOnLoginPage(link.isShowOnLogin());

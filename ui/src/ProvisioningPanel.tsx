@@ -4,8 +4,9 @@ import { SetupApiError, type ProvisioningIssued } from "./api";
 import { describeScopes } from "./scopeDescription";
 
 type Props = {
-  /** True when the connection already has provisioning; the token is never shown again. */
+  /** True once the invitation has issued its provisioning token. */
   provisioningEnabled: boolean;
+  provisioningWithdrawn?: boolean;
   /** The SCIM token scopes the issuer chose, such as get:users. */
   scopes: string[];
   onTurnOn: () => Promise<ProvisioningIssued>;
@@ -13,7 +14,7 @@ type Props = {
   standalone?: boolean;
 };
 
-const ALREADY_ON = "Provisioning is already on for this connection.";
+const ALREADY_SET_UP = "Provisioning was set up for this connection.";
 
 function CopyValue({ label, value }: { label: string; value: string }) {
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
@@ -36,10 +37,10 @@ function CopyValue({ label, value }: { label: string; value: string }) {
 }
 
 /** Optional step after activation: issues one SCIM token for the just-activated connection. */
-export function ProvisioningPanel({ provisioningEnabled, scopes, onTurnOn, standalone = false }: Props) {
+export function ProvisioningPanel({ provisioningEnabled, provisioningWithdrawn, scopes, onTurnOn, standalone = false }: Props) {
   const groups = scopes.some((scope) => scope.endsWith(":groups"));
-  const [state, setState] = useState<"intro" | "working" | "issued" | "already" | "skipped">(
-    provisioningEnabled ? "already" : "intro");
+  const [state, setState] = useState<"intro" | "working" | "issued" | "already" | "skipped" | "withdrawn" | "targetChanged">(
+    provisioningWithdrawn ? "withdrawn" : provisioningEnabled ? "already" : "intro");
   const [issued, setIssued] = useState<ProvisioningIssued>();
   const [error, setError] = useState<string>();
 
@@ -54,6 +55,10 @@ export function ProvisioningPanel({ provisioningEnabled, scopes, onTurnOn, stand
     } catch (failure) {
       if (failure instanceof SetupApiError && failure.code === "provisioning_already_enabled") {
         setState("already");
+      } else if (failure instanceof SetupApiError && failure.code === "provisioning_withdrawn") {
+        setState("withdrawn");
+      } else if (failure instanceof SetupApiError && failure.code === "provisioning_target_changed") {
+        setState("targetChanged");
       } else if (failure instanceof SetupApiError && failure.code === "provisioning_limit_reached") {
         setError("This connection has reached its provisioning limit. Contact the person who sent this link.");
         setState("intro");
@@ -67,7 +72,13 @@ export function ProvisioningPanel({ provisioningEnabled, scopes, onTurnOn, stand
   return (
     <section className="sso-provisioning sso-top" aria-labelledby="sso-provisioning-title">
       <Title headingLevel="h2" id="sso-provisioning-title">{standalone ? "Provisioning" : "Provisioning (optional)"}</Title>
-      {state === "already" && <p>{ALREADY_ON}</p>}
+      {state === "already" && <p>{ALREADY_SET_UP}</p>}
+      {state === "withdrawn" && <Alert variant="info" isInline title="Provisioning offer withdrawn">
+        Contact the person who sent this link if you still need provisioning.
+      </Alert>}
+      {state === "targetChanged" && <Alert variant="info" isInline title="This connection changed after the link was issued">
+        Ask the person who sent this link for a new provisioning link.
+      </Alert>}
       {(state === "intro" || state === "working") && (
         <>
           {!standalone && <p>Provisioning keeps users and groups in sync from your directory. You can skip this.</p>}

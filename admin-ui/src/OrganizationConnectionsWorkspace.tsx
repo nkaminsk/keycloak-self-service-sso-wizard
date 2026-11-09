@@ -6,7 +6,7 @@ import { providerTypeLabel } from "./format";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
 import { AddConnectionOrganizationsModal } from "./AddConnectionOrganizationsModal";
-import { provisioningLabel } from "./provisioning";
+import { provisioningConnectionSummary } from "./provisioning";
 import type {
   ConnectionSummary,
   IdentityProviderTargetSummary,
@@ -239,8 +239,9 @@ export function OrganizationConnectionsWorkspace({
                     </Tr>
                   </Thead>
                   <Tbody>
-                    {currentConnections.items.map((connection) => (
-                      <Tr key={connection.id}>
+                    {currentConnections.items.map((connection) => {
+                      const provisioning = provisioningConnectionSummary(connection);
+                      return <Tr key={connection.id}>
                         <Td dataLabel="Connection">
                           <strong>{connection.displayName || connection.alias}</strong>
                           <ContextHelp label={`connection identifiers for ${connection.displayName || connection.alias}`}>
@@ -289,9 +290,9 @@ export function OrganizationConnectionsWorkspace({
                             <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>{connection.shared ? "Updates affect multiple organizations. You need permission for every association to issue an update link." : "This connection cannot be updated with a setup link."}</ContextHelp></span>
                           )}
                           {organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="secondary" className="sso-top" aria-label={`Add organizations to ${connection.displayName || connection.alias}`} onClick={() => setAdding({ api, connection })}>Add organizations</Button>}
-                          {connection.provisioningState === "ACTIVE" && <div className="sso-top">
-                            <small>{provisioningLabel(connection.provisioningTokenExpiresAt)}</small>
-                            {provisioningAvailable && <Button variant="link" isDanger isDisabled={disabling} onClick={() => {
+                          {provisioning && <div className="sso-top">
+                            <small>{provisioning.status}</small>
+                            {provisioningAvailable && provisioning.disableAction && <Button variant="link" isDanger isDisabled={disabling} onClick={() => {
                               setDisabling(true);
                               api.disableProvisioning(connection.id)
                                 .then(() => {
@@ -301,11 +302,11 @@ export function OrganizationConnectionsWorkspace({
                                 })
                                 .catch(() => setNotice("Provisioning could not be disabled."))
                                 .finally(() => setDisabling(false));
-                            }}>Disable provisioning</Button>}
+                            }}>{provisioning.disableAction}</Button>}
                           </div>}
                         </Td>
-                      </Tr>
-                    ))}
+                      </Tr>;
+                    })}
                   </Tbody>
                 </Table>
                 </div>

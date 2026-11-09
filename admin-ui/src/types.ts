@@ -54,6 +54,7 @@ export type SetupLink = {
   id: string;
   provisioningOffered?: boolean;
   provisioningEnabled?: boolean;
+  provisioningWithdrawn?: boolean;
   /** Offered SCIM token scopes, such as get:users. */
   provisioningScopes?: string[];
   connectionDisplayName?: string | null;

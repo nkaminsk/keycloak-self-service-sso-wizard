@@ -59,17 +59,17 @@ it("turns provisioning on once and reveals the endpoint, token and expiry", asyn
   expect(button("Turn on provisioning")).toBeUndefined();
 });
 
-it("explains an already-on connection without revealing a token", async () => {
+it("explains prior provisioning without revealing a token", async () => {
   const onTurnOn = vi.fn().mockRejectedValue(new SetupApiError("conflict", 409, undefined, "provisioning_already_enabled"));
   await render(false, onTurnOn);
   await act(async () => button("Turn on provisioning")!.click());
-  expect(host.textContent).toContain("Provisioning is already on for this connection.");
+  expect(host.textContent).toContain("Provisioning was set up for this connection.");
   expect(host.textContent).not.toContain("p1.");
 });
 
-it("shows the already-on message when the context reports it", async () => {
+it("shows completion when the context reports provisioning was set up", async () => {
   await render(true, vi.fn());
-  expect(host.textContent).toContain("Provisioning is already on for this connection.");
+  expect(host.textContent).toContain("Provisioning was set up for this connection.");
   expect(button("Turn on provisioning")).toBeUndefined();
 });
 
@@ -91,6 +91,21 @@ it("explains a reached provisioning limit", async () => {
   await render(false, vi.fn().mockRejectedValue(new SetupApiError("limit", 409, "c", "provisioning_limit_reached")));
   await act(async () => button("Turn on provisioning")?.click());
   expect(host.textContent).toContain("This connection has reached its provisioning limit. Contact the person who sent this link.");
+});
+
+it("ends provisioning when the issuer withdraws an offer while the page is open", async () => {
+  await render(false, vi.fn().mockRejectedValue(new SetupApiError("withdrawn", 409, undefined, "provisioning_withdrawn")));
+  await act(async () => button("Turn on provisioning")?.click());
+  expect(host.textContent).toContain("Provisioning offer withdrawn");
+  expect(button("Turn on provisioning")).toBeUndefined();
+});
+
+it("asks for a new provisioning link when the connection has changed", async () => {
+  await render(false, vi.fn().mockRejectedValue(new SetupApiError("changed", 409, undefined, "provisioning_target_changed")));
+  await act(async () => button("Turn on provisioning")?.click());
+  expect(host.textContent).toContain("This connection changed after the link was issued");
+  expect(host.textContent).toContain("Ask the person who sent this link for a new provisioning link.");
+  expect(button("Turn on provisioning")).toBeUndefined();
 });
 
 it("states exactly what the token may do", async () => {

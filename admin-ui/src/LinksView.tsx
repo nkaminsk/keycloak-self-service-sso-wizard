@@ -33,6 +33,7 @@ import { AdminApi, AdminApiError, safeAdminError } from "./api";
 import { CreateLinkModal, type ConnectionLinkMode } from "./CreateLinkModal";
 import { CreatedLinkModal } from "./CreatedLinkModal";
 import {
+  canWithdrawProvisioning,
   formatExpiry,
   formatTimestamp,
   isTerminal,
@@ -126,6 +127,7 @@ function RealmLinksView({
   const selected = isHistoryCurrent ? links.find((link) => link.id === selectedId) : undefined;
   const [created, setCreated] = useState<SetupLink>();
   const [revoking, setRevoking] = useState<SetupLink>();
+  const withdrawingProvisioning = revoking?.status === "ACTIVATED";
   const [revokeBusy, setRevokeBusy] = useState(false);
   const [section, setSection] = useState<"connections" | "links" | "profiles">(initialSection);
   const [setupSection, setSetupSection] = useState<"profiles" | "settings" | "organizations">(
@@ -302,10 +304,10 @@ function RealmLinksView({
     try {
       await api.revokeLink(revoking.id);
       setRevoking(undefined);
-      if (selected?.id === revoking.id) setSelectedId(undefined);
+      if (!withdrawingProvisioning && selected?.id === revoking.id) setSelectedId(undefined);
       await refresh();
     } catch (e) {
-      setLoadError(safeAdminError(e, "Could not revoke the link."));
+      setLoadError(safeAdminError(e, withdrawingProvisioning ? "Could not withdraw provisioning." : "Could not revoke the link."));
     } finally {
       setRevokeBusy(false);
     }
@@ -323,6 +325,7 @@ function RealmLinksView({
       </DrawerHead>
       <PageSection>
         <LinkDetail link={selected} organizations={organizations} serverBaseUrl={serverBaseUrl} realm={realm} />
+        {canWithdrawProvisioning(selected) && <Button className="sso-top" variant="danger" onClick={() => setRevoking(selected)}>Withdraw provisioning</Button>}
       </PageSection>
     </DrawerPanelContent>
   ) : undefined;
@@ -670,8 +673,8 @@ function RealmLinksView({
                                     onClick: () => setSelectedId(link.id),
                                   },
                                   {
-                                    title: "Revoke",
-                                    isDisabled: isTerminal(link.status),
+                                    title: canWithdrawProvisioning(link) ? "Withdraw provisioning" : "Revoke",
+                                    isDisabled: isTerminal(link.status) && !canWithdrawProvisioning(link),
                                     onClick: () => setRevoking(link),
                                   },
                                 ]}
@@ -717,9 +720,9 @@ function RealmLinksView({
       {revoking && access?.api === api && (
         <Modal
           variant={ModalVariant.small}
-          title="Revoke setup link?"
+          title={withdrawingProvisioning ? "Withdraw provisioning?" : "Revoke setup link?"}
           isOpen
-          onClose={() => setRevoking(undefined)}
+          onClose={() => { if (!revokeBusy) setRevoking(undefined); }}
           actions={[
             <Button
               key="revoke"
@@ -728,7 +731,7 @@ function RealmLinksView({
               isLoading={revokeBusy}
               isDisabled={revokeBusy}
             >
-              Revoke
+              {withdrawingProvisioning ? "Withdraw provisioning" : "Revoke"}
             </Button>,
             <Button
               key="cancel"
@@ -743,8 +746,9 @@ function RealmLinksView({
           <p className="pf-v5-u-mb-md">
             <strong>{linkScopeLabel(revoking, organizations)}</strong>
           </p>
-          This permanently disables the link and removes any unactivated draft connection.
-          Active connections are unchanged.
+          {withdrawingProvisioning
+            ? "The recipient will lose the option to turn on provisioning with this link. Single sign-on stays active."
+            : "This permanently disables the link and removes any unactivated draft connection. Active connections are unchanged."}
         </Modal>
       )}
     </>

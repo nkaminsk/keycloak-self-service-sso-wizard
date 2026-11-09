@@ -60,7 +60,7 @@ test('the recipient turns provisioning on once and the first sign-in lands on th
   // A reload never shows the token again.
   await page.reload();
   await expect(page.getByRole('region', { name: 'Provisioning (optional)' })
-    .getByText('Provisioning is already on for this connection.')).toBeVisible();
+    .getByText('Provisioning was set up for this connection.')).toBeVisible();
   await expect(page.getByText(token)).toHaveCount(0);
 
   // The directory provisions the person; externalId is the OIDC subject this connection receives at sign-in.
@@ -82,4 +82,22 @@ test('the recipient turns provisioning on once and the first sign-in lands on th
     schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], Operations: [{ op: 'replace', path: 'active', value: false }] });
   expect(left.status, JSON.stringify(left.body)).toBe(200);
   await disabledSignIn(browser, f, alias);
+});
+
+test('a recipient can still view completed SSO after the issuer withdraws its provisioning offer', async ({ page, f }) => {
+  const link = await f.call(f.links, { method: 'POST', status: 201, data: {
+    organizationId: f.org.id, allowedProviderTypes: ['oidc'], expirationSeconds: 3600,
+    provisioning: { scopes: ['get:users'], tokenLifetimeDays: 30 },
+  } });
+  await openLink(page, link);
+  await wizardDraft(page, f, 'oidc');
+  await (await probe(page, 1)).close();
+  await activate(page);
+
+  const panel = page.getByRole('region', { name: 'Provisioning (optional)' });
+  await expect(panel.getByRole('button', { name: 'Turn on provisioning', exact: true })).toBeVisible();
+  await f.call(`${f.links}/${link.id}`, { method: 'DELETE', status: 204 });
+  await page.reload();
+  await expect(page.getByText(/provisioning offer withdrawn/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on provisioning', exact: true })).toHaveCount(0);
 });

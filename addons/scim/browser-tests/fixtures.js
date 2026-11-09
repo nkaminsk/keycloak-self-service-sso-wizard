@@ -14,7 +14,7 @@ export const test = productTest.extend({
  }, { scope: 'worker', timeout: 600_000 }],
  f: async ({ stack }, use) => {
   const f = new Fixture(stack);
-  try { await f.init(); f.scimApi = `/admin/realms/${f.realm}/scim-provisioning`; f.scimBase = `${f.base}/realms/${f.realm}/scim-provisioning/connections`; await use(f); }
+  try { await f.init({ setupProfiles: stack.mode !== 'addon' }); f.scimApi = `/admin/realms/${f.realm}/scim-provisioning`; f.scimBase = `${f.base}/realms/${f.realm}/scim-provisioning/connections`; await use(f); }
   finally { if (f.token) await f.dispose(); }
  },
 });

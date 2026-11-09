@@ -46,6 +46,28 @@ public class ProvisioningAdmissionTest {
             assertEquals("provisioning_connection_limit",assertThrows(us.illimite.keycloak.scim.management.ManagementException.class,()->manager.create(owner,"org",null,false,true,false)).code());
         });
     }
+    @Test public void disablingRetiresAllStaticCredentialsAndIsTerminal() {
+        database(em -> {
+            var first = service(em).issue(scope(), 2000);
+            var second = service(em).issue(scope(), 2000);
+            var rows = new us.illimite.keycloak.scim.management.JpaManagementStore(em, ignored -> {});
+            var manager = new us.illimite.keycloak.scim.management.ProvisioningConnectionManager(rows);
+            var owner = us.illimite.keycloak.scim.management.ManagementScope.owner("realm", "org", true);
+            var current = manager.get(owner, "connection");
+            var disabled = manager.disable(owner, current.id(), current.version());
+
+            for (var credential : List.of(first, second)) {
+                var row = em.find(ProvisioningCredentialEntity.class, credential.id());
+                em.refresh(row);
+                assertTrue(row.revoked);
+                assertNotNull(row.revokedAt);
+            }
+            assertThrows(ProvisioningException.class, () -> service(em).authenticate("realm", first.secret()));
+            assertEquals("provisioning_disabled", assertThrows(
+                    us.illimite.keycloak.scim.management.ManagementException.class,
+                    () -> manager.activate(owner, disabled.id(), disabled.version())).code());
+        });
+    }
     static ProvisioningScope scope(){return new ProvisioningScope("realm","org","connection");}
     static ProvisioningCredentialService service(jakarta.persistence.EntityManager em){return new ProvisioningCredentialService(new JpaProvisioningStore(em),new ProvisioningCoreTest.Native(),Clock.fixed(Instant.ofEpochSecond(1000),ZoneOffset.UTC));}
     static void database(java.util.function.Consumer<jakarta.persistence.EntityManager> work){

@@ -52,7 +52,7 @@ export class Fixture {
     await this.call(`/admin/realms/${realm}/clients`, { method: 'POST', status: 201, data });
     return (await this.call(`/admin/realms/${realm}/clients?clientId=${encodeURIComponent(data.clientId)}`))[0];
   }
-  async init({ organizations = true } = {}) {
+  async init({ organizations = true, setupProfiles = true } = {}) {
     this.token = await this.loginToken('master', 'admin', adminPassword);
     await this.call('/admin/realms', { method: 'POST', status: 201, data: {
       realm: this.realm, enabled: true, sslRequired: 'none', organizationsEnabled: organizations,
@@ -96,8 +96,10 @@ export class Fixture {
         ...(name === 'employeeId' ? { multivalued: true } : {}) });
       await this.call(`/admin/realms/${realm}/users/profile`, { method: 'PUT', data: profile });
     }
-    await this.call(`${this.links}/profiles/settings/mapping-fields`, { method: 'PUT', status: 204,
-      data: { approvedMappingFields: ['fixtureProfile'] } });
+    if (setupProfiles) {
+      await this.call(`${this.links}/profiles/settings/mapping-fields`, { method: 'PUT', status: 204,
+        data: { approvedMappingFields: ['fixtureProfile'] } });
+    }
     this.fixtureUser = await this.user(this.idpRealm, 'fixture-user', 'person@acme.example', { employeeId: ['employee-001'] });
     this.secondUser = await this.user(this.idpRealm, 'second-user', 'other@acme.example', { employeeId: ['employee-002'] });
     const issuer = `${this.base}/realms/${this.idpRealm}`;

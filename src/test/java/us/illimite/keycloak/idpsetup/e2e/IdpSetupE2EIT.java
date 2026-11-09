@@ -24,6 +24,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.HashMap;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -497,7 +498,13 @@ public class IdpSetupE2EIT {
         assertFalse("the leaver can no longer sign in", nativeUser("org.alice").path("enabled").asBoolean());
         assertFalse(organizationMember(acmeOrganizationId, userId));
 
-        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)), "SCIM reactivate");
+        assertStatus(409, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
+                "SCIM cannot enable a disabled native account");
+        assertFalse(nativeUser("org.alice").path("enabled").asBoolean());
+        assertFalse(organizationMember(acmeOrganizationId, userId));
+        enableNativeUser(userId);
+        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
+                "SCIM resumes after a Keycloak administrator enables the user");
         assertTrue("provisioning restored organization membership", organizationMember(acmeOrganizationId, userId));
         Resp disabled = rest.postJson(ADMIN_LINKS + "/connections/" + p.providerId() + "/provisioning/disable", token, null);
         assertStatus(204, disabled, "disable provisioning with an active organization member");
@@ -533,8 +540,92 @@ public class IdpSetupE2EIT {
         assertStatus(200, left, "SCIM deactivate");
         assertFalse(nativeUser("realm.bob").path("enabled").asBoolean());
         assertFalse("leavers leave connection groups", groupMembers(groupId).contains(userId));
-        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)), "SCIM reactivate");
-        assertTrue("reactivation restores what provisioning disabled", nativeUser("realm.bob").path("enabled").asBoolean());
+        assertStatus(409, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
+                "realm-wide SCIM cannot enable a disabled native account");
+        assertFalse(nativeUser("realm.bob").path("enabled").asBoolean());
+        enableNativeUser(userId);
+        assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
+                "realm-wide provisioning resumes after native approval");
+    }
+
+    @Test
+    public void activatedConnectionKeepsSingleSignOnWhenItsProvisioningOfferIsWithdrawn() {
+        JsonNode link = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of(
+                "allowedProviderTypes", List.of("saml"), "organizationId", acmeOrganizationId,
+                "provisioning", Map.of("scopes", ALL_SCOPES)))), "offer provisioning");
+        String ticket = link.path("ticket").asText();
+        String linkId = link.path("id").asText();
+        String alias = aliasOf(createDraft(ticket).json());
+        Resp activated = publicPost(ticket, "/activate", "{\"acceptUntestedRisk\":true}");
+        assertStatus(200, activated, "activate SSO first");
+        ObjectNode changed = (ObjectNode) providerByAlias(alias);
+        ((ObjectNode) changed.path("config")).put("singleSignOnServiceUrl", "https://idp.example.com/renewed-sso");
+        assertStatus(204, rest.putJson("/admin/realms/" + REALM + "/identity-provider/instances/" + alias,
+                token, changed.toString()), "update the activated single sign-on connection");
+        assertEquals("provisioning_target_changed",
+                requireJson(409, publicPost(ticket, "/provisioning", "{}"), "SCIM requires the activated target scope")
+                        .path("error").asText());
+
+        assertStatus(204, rest.delete(ADMIN_LINKS + "/" + linkId, token), "withdraw the pending offer");
+        assertStatus(204, rest.delete(ADMIN_LINKS + "/" + linkId, token), "withdrawal is idempotent");
+        JsonNode context = requireJson(200, publicGet(ticket, ""), "recipient sees completed single sign-on");
+        assertEquals("ACTIVATED", context.path("status").asText());
+        assertTrue(context.path("provisioningWithdrawn").asBoolean());
+        assertFalse(context.path("provisioningOffered").asBoolean());
+        assertTrue(providerByAlias(alias).path("enabled").asBoolean());
+        assertEquals(activated.json(), publicPost(ticket, "/activate", "{}").json());
+        assertEquals("provisioning_withdrawn",
+                requireJson(409, publicPost(ticket, "/provisioning", "{}"), "withdrawn offer").path("error").asText());
+
+        JsonNode workspace = requireJson(200, rest.get(ADMIN_LINKS + "/workspace/links?status=ACTIVATED&max=100", token),
+                "workspace completed links");
+        assertTrue(java.util.stream.StreamSupport.stream(workspace.path("items").spliterator(), false)
+                .map(item -> item.path("link"))
+                .anyMatch(item -> linkId.equals(item.path("id").asText()) && item.path("provisioningWithdrawn").asBoolean()));
+    }
+
+    @Test
+    public void provisioningOnlyUsesExistingOidcWithSamlDefaultProfile() {
+        String alias = "provisioning-only-oidc-e2e";
+        assertStatus(201, rest.postJson("/admin/realms/" + REALM + "/identity-provider/instances", token,
+                Rest.json(Map.of("alias", alias, "providerId", "oidc", "enabled", true,
+                        "config", Map.of("clientId", "example-oidc")))), "native OIDC connection");
+        String providerId = providerByAlias(alias).path("internalId").asText();
+        String profiles = ADMIN_LINKS + "/profiles";
+        var generic = us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic();
+        var policy = new us.illimite.keycloak.idpsetup.profile.SetupPolicy(generic.schemaVersion(),
+                Set.of(us.illimite.keycloak.idpsetup.profile.SetupPolicy.Protocol.saml), Set.of("generic-saml"),
+                generic.allowedOidcAuthMethods(), generic.defaultTtlSeconds(), generic.maxTtlSeconds(), true,
+                generic.allowDraftCorrections(), generic.mappings(), generic.branding(), generic.completion(),
+                generic.maintenanceCapabilities(), generic.domains());
+        JsonNode profile = requireJson(201, rest.postJson(profiles, token,
+                Rest.json(Map.of("name", "SAML-only default for provisioning test", "policy", policy))), "create SAML policy");
+        String settingsPath = profiles + "/settings";
+        ObjectNode previous = (ObjectNode) requireJson(200, rest.get(settingsPath, token), "current profile settings");
+        previous.retain("completionOrigins", "defaultProfileId", "defaultProfileRevision");
+        ObjectNode configured = previous.deepCopy();
+        configured.put("defaultProfileId", profile.path("id").asText());
+        configured.put("defaultProfileRevision", profile.path("revision").asInt());
+        try {
+            assertStatus(204, rest.putJson(settingsPath, token, configured.toString()), "set SAML-only default");
+            String request = Rest.json(Map.of("purpose", "PROVISION", "targetIdentityProviderId", providerId,
+                    "expirationSeconds", 3600, "provisioning", Map.of("scopes", ALL_SCOPES)));
+            JsonNode stale = requireJson(201, rest.postJson(ADMIN_LINKS, token, request), "issue before a native update");
+            ObjectNode changed = (ObjectNode) providerByAlias(alias);
+            ((ObjectNode) changed.path("config")).put("clientId", "renewed-oidc-client");
+            assertStatus(204, rest.putJson("/admin/realms/" + REALM + "/identity-provider/instances/" + alias,
+                    token, changed.toString()), "update native OIDC configuration");
+            assertStatus(409, publicPost(stale.path("ticket").asText(), "/provisioning", "{}"),
+                    "target drift requires a fresh provisioning link");
+
+            JsonNode link = requireJson(201, rest.postJson(ADMIN_LINKS, token, request), "issue a provisioning-only link for OIDC");
+            assertEquals("oidc", link.path("allowedProviderTypes").get(0).asText());
+            assertFalse(link.path("requireTwoSuccessfulTests").asBoolean());
+            assertEquals(profile.path("id").asText(), link.path("profileId").asText());
+            assertStatus(200, publicPost(link.path("ticket").asText(), "/provisioning", "{}"), "turn on provisioning");
+        } finally {
+            assertStatus(204, rest.putJson(settingsPath, token, previous.toString()), "restore default profile settings");
+        }
     }
 
     @Test
@@ -565,6 +656,20 @@ public class IdpSetupE2EIT {
         assertEquals("an add-provisioning link never configures single sign-on", 409, createDraft(ticket).status);
         Resp issued = publicPost(ticket, "/provisioning", "{}");
         assertStatus(200, issued, "turn on provisioning for the existing connection");
+        JsonNode completion = requireJson(200, publicGet(ticket, ""), "the original session can read completion");
+        assertEquals("ACTIVATED", completion.path("status").asText());
+        assertTrue(completion.path("provisioningEnabled").asBoolean());
+        assertFalse(completion.has("token"));
+        assertStatus(404, rest.postJson(PUBLIC_BASE + "/exchange", null, Rest.json(Map.of("ticket", ticket))),
+                "a completed invitation cannot launch another session");
+        JsonNode history = requireJson(200, rest.get(ADMIN_LINKS + "?status=ACTIVATED&connectionId=" + providerId, token),
+                "completed provisioning link in history");
+        JsonNode completedLink = exactByField(history.path("items"), "id", link.path("id").asText());
+        assertTrue(completedLink.path("usedAt").asInt() > 0);
+        JsonNode open = requireJson(200, rest.get(ADMIN_LINKS + "?activeOnly=true&connectionId=" + providerId, token),
+                "open links for the same connection");
+        assertEquals(secondLink.path("id").asText(), open.path("items").get(0).path("id").asText());
+        assertEquals(1, open.path("items").size());
         Resp duplicate = publicPost(secondLink.path("ticket").asText(), "/provisioning", "{}");
         assertEquals("a second invitation cannot issue another credential", 409, duplicate.status);
         assertEquals("provisioning_already_enabled", duplicate.json().path("error").asText());
@@ -586,6 +691,17 @@ public class IdpSetupE2EIT {
         assertStatus(204, rest.scim("DELETE", scim + "/Users/" + scimUserId, bearer, null), "SCIM delete after deactivation");
         assertStatus(204, rest.postJson(ADMIN_LINKS + "/connections/" + providerId + "/provisioning/disable", token, null),
                 "disable provisioning");
+        assertStatus(204, rest.delete(ADMIN_LINKS + "/" + secondLink.path("id").asText(), token), "withdraw the unused invitation");
+        enableNativeUser(userId);
+        JsonNode replacement = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(request)), "new provisioning invite");
+        JsonNode credentials = requireJson(200, publicPost(replacement.path("ticket").asText(), "/provisioning", "{}"),
+                "fresh provisioning connection");
+        String newScim = credentials.path("scimBaseUrl").asText().substring(keycloak.baseUrl().length());
+        assertNotEquals(scim, newScim);
+        assertStatus(401, rest.scim("GET", scim + "/Users", bearer, null), "the old token remains revoked");
+        assertStatus(201, rest.scim("POST", newScim + "/Users", credentials.path("token").asText(),
+                scimUser("early.erin", "early-erin-nameid")), "adopt the same account with a new connection");
+        assertEquals(userId, nativeUser("early.erin").path("id").asText());
     }
 
     @Test
@@ -650,6 +766,11 @@ public class IdpSetupE2EIT {
         JsonNode users = requireJson(200, rest.get("/admin/realms/" + REALM + "/users?exact=true&username=" + username, token), "find user");
         assertEquals(1, users.size());
         return users.get(0);
+    }
+
+    private void enableNativeUser(String userId) {
+        assertStatus(204, rest.putJson("/admin/realms/" + REALM + "/users/" + userId, token,
+                Rest.json(Map.of("enabled", true))), "enable the user in native Keycloak");
     }
 
     private void assertFederated(String userId, String alias, String subject) {

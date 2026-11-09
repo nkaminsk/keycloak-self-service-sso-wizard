@@ -46,15 +46,14 @@ final class ProvisioningManagementOperations {
         return created;
     }
     List<ProvisioningConnectionManager.View> list(ManagementScope authority,int first,int max) {
-        return rows.list(authority,first,max).stream().map(row->manager.get(authority,row.id)).toList();
+        var page = rows.list(authority, first, max);
+        rows.lockProvidersForPage(authority, page);
+        return page.stream().map(row -> manager.get(authority, row.id)).toList();
     }
     ProvisioningConnectionManager.View get(ManagementScope authority,String id){return manager.get(authority,id);}
     ProvisioningConnectionManager.View activate(ManagementScope authority,String id,InputStream input) {
-        var row=manager.required(authority,id,true);
-        if("RECOVERY_REQUIRED".equals(row.state))throw new ManagementException("provisioning_recovery_required");
-        if(row.clientId!=null)requireClient(row.clientId);
         var request=StrictSetupRequest.read(input,1024,Version.class);
-        var updated=manager.activate(authority,id,version(request.expectedVersion()));
+        var updated=manager.activate(authority,id,version(request.expectedVersion()),this::requireClient);
         event(authority,id,"ACTIVE",updated.version());
         return updated;
     }
@@ -119,7 +118,9 @@ final class ProvisioningManagementOperations {
             throw new ManagementException("invalid_client");
     }
     private void requireProvider(ManagementScope authority,String providerId) {
-        if(!providerInScope(authority,session.identityProviders().getById(providerId)))throw new ManagementException("invalid_provider");
+        rows.lockProvider(authority.realmId(), providerId);
+        var nativeProviders = session.getProvider(IdentityProviderStorageProvider.class, "jpa");
+        if (!providerInScope(authority, nativeProviders.getById(providerId))) throw new ManagementException("invalid_provider");
     }
     /** The organization a new connection binds; realm-wide connections take none and always pin a provider. */
     static String requestedOrganization(ManagementScope authority,CreateConnection request) {

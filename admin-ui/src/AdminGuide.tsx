@@ -128,6 +128,8 @@ const topics: {
           <li>When SCIM is enabled, authorized owners can offer provisioning for a realm or single-organization connection.</li>
           <li>Create the link. Copy it now and send it privately to the customer administrator.</li>
         </ol>
+        <p>After SSO activates, you can still open the link details and choose <strong>Withdraw provisioning</strong>
+          while the offer is pending. The SSO connection stays active.</p>
         <p>
           The invitation works until it expires, is revoked or setup completes. Active work keeps
           the session open. After 30 minutes of inactivity by default, reopen the original invitation

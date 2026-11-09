@@ -30,6 +30,20 @@ public class ProvisioningConnectionManagerTest {
         assertEquals("provider",created.targetProviderId());assertTrue(created.usersAllowed());assertFalse(created.groupsAllowed());assertTrue(created.externalIdIsBrokerSubject());
         assertEquals("DRAFT",created.state());assertEquals(64,rows.saved.clientBindingHash.length());
     }
+    @Test public void oauthActivationValidatesThePinnedClientBeforeChangingState() {
+        var created = manager.create(recipient, "org", "directory-client", false, true, false);
+        assertEquals("invalid_client", assertThrows(ManagementException.class,
+                () -> manager.activate(recipient, created.id(), created.version())).code());
+        var denied = assertThrows(ManagementException.class,
+                () -> manager.activate(recipient, created.id(), created.version(), client -> {
+                    assertEquals("directory-client", client);
+                    throw new ManagementException("invalid_client");
+                }));
+        assertEquals("invalid_client", denied.code());
+        assertEquals("DRAFT", manager.get(recipient, created.id()).state());
+        assertEquals("ACTIVE", manager.activate(recipient, created.id(), created.version(),
+                client -> assertEquals("directory-client", client)).state());
+    }
     @Test public void groupsRequireUsersWithoutPersistingAnUnusableConnection(){
         var error=assertThrows(ManagementException.class,()->manager.create(recipient,"org",null,false,false,true));
         assertEquals("users_required_for_groups",error.code());
@@ -63,6 +77,10 @@ public class ProvisioningConnectionManagerTest {
         public void deactivateAccess(ProvisioningScope scope) {if(conflict)throw new ProvisioningException("membership_conflict");access=false;}
         public ProvisioningConnectionEntity find(ManagementScope scope,String id,boolean lock) {return saved!=null&&saved.id.equals(id)?saved:null;}
         public void admit(ManagementScope scope,int limit) {}
+        public void lockProvider(String realmId, String providerId) {}
+        public void lockProviderForActivation(ProvisioningScope scope) {}
+        public void requireUnreservedProvider(String realmId, String providerId, String exceptConnection) {}
+        public void retireCredentials(ProvisioningScope scope, long now) {}
         public void insert(ProvisioningConnectionEntity row) {saved=row;}
         public void flush() {if(saved!=null && !"DRAFT".equals(saved.state)) saved.version++;}
     }

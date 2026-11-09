@@ -68,6 +68,7 @@ public class IdentityProviderSetupContextRepresentation {
     private boolean allowDraftCorrections;
     private Set<SetupPolicy.OidcAuthMethod> allowedOidcAuthMethods;
     private boolean provisioningOffered;
+    private boolean provisioningWithdrawn;
     private boolean provisioningEnabled;
     private List<String> provisioningScopes;
     private String connectionDisplayName;
@@ -78,6 +79,8 @@ public class IdentityProviderSetupContextRepresentation {
     public void setShowOnLoginPage(boolean value) { showOnLoginPage = value; }
     public boolean isProvisioningOffered() { return provisioningOffered; }
     public void setProvisioningOffered(boolean value) { provisioningOffered = value; }
+    public boolean isProvisioningWithdrawn() { return provisioningWithdrawn; }
+    public void setProvisioningWithdrawn(boolean value) { provisioningWithdrawn = value; }
     public boolean isProvisioningEnabled() { return provisioningEnabled; }
     public void setProvisioningEnabled(boolean value) { provisioningEnabled = value; }
     public List<String> getProvisioningScopes() { return provisioningScopes; }

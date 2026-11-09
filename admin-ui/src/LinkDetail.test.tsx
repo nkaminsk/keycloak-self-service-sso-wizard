@@ -34,6 +34,11 @@ it("keeps the activated create connection available in Keycloak", () => {
     "https://keycloak.test/auth/admin/master/console/#/customer/identity-providers/oidc/setup-oidc-draft/settings");
 });
 
+it("describes an issued provisioning offer as completed", () => {
+  show({ purpose: "PROVISION", status: "ACTIVATED", provisioningEnabled: true });
+  expect(screen.getByText(/Provisioning was set up/)).toBeVisible();
+});
+
 it.each(["CREATE", "ROTATE_CREDENTIALS", "MAINTAIN"] as const)("opens the current test draft for an in-progress %s link", purpose => {
   show({ purpose, targetIdentityProviderAlias: purpose === "CREATE" ? undefined : "customer-provider" });
 

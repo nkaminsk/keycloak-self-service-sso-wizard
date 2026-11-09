@@ -64,8 +64,6 @@ public final class ConnectionProvisioning {
         if (provider == null || !provider.isEnabled()
                 || (realmWide ? !organizations.isEmpty() : !organizations.equals(Set.of(organizationId))))
             throw new ProvisioningException("invalid_provider");
-        if (lockActiveForProvider(provider.getInternalId()))
-            throw new ProvisioningException("provisioning_already_enabled");
         long expires = expiresAt(Instant.now().getEpochSecond(), tokenLifetimeDays);
         String realmId = session.getContext().getRealm().getId();
         var manager = manager();
@@ -90,31 +88,28 @@ public final class ConnectionProvisioning {
         return Optional.of(new Status(row.id, row.state, expires));
     }
 
-    /** True while any draft or active connection is pinned to this provider in the current realm. */
+    /** True while any connection still reserves this provider in the current realm. */
     public boolean activeForProvider(String providerInternalId) {
         if (providerInternalId == null) return false;
-        return !activeConnections(providerInternalId).setMaxResults(1).getResultList().isEmpty();
+        return !reservations(providerInternalId).setMaxResults(1).getResultList().isEmpty();
     }
 
-    /** Read current state after acquiring the native provider lock, including on repeatable-read databases. */
+    /** Read current reservations after acquiring the native provider lock, including on repeatable-read databases. */
     public boolean lockActiveForProvider(String providerInternalId) {
-        return !activeConnections(providerInternalId).setLockMode(LockModeType.PESSIMISTIC_WRITE)
+        return !reservations(providerInternalId).setLockMode(LockModeType.PESSIMISTIC_READ)
                 .setMaxResults(1).getResultList().isEmpty();
     }
 
-    private TypedQuery<ProvisioningConnectionEntity> activeConnections(String providerInternalId) {
-        return em().createQuery("select c from ProvisioningConnectionEntity c where c.realmId=:realm "
-                        + "and c.targetProviderId=:provider and c.state in ('ACTIVE','DRAFT') order by c.id",
-                        ProvisioningConnectionEntity.class)
-                .setParameter("realm", session.getContext().getRealm().getId())
-                .setParameter("provider", providerInternalId);
+    private TypedQuery<ProvisioningConnectionEntity> reservations(String providerInternalId) {
+        return JpaManagementStore.reservations(em(), session.getContext().getRealm().getId(), providerInternalId, null);
     }
 
-    /** The most recently changed connection pinned to this provider, if any. */
+    /** A current reservation takes precedence over retained disabled connections. */
     public Optional<Status> statusForProvider(String providerInternalId) {
         if (providerInternalId == null) return Optional.empty();
         var row = em().createQuery("select c from ProvisioningConnectionEntity c where c.realmId=:realm "
-                        + "and c.targetProviderId=:provider order by c.stateChangedAt desc, c.id",
+                        + "and c.targetProviderId=:provider order by case when c.state='DISABLED' then 1 else 0 end,"
+                        + " c.stateChangedAt desc, c.id",
                         us.illimite.keycloak.scim.provisioning.ProvisioningConnectionEntity.class)
                 .setParameter("realm", session.getContext().getRealm().getId())
                 .setParameter("provider", providerInternalId).setMaxResults(1)
@@ -122,11 +117,12 @@ public final class ConnectionProvisioning {
         return row == null ? Optional.empty() : status(row.organizationId, row.id);
     }
 
-    /** Disables every draft or active connection pinned to this provider. */
+    /** Disables every reservation pinned to this provider, including bindings that need recovery. */
     public void disableForProvider(String providerInternalId, AdminEventBuilder events) {
         var manager = new ProvisioningConnectionManager(store(java.util.Objects.requireNonNull(events)),
                 ProvisioningPolicy.forSession(session));
-        for (var row : activeConnections(providerInternalId).setMaxResults(100).getResultList()) {
+        for (var row : reservations(providerInternalId).setLockMode(LockModeType.PESSIMISTIC_READ)
+                .setMaxResults(100).getResultList()) {
             var owner = new ManagementScope(row.realmId, row.organizationId, null);
             var current = manager.get(owner, row.id);
             manager.disable(owner, row.id, current.version());

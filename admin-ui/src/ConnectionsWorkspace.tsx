@@ -7,7 +7,7 @@ import { ContextHelp } from "./ContextHelp";
 import { providerTypeLabel } from "./format";
 import { OrganizationContext, RealmContext } from "./WorkspaceScope";
 import type { WorkspaceConnection, WorkspacePage, WorkspaceQuery } from "./types";
-import { provisioningLabel } from "./provisioning";
+import { provisioningConnectionSummary } from "./provisioning";
 
 export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refreshKey, provisioningApi, onUpdate, onDenied }: {
   api: WorkspaceApi; query: WorkspaceQuery; serverBaseUrl: string; keycloak: Keycloak; refreshKey: number;
@@ -75,6 +75,7 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
         <tbody>{current.page.items.map(item => {
           const { connection, realm } = item;
           const known = new Map(item.organizations.map(org => [org.id, org]));
+          const provisioning = provisioningConnectionSummary(connection);
           return <tr key={`${realm.id}-${connection.id}`}>
             <td><strong>{connection.displayName || connection.alias}</strong>
               <small>{connection.displayName ? "Display name" : "Alias"}</small>
@@ -82,7 +83,7 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
               <small>ID: <code>{connection.id}</code></small>
               <small>{providerTypeLabel(connection.providerType)}</small>
               {!connection.enabled && <Label>Disabled</Label>}
-              {connection.provisioningState === "ACTIVE" && <small>{provisioningLabel(connection.provisioningTokenExpiresAt)}</small>}
+              {provisioning && <small>{provisioning.status}</small>}
             </td>
             <td><RealmContext realm={realm} /><small>Realm ID: <code>{realm.id}</code></small></td>
             <td>{connection.organizationIds.length ? <details className="sso-connection-organizations">
@@ -92,8 +93,8 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
             <td><div className="sso-connection-actions">{connection.updateAllowed ? <Button variant="secondary" data-testid={`update-connection-${connection.id}`} onClick={() => onUpdate(item)}>Create update link</Button> :
               <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>Update links are unavailable for this connection's permissions or settings. Shared updates require permission for every organization.</ContextHelp></span>}
               {item.organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="link" onClick={() => { setNotice(undefined); setAdding(item); }}>Add organizations</Button>}
-              {connection.provisioningState === "ACTIVE" && provisioningApi && realm.id === query.realmId &&
-                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id)}>Disable provisioning</Button>}
+              {provisioning?.disableAction && provisioningApi && realm.id === query.realmId &&
+                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id)}>{provisioning.disableAction}</Button>}
             </div></td>
           </tr>;
         })}</tbody>

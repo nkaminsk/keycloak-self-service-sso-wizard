@@ -29,7 +29,8 @@ public final class LifecycleOutbox {
         setup(session,event,UUID.randomUUID().toString());
     }
     public static void setup(KeycloakSession session,SetupAuditService.AuditEvent event,String auditId) {
-        if(event.setupLinkId()==null)return;
+        // Withdrawal is audited while the already activated SSO connection keeps its lifecycle state.
+        if(event.setupLinkId()==null||event.eventType()==SetupAuditEventType.PROVISIONING_WITHDRAWN)return;
         new OutboxService(session).record(new IntegrationEvent(auditId,event.realmId(),event.organizationId(),event.setupLinkId(),
                 IntegrationEvent.Category.SETUP,setupStatus(event),0,0,Instant.now().getEpochSecond()));
     }

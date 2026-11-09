@@ -122,6 +122,13 @@ public class RealmWideScopeTest {
         assertTrue(f.access().lockUser(f.scope,"user").privileged());
     }
 
+    @Test public void lockedAccountStateReflectsNativeDisableEvenWithAnEnabledCachedModel() {
+        var f=new Fixture();
+        assertTrue(f.access().lockUser(f.scope,"user").enabled());
+        f.nativeEnabled=false;
+        assertFalse(f.access().lockUser(f.scope,"user").enabled());
+    }
+
     /** Keycloak joins every new account to the realm's default groups; role-free ones are nobody's ownership claim. */
     @Test public void roleFreeDefaultGroupsAreNotForeignOwnership() {
         var f=new Fixture();
@@ -220,9 +227,10 @@ public class RealmWideScopeTest {
             default->null;
         });
         final IdentityProviderStorageProvider providers=proxy(IdentityProviderStorageProvider.class,(name,args)->"getById".equals(name)?provider:null);
+        boolean nativeEnabled=true;
         final EntityManager em=proxy(EntityManager.class,(name,args)->{
             if(!"find".equals(name))return null;
-            var row=new UserEntity();row.setId("user");row.setRealmId("realm");return row;
+            var row=new UserEntity();row.setId("user");row.setRealmId("realm");row.setEnabled(nativeEnabled);return row;
         });
         final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->"getEntityManager".equals(name)?em:null);
         final KeycloakSession session=proxy(KeycloakSession.class,(name,args)->switch(name){

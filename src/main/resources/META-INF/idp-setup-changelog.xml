@@ -66,6 +66,7 @@
             <column name="MAINTENANCE_PLAN_JSON" type="CLOB"/>
             <column name="TARGET_UPDATE_REVISION" type="BIGINT"/>
             <column name="PROVISIONING_OFFERED" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="PROVISIONING_WITHDRAWN_AT" type="INT"/>
             <column name="PROVISIONING_SCOPES" type="VARCHAR(160)"/>
             <column name="PROVISIONING_TOKEN_DAYS" type="INT"/>
             <column name="PROVISIONING_CONNECTION_ID" type="VARCHAR(36)"/>

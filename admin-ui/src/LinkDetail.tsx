@@ -85,10 +85,12 @@ export function LinkDetail({
       {link.purpose !== "PROVISION" && <Row term="Tests">
         {link.requireTwoSuccessfulTests ? "Two tests required" : "Optional tests"}
       </Row>}
-      {link.provisioningOffered && (
+      {(link.provisioningOffered || link.provisioningEnabled || link.provisioningWithdrawn) && (
         <Row term="Provisioning">
-          {link.provisioningEnabled ? "Provisioning on" : "Provisioning offered"}
-          {link.provisioningScopes?.some((scope) => scope.endsWith(":groups")) ? " · users and groups" : " · users"}
+          {link.provisioningWithdrawn ? "Provisioning offer withdrawn" : <>
+            {link.provisioningEnabled ? "Provisioning was set up" : "Provisioning offered"}
+            {link.provisioningScopes?.some((scope) => scope.endsWith(":groups")) ? " · users and groups" : " · users"}
+          </>}
         </Row>
       )}
       <Row term="Connection">

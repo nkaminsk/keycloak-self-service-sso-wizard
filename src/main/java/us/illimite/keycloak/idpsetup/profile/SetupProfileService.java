@@ -150,6 +150,15 @@ public final class SetupProfileService {
             if (!policy.hash().equals(frozen.getPolicyHash())) throw new IllegalStateException("Profile integrity check failed");
         }
         requireSupportedPolicy(policy);
+        if (purpose == SetupLinkPurpose.ROTATE_CREDENTIALS && profileId == null && reference != null
+                && protocols != null && protocols.size() == 1) {
+            SetupPolicy.Protocol targetProtocol = protocols.iterator().next();
+            if (!policy.allowedProviderIds().contains("generic-" + targetProtocol.name())) {
+                policy = policy.forCredentialRotation(targetProtocol);
+                resolvedId = null;
+                resolvedRevision = 1;
+            }
+        }
         policy = policy.withCompletionDefaults(completionDefaults());
         validateAssets(policy);
         // Removed global origins suppress public navigation; publication/issuance never introduces new origins.

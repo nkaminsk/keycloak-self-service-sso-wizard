@@ -294,11 +294,12 @@ public final class ProvisioningService {
         if(connection==null)throw new ProvisioningException("not_found");
         requireConnection(scope,connection);
         if("RECOVERY_REQUIRED".equals(connection.state))throw new ProvisioningException("provisioning_recovery_required");
+        if(!("ACTIVE".equals(connection.state)||(!write&&"DRAFT".equals(connection.state))))
+            throw new ProvisioningException("connection_inactive");
         if(!nativeAccess.bindingPresent(connection)){
             connection.state="RECOVERY_REQUIRED";connection.stateChangedAt=java.time.Instant.now().getEpochSecond();store.flush();
             throw new ProvisioningException("provisioning_recovery_required");
         }
-        if(!("ACTIVE".equals(connection.state)||(!write&&"DRAFT".equals(connection.state))))throw new ProvisioningException("connection_inactive");
         nativeAccess.requireOrganization(scope);return connection;
     }
     private static void requireFeature(ProvisioningConnectionEntity connection,String kind){if(("USER".equals(kind)&&!connection.usersAllowed())||("GROUP".equals(kind)&&!connection.groupsAllowed()))throw new ProvisioningException("feature_disabled");}

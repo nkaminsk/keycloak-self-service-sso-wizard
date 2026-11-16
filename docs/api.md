@@ -44,6 +44,8 @@ An update request supplies `targetIdentityProviderId`, the immutable provider ID
 
 For updates, omit `organizationId` and `organizationIds`: the link inherits every organization already attached to the connection. The connection also determines the protocol, so `allowedProviderTypes` is unnecessary.
 
+Credential-only links inherit the default profile's lifetime and sign-in test requirements. If that default covers a different protocol, the link uses credential rotation rules for the target connection. An explicitly selected profile must support the target protocol.
+
 Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
 ## Optional settings

@@ -585,7 +585,7 @@ public class IdpSetupE2EIT {
     }
 
     @Test
-    public void provisioningOnlyUsesExistingOidcWithSamlDefaultProfile() {
+    public void existingOidcUpdatesUseTheTargetProtocolWithSamlDefaultProfile() {
         String alias = "provisioning-only-oidc-e2e";
         assertStatus(201, rest.postJson("/admin/realms/" + REALM + "/identity-provider/instances", token,
                 Rest.json(Map.of("alias", alias, "providerId", "oidc", "enabled", true,
@@ -595,7 +595,7 @@ public class IdpSetupE2EIT {
         var generic = us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic();
         var policy = new us.illimite.keycloak.idpsetup.profile.SetupPolicy(generic.schemaVersion(),
                 Set.of(us.illimite.keycloak.idpsetup.profile.SetupPolicy.Protocol.saml), Set.of("generic-saml"),
-                generic.allowedOidcAuthMethods(), generic.defaultTtlSeconds(), generic.maxTtlSeconds(), true,
+                Set.of(), 3600, 7200, true,
                 generic.allowDraftCorrections(), generic.mappings(), generic.branding(), generic.completion(),
                 generic.maintenanceCapabilities(), generic.domains());
         JsonNode profile = requireJson(201, rest.postJson(profiles, token,
@@ -608,6 +608,18 @@ public class IdpSetupE2EIT {
         configured.put("defaultProfileRevision", profile.path("revision").asInt());
         try {
             assertStatus(204, rest.putJson(settingsPath, token, configured.toString()), "set SAML-only default");
+            String rotationRequest = Rest.json(Map.of("purpose", "ROTATE_CREDENTIALS",
+                    "targetIdentityProviderId", providerId, "expirationSeconds", 3600));
+            JsonNode rotation = requireJson(201, rest.postJson(ADMIN_LINKS, token, rotationRequest), "issue an OIDC credential-only link");
+            JsonNode rotationContext = requireJson(200, publicGet(rotation.path("ticket").asText(), ""), "open the OIDC credential-only link");
+            assertEquals("oidc", rotationContext.path("allowedProviderTypes").get(0).asText());
+            assertTrue(rotationContext.path("requireTwoSuccessfulTests").asBoolean());
+            assertStatus(400, rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of("purpose", "ROTATE_CREDENTIALS",
+                    "targetIdentityProviderId", providerId, "expirationSeconds", 7201))), "retain the default lifetime limit");
+            assertStatus(400, rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of("purpose", "ROTATE_CREDENTIALS",
+                    "targetIdentityProviderId", providerId, "profileId", profile.path("id").asText()))),
+                    "an explicitly selected profile must support the target");
+
             String request = Rest.json(Map.of("purpose", "PROVISION", "targetIdentityProviderId", providerId,
                     "expirationSeconds", 3600, "provisioning", Map.of("scopes", ALL_SCOPES)));
             JsonNode stale = requireJson(201, rest.postJson(ADMIN_LINKS, token, request), "issue before a native update");

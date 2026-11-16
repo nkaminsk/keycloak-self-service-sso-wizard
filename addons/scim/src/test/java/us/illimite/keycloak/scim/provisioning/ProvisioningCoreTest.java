@@ -46,6 +46,14 @@ public class ProvisioningCoreTest {
         store.connection.state="DISABLED";
         assertThrows(ProvisioningException.class,()->credentials.authenticate("realm",first.secret()));
     }
+    @Test public void nativeBindingDriftDoesNotReopenADisabledConnection() {
+        store.connection.state="DISABLED";
+        nativeUsers.bindingsPresent=false;
+        assertEquals("connection_inactive",
+                assertThrows(ProvisioningException.class,()->credentials().issue(scope,2000)).getMessage());
+        assertEquals("DISABLED",store.connection.state);
+        assertTrue(store.credentials.isEmpty());
+    }
     @Test public void verifiedOAuthClientResolvesOnlyPinnedActiveScope() {
         var resolver=new ProvisioningOAuthBindingService(store,nativeUsers);
         store.connection.clientId="native-client-id";

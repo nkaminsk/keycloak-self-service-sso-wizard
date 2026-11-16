@@ -189,6 +189,8 @@ public class IdentityProviderSetupService {
                     || request.getAllowedProviderTypes() == null
                     || request.getAllowedProviderTypes().isEmpty() ? null
                     : request.getAllowedProviderTypes().stream().map(SetupPolicy.Protocol::valueOf).collect(Collectors.toSet());
+            if (purpose == SetupLinkPurpose.ROTATE_CREDENTIALS && requestedProtocols == null)
+                requestedProtocols = Set.of(SetupPolicy.Protocol.valueOf(link.getAllowedProviderTypes().get(0)));
             EffectiveSetupPolicy effective = new SetupProfileService(session, realm).resolveOrganizations(actor,
                     link.getOrganizationIds(), request.getProfileId(), request.getProfileRevision(),
                     requestedProtocols, request.getExpirationSeconds() == null

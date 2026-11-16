@@ -210,6 +210,16 @@ public record SetupPolicy(int schemaVersion, Set<Protocol> allowedProtocols,
                 allowDraftCorrections, mappings, branding, completion, maintenanceCapabilities, domains, additionalMappings);
     }
 
+    /** A protocol-specific default can still supply invitation limits and presentation to credential rotation. */
+    SetupPolicy forCredentialRotation(Protocol target) {
+        SetupPolicy fallback = generic();
+        Set<OidcAuthMethod> methods = allowedOidcAuthMethods.isEmpty()
+                ? fallback.allowedOidcAuthMethods() : allowedOidcAuthMethods;
+        return new SetupPolicy(fallback.schemaVersion(), Set.of(target), Set.of("generic-" + target.name()), methods,
+                defaultTtlSeconds, maxTtlSeconds, requireTwoSuccessfulTests, allowDraftCorrections,
+                fallback.mappings(), branding, completion, Set.of(), domains);
+    }
+
     public SetupPolicy withCompletionDefaults(Completion defaults) {
         return new SetupPolicy(schemaVersion, allowedProtocols, allowedProviderIds, allowedOidcAuthMethods,
                 defaultTtlSeconds, maxTtlSeconds, requireTwoSuccessfulTests, allowDraftCorrections, mappings,

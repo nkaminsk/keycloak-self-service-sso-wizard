@@ -10,7 +10,7 @@ npm run verify --prefix addons/scim/admin-ui
 mvn -f addons/scim/pom.xml package
 ```
 
-For a standalone installation, place `addons/scim/target/keycloak-scim-provisioning-1.0.0-SNAPSHOT.jar` in Keycloak's `providers/` directory and run `KC_IDP_SETUP_PROVISIONING_ENABLED=true kc.sh build`. Set the flag again when starting Keycloak. Choose one artifact per server: the standalone JAR for provisioning by itself or the SSO extension JAR for setup links with provisioning. Both artifacts register the same SCIM providers.
+For a standalone installation, place `addons/scim/target/keycloak-scim-provisioning-1.0.0.jar` in Keycloak's `providers/` directory and run `KC_IDP_SETUP_PROVISIONING_ENABLED=true kc.sh build`. Set the flag again when starting Keycloak. Choose one artifact per server: the standalone JAR for provisioning by itself or the SSO extension JAR for setup links with provisioning. Both artifacts register the same SCIM providers.
 
 A reproducible independent container image uses only the add-on JAR:
 

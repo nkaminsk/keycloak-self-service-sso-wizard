@@ -211,6 +211,6 @@ it("explains instead of offering provisioning twice to the same connection", asy
     organizations={organizations} provisioningAvailable onCreated={vi.fn()} onClose={vi.fn()} />);
   await user.selectOptions(screen.getByRole("combobox", { name: "Allowed updates" }), "PROVISION");
   await user.click(screen.getByRole("button", { name: "Create" }));
-  expect((await screen.findAllByText(/Provisioning is already on for this connection/)).length).toBeGreaterThan(0);
+  expect(await screen.findByRole("link", { name: /already has a provisioning record/i })).toBeVisible();
   expect(api.createLink).not.toHaveBeenCalled();
 });

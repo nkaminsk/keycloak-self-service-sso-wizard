@@ -73,7 +73,7 @@ const topics: {
           </div>
           <div>
             <dt>Organization</dt>
-            <dd>A customer, such as Acme. Optional when realm links are available.</dd>
+            <dd>A customer, such as Northstar. Optional when realm links are available.</dd>
           </div>
           <div>
             <dt>Connection</dt>
@@ -181,7 +181,7 @@ const topics: {
     title: "OIDC setup",
     description: "Register an application, supply its configuration, map claims and test sign-in.",
     content: <>
-      <p>Open the invitation and choose <strong>Custom OIDC</strong>. You need access to the customer's identity-provider administration and an account there for testing. Screenshots use local demo addresses; use your own provider's URLs.</p>
+      <p>Open the invitation and choose <strong>Custom OIDC</strong>. You need access to the customer's identity-provider administration and an account there for testing. Screenshots use example HTTPS addresses; use your own provider's URLs.</p>
       <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
       <h2>1. Create application</h2>
       <p>Create a confidential OpenID Connect application at your provider. Copy the exact <strong>Redirect URI / callback URL</strong> shown here into its allowed callbacks. Use Authorization Code; Keycloak exchanges the code on the server.</p>
@@ -203,7 +203,7 @@ const topics: {
     title: "SAML setup",
     description: "Register the ACS and Audience URI, import metadata, map attributes and test sign-in.",
     content: <>
-      <p>Open the invitation and choose <strong>Custom SAML</strong>. You need access to the customer's SAML provider administration and an account there for testing. Screenshots use local demo addresses.</p>
+      <p>Open the invitation and choose <strong>Custom SAML</strong>. You need access to the customer's SAML provider administration and an account there for testing. Screenshots use example HTTPS addresses; use your own provider's URLs.</p>
       <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
       <h2>1. Create application</h2>
       <p>Register a SAML application at your provider. Copy both the <strong>Assertion consumer service (ACS) URL</strong> and <strong>SP entity ID / Audience URI</strong> exactly as shown.</p>

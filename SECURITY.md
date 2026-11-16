@@ -2,44 +2,33 @@
 
 ## Supported baseline
 
-This extension targets Keycloak 26.8.2. Its private SPI use requires explicit qualification of host upgrades. The repository's HTTP endpoints, passwords and private-network exceptions for browser fixtures are synthetic local test configuration.
+The extension is qualified on Keycloak **26.8.2**. It uses private Keycloak SPIs, so qualify the intended host build and deployment topology before upgrading. Follow the [installation requirements](docs/installation.md) for HTTPS, trusted proxy headers, shared rate-limit keys and the realm's first broker login flow. Keep development mode off outside local testing.
+
+Apply host security fixes through your Keycloak distribution and follow [Keycloak's security advisories](https://github.com/keycloak/keycloak/security/advisories) for the version and features you deploy.
 
 ## Reporting
 
-Report vulnerabilities privately to the repository maintainers. Include the affected revision, attacker permissions, configuration prerequisites, reproduction steps and impact. Do not put live invitation URLs, tokens, client secrets, signing keys or customer data in issues or screenshots.
-
-## Host dependency advisories
-
-Use Keycloak 26.8.2 for its organization-login and SAML-brokering security fixes. Replacing only this extension JAR does not patch an older Keycloak server.
-
-The Keycloak 26.8.2 image contains these dependencies, checked on November 5, 2026. They are provided by the host and are not bundled into this extension JAR.
-
-| Dependency | Advisory and condition | Action |
-| --- | --- | --- |
-| OpenTelemetry API 1.62.0 | [CVE-2026-118259](https://github.com/advisories/GHSA-ccrj-gw8r-854m): crafted `tracestate` parsing can consume excessive CPU when trace-context extraction is enabled. | Keep tracing disabled on this baseline, or qualify a host release containing OpenTelemetry 1.67.0 or later. |
-| Guava 33.6.0-jre | [CVE-2026-102554](https://github.com/advisories/GHSA-xxph-c9ww-hj94): native Java deserialization of affected collections can allocate excessive memory. No extension path deserializes Java objects from recipient input. | Qualify a host release containing Guava 33.7.2 or later; do not accept untrusted Java-serialized objects. |
-
-Keep host libraries under Keycloak's dependency management. Replacing them through the extension JAR can create incompatible classpaths. Baseline test results do not certify every host feature or deployment configuration.
+Report suspected vulnerabilities privately to the repository maintainers. Include the extension revision, Keycloak version, relevant configuration, permissions required, and impact. Use synthetic data in reproduction steps. Keep live invitation URLs, bearer tokens, client secrets, signing keys and customer data out of issues and screenshots.
 
 ## Security boundaries
 
-- Native Keycloak permissions bound an issuer to authorized realms, organizations and existing connections. Shared-connection updates require authority over every association.
-- Organization authority lets an issuer invite new connections. Changing an existing connection's trust material or organization associations also requires native `manage-identity-providers`, unless a setup link created that connection (`kc.setup.delegated-updates=true`). The extension must never let an issuer change a native connection they could not change natively.
-- Invitation URLs are temporary bearer capabilities. The recipient receives setup authority for that invitation, not general administrator access. Revocation, expiry and target/configuration drift must fail closed. An update invitation's holder chooses the trust anchor for every user already linked to that connection, so treat it as administrator access to that connection.
-- Setup sessions, CSRF validation and proof freshness protect state changes. Required two-test confirmation cannot be bypassed by acknowledging an untested risk, and update links never accept that acknowledgement.
-- New customer-controlled connections inherit the realm's default first broker login flow. Creation and activation are refused while that flow links existing accounts without verification (`idp-auto-link`). Organization connections are hidden from the login page until their organization is known, and issuer-chosen button names reject control and invisible formatting characters.
-- Draft admission and backchannel pinning depend on this extension's replacements for the native `oidc` and `saml` broker factories. If another provider outranks them, draft creation and activation fail closed.
-- Outbound calls to customer-controlled endpoints have per-connection and per-invitation concurrency limits inside a finite JVM-wide budget. A single connection cannot consume more than its limit; aggregate load can exhaust the shared budget.
-- Setup sessions have a renewable idle timeout, capped by invitation expiry. The original invitation can restart an inactive, unfinished setup; restart rotates session secrets and discards its hidden draft and test proofs. It cannot replace an active session in another browser or reopen a terminal invitation.
-- Sign-ins through invitation-owned draft providers compare identities without creating or linking application user accounts. The dedicated public test client uses PKCE and a redirect-only default browser flow; other native authentication routes remain governed by Keycloak's realm policies.
-- Returned-claim previews are bounded, redacted invitation-session readbacks of native verified material. Each run's preview expires after 900 seconds and is removed with its proof on reset or completion. Previews are separate from equality proofs, activity records and notifications, and cannot affect authentication or activation decisions.
-- Provider metadata, endpoints, protocol responses and claim values are untrusted. Network address validation/pinning, TLS verification, bounded parsing and protocol trust checks must hold across import, draft correction and activation.
-- Client credentials and notification signing material must not appear in recipient readbacks, diagnostic events or public screenshots. Completion links are explicit user-clicked destinations, not protocol callbacks.
+- **Issuers.** The admin API and panel use Keycloak authentication and authorization. Delegated issuers need the `manage-idp-setup-links` realm role and native management permission for the organizations they manage. Realm-wide links require platform authority and deployment policy to permit them.
+- **Live connections.** Changing trust material or adding organization associations needs native identity-provider management authority or the connection's `kc.setup.delegated-updates=true` marker. Setup-created connections receive this marker. Realm owners can explicitly opt connections in or out. Shared-connection changes require authority over every existing and requested organization association.
+- **Recipients.** Invitations are temporary bearer credentials that grant the authority needed for their purpose. Treat update invitations as control over the live connection's trust material, with consequences for accounts already linked to it. Revocation, expiry and relevant connection or configuration changes must stop further mutations.
+- **Sessions and activation.** Session cookies, CSRF validation and proof freshness protect mutations. The idle timeout is renewable within the invitation lifetime. Reopening a still-valid invitation after an unfinished session times out rotates session secrets and discards its draft and test proofs. It cannot replace another browser's active session or restart a terminal invitation. When configured, two sign-ins must confirm the same identity. Credential updates require a successful test even when two-test confirmation is off.
+- **Broker and account linking.** New setup-managed connections use the realm's default first broker login flow. Draft creation and activation refuse an enabled automatic existing-user linking step (`idp-auto-link`). The extension's replacement OIDC and SAML broker factories guard drafts and pin setup-managed backchannels. Draft creation and activation fail closed if those factories are outranked. Organization-scoped login buttons are hidden until Keycloak knows the organization. Issuer-supplied button names reject control and invisible formatting characters.
+- **Test sign-ins.** Draft-provider tests compare verified identities without creating or linking application accounts. The dedicated client uses PKCE and a redirect-only default browser flow. Bounded, redacted claim previews expire after 15 minutes and are cleared on reset or completion. They are informational and separate from activation proofs.
+- **Provider inputs.** Treat customer-controlled metadata, endpoints, protocol responses and claims as untrusted. Server-side metadata fetches and setup-managed OIDC backchannels require address validation and pinning, TLS verification and bounded responses. Outbound calls have per-connection or per-invitation limits and a finite per-JVM budget. Protocol trust checks must hold in tests and live sign-ins.
+- **Secrets and destinations.** Client credentials and notification signing material must stay out of recipient readbacks and diagnostics. Notification delivery requires an approved origin. Completion links are destinations the recipient explicitly clicks.
 
-## Scope
+## Optional SCIM
 
-Review the extension, its administrator/recipient UIs, build and test fixtures, and optional notification delivery. Native Keycloak authentication and authorization are trusted dependencies, but their integration and configuration are part of the review boundary. Advanced native organization/routing administration belongs to Keycloak.
+Provisioning is off by default. Offering it through a setup link requires native realm, identity-provider and user management authority. It is available for realm-wide and single-organization connections. Issuance rechecks the link and the active provider binding under lock. Each identity provider can have one provisioning connection reserving it at a time. An issuer can withdraw a pending provisioning offer after SSO activation while leaving SSO active.
 
-The current snapshot is tested with a fresh extension schema. Databases from earlier local snapshots have no supported upgrade path.
+The wizard shows the bearer token once. Credentials are scoped to the connection and permitted operations. Account adoption requires a matching subject already linked to the same identity provider. SCIM can disable an exclusively owned account. A Keycloak administrator must re-enable a disabled account before a directory retry can restore its provisioning access. Disabling the provisioning connection retires its credentials and removes only the access it granted. See [connection provisioning](docs/connection-provisioning.md).
 
-For optional SCIM, native provider and organization scope are checked under lock, and each provider can have one provisioning connection that reserves access. Disabling that connection retires its scoped credentials. SCIM may disable an exclusively owned account. A Keycloak administrator must re-enable an existing disabled account before SCIM can restore its access.
+## Review scope
+
+Review the extension's administrator and recipient surfaces, broker and native permission integrations, optional provisioning and notifications, and shipped artifacts and fixtures. Report boundary failures with the actor's permissions, reachable operation and affected realm, organization or connection. Native authentication, authorization, organization routing and deployment settings remain Keycloak responsibilities. Assess how the extension integrates with them.
+
+The development snapshot is qualified with a fresh extension schema. Earlier local snapshot schemas are outside the supported upgrade path.

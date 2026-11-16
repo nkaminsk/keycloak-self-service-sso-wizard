@@ -19,6 +19,7 @@ test('served admin and wizard assets obey CSP and remain usable at mobile width'
       document.addEventListener('securitypolicyviolation', event => window.__idpCspReports.push({
         directive: event.effectiveDirective, blocked: event.blockedURI,
         target: event.target?.nodeName, source: event.sourceFile,
+        line: event.lineNumber, column: event.columnNumber,
       }));
     });
     p.on('pageerror', error => pageErrors.push(error.message));
@@ -77,11 +78,16 @@ test('served admin and wizard assets obey CSP and remain usable at mobile width'
   } finally { await context.close(); }
   expect(pageErrors).toEqual([]);
   const webkitStyleError = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.";
-  // This pinned WebKit reports a CSP violation when it creates a select's internal style.
+  // This pinned WebKit can report the same native select violation on the document
+  // when the select is detached. Require a select report from the same call site.
+  const selectReports = violations.filter(event => event.target === 'SELECT');
   if (pinnedWebKit && errors.length > 0 && errors.every(error => error === webkitStyleError)
       && errors.length === violations.length && violations.every(event =>
-        event.directive === 'style-src-attr' && event.blocked === 'inline' && event.target === 'SELECT'
-        && event.source.startsWith(f.base + '/') && /\/idp-setup\/assets\/[^/]+\.js$/.test(event.source))) {
+        event.directive === 'style-src-attr' && event.blocked === 'inline'
+        && event.source.startsWith(f.base + '/') && /\/idp-setup\/assets\/[^/]+\.js$/.test(event.source)
+        && (event.target === 'SELECT' || (event.target === '#document' && event.line > 0 && event.column > 0
+          && selectReports.some(select => select.source === event.source
+            && select.line === event.line && select.column === event.column))))) {
     const issue = 'https://github.com/microsoft/playwright/issues/43416';
     await testInfo.attach('webkit-upstream-csp.json', { contentType: 'application/json',
       body: Buffer.from(JSON.stringify({ playwrightVersion, webkit: browser.version(), issue, errors, violations }, null, 2)) });

@@ -46,17 +46,17 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
       });
     return () => { active = false; };
   }, [api, context, query.realmId, query.organizationId, query.realmOnly, search, first, refreshKey, revision, onDenied]);
-  const disableProvisioning = async (realmApi: AdminApi, realmId: string, connectionId: string) => {
+  const disableProvisioning = async (realmApi: AdminApi, realmId: string, connectionId: string, directoryId?: string | null) => {
     setDisabling(true);
     setProvisioningNotice(undefined);
     try {
-      await realmApi.disableProvisioning(connectionId);
+      await realmApi.disableProvisioning(connectionId, directoryId);
       setProvisioningNotice({ realmId, variant: "success", message: "Provisioning disabled." });
-      setResult(previous => previous?.api === api && previous.context === context ? undefined : previous);
-      setRevision(value => value + 1);
     } catch (reason) {
       setProvisioningNotice({ realmId, variant: "danger", message: safeAdminError(reason, "Could not disable provisioning.") });
     } finally {
+      setResult(previous => previous?.api === api && previous.context === context ? undefined : previous);
+      setRevision(value => value + 1);
       setDisabling(false);
     }
   };
@@ -94,7 +94,7 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
               <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>Update links are unavailable for this connection's permissions or settings. Shared updates require permission for every organization.</ContextHelp></span>}
               {item.organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="link" onClick={() => { setNotice(undefined); setAdding(item); }}>Add organizations</Button>}
               {provisioning?.disableAction && provisioningApi && realm.id === query.realmId &&
-                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id)}>{provisioning.disableAction}</Button>}
+                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id, connection.provisioningConnectionId)}>{provisioning.disableAction}</Button>}
             </div></td>
           </tr>;
         })}</tbody>

@@ -23,6 +23,24 @@ const json = (value: unknown, status = 200) =>
 describe("plugin administration API", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("continues disabling the same connection until the server reports completion", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ state: "DISABLING", connectionId: "original" }, 202))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetcher);
+    await new AdminApi("https://host", "tenant", keycloak).disableProvisioning("provider/id");
+    const path = "https://host/admin/realms/tenant/idp-setup-links/connections/provider%2Fid/provisioning/disable";
+    expect(fetcher.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      [path, "POST"], [path + "?provisioningConnectionId=original", "POST"]]);
+  });
+
+  it("pins the initial disable to the displayed directory and rejects an unexpected replacement", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ state: "DISABLING", connectionId: "replacement" }, 202));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(new AdminApi("https://host", "tenant", keycloak).disableProvisioning("provider", "original")).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toBe("https://host/admin/realms/tenant/idp-setup-links/connections/provider/provisioning/disable?provisioningConnectionId=original");
+  });
+
   it("loads outbox health only for the encoded organization scope", async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ pending: 2 }));
     vi.stubGlobal("fetch", fetchMock);

@@ -121,16 +121,21 @@ test(`imported ${binding} SAML draft supports UI KEEP, required-mapper correctio
       <KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data>
         <X509Certificate>${f.saml.signingCertificates[0]}</X509Certificate>
       </X509Data></KeyInfo></KeyDescriptor>
-      <SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:${binding}" Location="${f.saml.singleSignOnServiceUrl}"/>
+      ${binding === 'HTTP-POST' ? `<SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${f.saml.singleSignOnServiceUrl}"/>` : ''}
       <NameIDFormat>${persistent}</NameIDFormat>
       <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:${binding}" Location="${f.saml.singleSignOnServiceUrl}"/>
     </IDPSSODescriptor>
   </EntityDescriptor>`);
+  await page.getByTestId('advanced-settings').click();
+  await page.getByTestId('slo-url').fill(f.saml.singleSignOnServiceUrl);
   await page.getByTestId('next').click();
   const createdResponse = page.waitForResponse(r => r.url().endsWith('/session/draft') && r.request().method() === 'POST');
   await page.getByTestId('next').click();
   const created = await createdResponse;
   expect(created.status()).toBe(200);
+  const submitted = created.request().postDataJSON().saml;
+  expect(submitted.singleLogoutServiceUrl).toBe(f.saml.singleSignOnServiceUrl);
+  expect(submitted.metadataXml.includes('<SingleLogoutService')).toBe(binding === 'HTTP-POST');
   await f.pin('saml', (await created.json()).redirectUri);
   await expect(page.getByTestId('run-probe-1')).toBeVisible();
   const nativeBefore = (await f.providers()).find(provider => provider.config['kc.setup.link.id'] === link.id);

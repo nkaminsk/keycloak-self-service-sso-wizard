@@ -69,7 +69,7 @@ test('instance completion URLs save once, inherit per realm, and remain frozen o
   }
 });
 
-test('URL defaults preserve legacy writes, clear to inheritance, validate atomically, and permit profile overrides', async ({ f }) => {
+test('URL defaults preserve legacy writes, clear to inheritance, validate atomically, and permit profile overrides', { tag: '@server' }, async ({ f }) => {
   const original = await f.call(`${instance}/settings`);
   const path = `${f.links}/profiles`;
   const realmOriginal = await f.call(`${path}/settings`);

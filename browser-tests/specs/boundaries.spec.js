@@ -26,7 +26,7 @@ test('master and delegated panels preserve realm/organization boundaries', async
   } finally { await context.close(); }
 });
 
-test('excluded OAuth client scope denies every administrative operation despite user FGAP', async ({ f }) => {
+test('excluded OAuth client scope denies every administrative operation despite user FGAP', { tag: '@server' }, async ({ f }) => {
   const client = await f.client(f.realm, { clientId: 'restricted-client', protocol: 'openid-connect', enabled: true,
     publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: true, fullScopeAllowed: false,
     defaultClientScopes: ['kc-admin-api'], optionalClientScopes: [] });

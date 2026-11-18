@@ -61,7 +61,7 @@ final class ProvisioningManagementOperations {
         manager.required(authority,id,true);
         var request=StrictSetupRequest.read(input,1024,Version.class);
         var updated=manager.disable(authority,id,version(request.expectedVersion()));
-        event(authority,id,"DISABLED",updated.version());
+        event(authority,id,updated.state(),updated.version());
         return updated;
     }
     ProvisioningCredentialService.RevealedCredential issue(ManagementScope authority,String id,InputStream input) {

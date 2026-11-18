@@ -19,6 +19,10 @@ public interface ProvisioningNativeAccess {
     ProvisioningService.UserProfile userProfile(String userId);
     boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String userId,String ownedProviderId,String requiredSubject);
     void requireOwnedOrganizationGroup(ProvisioningScope scope,String groupId);
+    /** False only for confirmed native absence. Present objects with conflicting ownership reject teardown. */
+    boolean teardownGroupPresent(ProvisioningScope scope,String groupId);
+    boolean teardownUserPresent(ProvisioningScope scope,String userId,boolean membershipOwned,boolean checkRemainingGroups);
+    Set<String> groupMemberPage(ProvisioningScope scope,String groupId,int max);
     String groupName(ProvisioningScope scope,String groupId);
     default String createGroup(ProvisioningScope scope,String name){throw new ProvisioningException("groups_unsupported");}
     default void recreateGroup(ProvisioningScope scope,String id,String name){throw new ProvisioningException("groups_unsupported");}

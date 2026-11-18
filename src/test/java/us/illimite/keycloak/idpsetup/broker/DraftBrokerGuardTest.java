@@ -3,54 +3,73 @@ package us.illimite.keycloak.idpsetup.broker;
 import static org.junit.Assert.*;
 import java.lang.reflect.Proxy;
 import java.util.*;
+import jakarta.ws.rs.ForbiddenException;
 import org.junit.Test;
 import org.keycloak.models.*;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.broker.provider.UserAuthenticationIdentityProvider.AuthenticationCallback;
+import us.illimite.keycloak.idpsetup.auth.SetupProbeAuthenticatorFactory;
 import us.illimite.keycloak.idpsetup.client.SetupTestClient;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
+import us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest;
 
 public class DraftBrokerGuardTest {
+    @org.junit.BeforeClass public static void responseRuntime() { SetupIntegrationsResourceTest.responseRuntime(); }
+    @org.junit.AfterClass public static void restoreRuntime() { SetupIntegrationsResourceTest.restoreRuntime(); }
+
     @Test public void onlyCurrentProbeClientAndIssuedStateAreAdmittedWithoutConsuming() {
         var f = new Fixture();
         f.guard.require(f.auth);
         f.guard.require(f.auth);
         assertTrue(f.attempts.consume(f.state, f.scope).isPresent());
-        assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+        assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
     }
     @Test public void nativeAccountLinkingAndOrdinaryApplicationClientsAreDeniedBeforeCallback() {
         var f = new Fixture();
         f.clientId = "account-console";
-        assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+        assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
         f.clientId = SetupTestClient.CLIENT_ID;
         for (String note : List.of("LINKING_IDENTITY_PROVIDER", "kc_action_linking_identity_provider")) {
             f.notes.put(note, "true");
-            assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+            assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
             f.notes.clear();
         }
         f.authenticatedUser = proxy(UserModel.class, (m, a) -> null);
-        assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+        assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
     }
     @Test public void staleConfigurationExpiredCapabilityAndTerminalLinksFailClosed() {
         var f = new Fixture();
         f.provider.getConfig().put("tokenUrl", "https://changed.invalid");
-        assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+        assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
         final var expired = new Fixture(); expired.link.setExpiresAt(0);
-        assertThrows(RuntimeException.class, () -> expired.guard.require(expired.auth));
+        assertThrows(ForbiddenException.class, () -> expired.guard.require(expired.auth));
         final var revoked = new Fixture(); revoked.link.setStatus(IdentityProviderSetupStatus.REVOKED);
-        assertThrows(RuntimeException.class, () -> revoked.guard.require(revoked.auth));
+        assertThrows(ForbiddenException.class, () -> revoked.guard.require(revoked.auth));
     }
     @Test public void callbackAdmissionRejectsExistingFederatedUsers() {
         var f = new Fixture();
         var context = new BrokeredIdentityContext("subject", f.provider);
         context.setAuthenticationSession(f.auth);
         f.linked = true;
-        assertThrows(RuntimeException.class, () -> f.guard.requireUnlinked(context));
+        assertThrows(ForbiddenException.class, () -> f.guard.requireUnlinked(context));
         f.linked = false;
         f.guard.requireUnlinked(context);
+    }
+    @Test public void callbackRechecksRequiredProbeExecutionAfterFlowConfigurationChanges() {
+        var f = new Fixture();
+        var identity = new BrokeredIdentityContext("subject", f.provider);
+        identity.setAuthenticationSession(f.auth);
+        var callback = f.guard.wrap(proxy(AuthenticationCallback.class, (method, args) -> {
+            if (method.equals("getAndVerifyAuthenticationSession")) return f.auth;
+            throw new AssertionError("Unexpected callback: " + method);
+        }));
+        assertSame(f.auth, callback.getAndVerifyAuthenticationSession("native-state"));
+        f.probe.setRequirement(AuthenticationExecutionModel.Requirement.DISABLED);
+        assertThrows(ForbiddenException.class, () -> callback.authenticated(identity));
+        assertTrue(f.attempts.consume(f.state, f.scope).isPresent());
     }
     @Test public void nativeCallbackCannotProceedWithWrongRestoredClientOrExistingAccount() {
         var f = new Fixture();
@@ -61,13 +80,13 @@ public class DraftBrokerGuardTest {
         });
         var callback = f.guard.wrap(nativeCallback);
         f.clientId = "ordinary-application";
-        assertThrows(RuntimeException.class, () -> callback.getAndVerifyAuthenticationSession("native-state"));
+        assertThrows(ForbiddenException.class, () -> callback.getAndVerifyAuthenticationSession("native-state"));
         assertEquals(List.of("getAndVerifyAuthenticationSession"), delegated);
         f.clientId = SetupTestClient.CLIENT_ID;
         assertSame(f.auth, callback.getAndVerifyAuthenticationSession("native-state"));
         var identity = new BrokeredIdentityContext("subject", f.provider); identity.setAuthenticationSession(f.auth);
         f.linked = true;
-        assertThrows(RuntimeException.class, () -> callback.authenticated(identity));
+        assertThrows(ForbiddenException.class, () -> callback.authenticated(identity));
         assertFalse(delegated.contains("authenticated"));
         f.linked = false;
         callback.authenticated(identity);
@@ -78,13 +97,13 @@ public class DraftBrokerGuardTest {
         var f = new Fixture();
         var identity = new BrokeredIdentityContext("subject", f.provider); identity.setAuthenticationSession(f.auth);
         identity.setLegacyId("legacy-subject"); f.legacyLinked = true;
-        assertThrows(RuntimeException.class, () -> f.guard.requireUnlinked(identity));
+        assertThrows(ForbiddenException.class, () -> f.guard.requireUnlinked(identity));
         f.legacyLinked = false;
         f.guard.requireUnlinked(identity);
     }
     @Test public void retiredPrivateJwtCannotReuseAnAlreadyIssuedProbeAttempt() {
         var f = new Fixture("private_key_jwt");
-        assertThrows(RuntimeException.class, () -> f.guard.require(f.auth));
+        assertThrows(ForbiddenException.class, () -> f.guard.require(f.auth));
         assertTrue(f.attempts.consume(f.state, f.scope).isPresent());
     }
     private static final class Fixture {
@@ -96,8 +115,11 @@ public class DraftBrokerGuardTest {
         final Map<String, Map<String, String>> memory = new HashMap<>();
         final IdentityProviderModel provider = new IdentityProviderModel();
         final IdentityProviderSetupLink link = new IdentityProviderSetupLink();
+        final AuthenticationExecutionModel probe = new AuthenticationExecutionModel();
         final RealmModel realm = proxy(RealmModel.class, (m,a) -> switch (m) {
-            case "getId" -> "realm"; case "getFlowByAlias" -> flow(); default -> null;
+            case "getId" -> "realm"; case "getFlowByAlias" -> flow();
+            case "getAuthenticationExecutionsStream" -> java.util.stream.Stream.of(probe);
+            default -> null;
         });
         final ClientModel client = proxy(ClientModel.class, (m,a) -> m.equals("getClientId") ? clientId : null);
         final AuthenticationSessionModel auth = proxy(AuthenticationSessionModel.class, (m,a) -> switch(m) {
@@ -126,6 +148,8 @@ public class DraftBrokerGuardTest {
         final DraftBrokerGuard guard;
         Fixture() { this("client_secret_post"); }
         Fixture(String authenticationMethod) {
+            probe.setAuthenticator(SetupProbeAuthenticatorFactory.PROVIDER_ID);
+            probe.setRequirement(AuthenticationExecutionModel.Requirement.REQUIRED);
             provider.setAlias("draft"); provider.setInternalId("provider"); provider.setProviderId("oidc");
             provider.setEnabled(true); provider.setHideOnLogin(true); provider.setOrganizationIds(Set.of());
             provider.setFirstBrokerLoginFlowId("flow"); provider.setConfig(new HashMap<>());
@@ -140,7 +164,11 @@ public class DraftBrokerGuardTest {
             state = attempts.issue(scope,1);
             guard = new DraftBrokerGuard(session, provider, id -> link);
         }
-        AuthenticationFlowModel flow() { var f = new AuthenticationFlowModel(); f.setId("flow"); return f; }
+        AuthenticationFlowModel flow() {
+            var flow = new AuthenticationFlowModel();
+            flow.setId("flow"); flow.setProviderId("basic-flow"); flow.setTopLevel(true);
+            return flow;
+        }
     }
     private interface Invocation { Object invoke(String method, Object[] args); }
     private static <T> T proxy(Class<T> type, Invocation invocation) {

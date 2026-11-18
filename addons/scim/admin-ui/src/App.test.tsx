@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 vi.mock("./keycloak", () => ({ initKeycloak: vi.fn().mockResolvedValue({ token: "native-admin", updateToken: async () => false }) }));
@@ -24,4 +25,39 @@ it("keeps denied native authority separate from untrusted server messages", asyn
  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ error: "access_denied", errorDescription: "untrusted-secret" }), { status: 403 })));
  render(<App />); expect(await screen.findByText("You do not have permission for this action.")).toBeInTheDocument();
  expect(screen.queryByText("untrusted-secret")).not.toBeInTheDocument();
+});
+
+it.each(["Issue credential", "Rotate"])("keeps realm and organization selected until %s delivers its one-time secret", async action => {
+ const user = userEvent.setup();
+ (window as unknown as Record<string, unknown>).__SCIM_ADMIN_CONFIG__ = { serverBaseUrl: "https://host/auth", loginRealm: "master", clientId: "security-admin-console", multiRealm: true };
+ let deliver!: (response: Response) => void;
+ const pending = new Promise<Response>(resolve => { deliver = resolve; });
+ const credential = { id: "credential", expiresAt: 1800000000, revoked: false };
+ const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+   if (init.method === "POST") return pending;
+   const body = url.includes("/admin/realms?") ? [{ id: "master", realm: "master" }, { id: "tenant", realm: "tenant" }]
+     : url.endsWith("/access") ? { organizationsAvailable: true }
+     : url.includes("/organizations?") ? [{ id: "a", name: "Acme" }, { id: "b", name: "Beta" }]
+     : url.includes("/organizations/a/connections?") ? [{ id: "directory", state: "ACTIVE", version: 1 }]
+     : url.endsWith("/credentials") ? [credential] : [];
+   return Response.json(body);
+ });
+ vi.stubGlobal("fetch", fetcher);
+ render(<App />);
+ await user.click(await screen.findByRole("button", { name: "Manage connection directory" }));
+ const realm = screen.getByRole("combobox", { name: "Realm" });
+ const scope = screen.getByRole("combobox", { name: "Connections for" });
+ await user.click(await screen.findByRole("button", { name: action }));
+ expect(realm).toBeDisabled();
+ expect(scope).toBeDisabled();
+ expect(screen.getByRole("button", { name: "Refresh organizations" })).toBeDisabled();
+ await user.selectOptions(scope, "org:b"); await user.selectOptions(realm, "tenant");
+ expect(realm).toHaveValue("master"); expect(scope).toHaveValue("org:a");
+ await act(async () => deliver(Response.json({ ...credential, secret: "directory-secret" })));
+ expect(await screen.findByText("directory-secret")).toBeVisible();
+ expect(scope).toBeDisabled();
+ await user.click(screen.getByRole("button", { name: "I have saved the secret" }));
+ expect(scope).toBeEnabled(); expect(realm).toBeEnabled();
+ await user.selectOptions(scope, "org:b");
+ expect(screen.queryByText("directory-secret")).not.toBeInTheDocument();
 });

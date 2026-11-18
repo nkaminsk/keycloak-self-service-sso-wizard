@@ -65,7 +65,7 @@ public final class OutboundNetworkPolicy {
     }
 
     public ResolvedEndpoint validateHttpsEndpoint(String value) {
-        Parsed parsed = parse(value);
+        Parsed parsed = parse(value, developmentMode);
         Set<InetAddress> addresses = resolve(parsed.host());
         boolean exactHostAllowed = allowedHosts.contains(parsed.host());
 
@@ -84,7 +84,12 @@ public final class OutboundNetworkPolicy {
         return new ResolvedEndpoint(parsed.uri(), addresses);
     }
 
-    private Parsed parse(String value) {
+    /** Canonical URI for origin approval and persistence. DNS policy is enforced again at send time. */
+    public static URI normalizeEndpoint(String value, boolean developmentMode) {
+        return parse(value, developmentMode).uri();
+    }
+
+    private static Parsed parse(String value, boolean developmentMode) {
         if (value == null || value.isBlank() || value.length() > MAX_URL_LENGTH
                 || value.chars().anyMatch(character -> character > 127 || Character.isISOControl(character))) {
             throw new NetworkPolicyException("invalid_url");

@@ -34,4 +34,9 @@ public class ProvisioningScopesTest {
         assertFalse(ProvisioningScopes.allowsKind(readOnly,"GROUP"));
         assertTrue(ProvisioningScopes.allows(ProvisioningScopes.ALL,"DELETE","GROUP"));
     }
+
+    @Test public void rejectsNullScopeAlongsideAllowedScope() {
+        assertEquals("invalid_scopes", assertThrows(ProvisioningException.class,
+                () -> ProvisioningScopes.validate(java.util.Arrays.asList("get:users", null))).getMessage());
+    }
 }

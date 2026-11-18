@@ -7,6 +7,7 @@ import jakarta.persistence.LockModeType;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.*;
 import org.keycloak.models.jpa.entities.UserEntity;
+import org.keycloak.models.jpa.entities.UserGroupMembershipEntity;
 import org.keycloak.organization.OrganizationProvider;
 import org.keycloak.userprofile.*;
 import org.keycloak.events.admin.OperationType;
@@ -120,7 +121,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         // Native removeMember can delete the whole user if membership becomes MANAGED after this check.
         if(organizations.isManagedMember(org,user))throw new ProvisioningException("membership_conflict");
         var root=organizations.getOrganizationGroup(org);
-        if(!user.isMemberOf(root))return;
+        if(!hasDirectMembership(id,root.getId()))return;
         var context=session.getContext();
         var previous=context.getOrganization();
         if(previous==null)context.setOrganization(org);
@@ -131,7 +132,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
     @Override public void leaveGroup(ProvisioningScope scope,String userId,String groupId) {
         requireEvents();
         requireOwnedOrganizationGroup(scope,groupId);var user=user(userId);var group=session.groups().getGroupById(realm,groupId);
-        if(user.isMemberOf(group)){user.leaveGroup(group);event(scope,userId,groupId,OperationType.DELETE);}
+        if(hasDirectMembership(userId,groupId)){user.leaveGroup(group);event(scope,userId,groupId,OperationType.DELETE);}
     }
     @Override public void update(String id,ProvisioningService.UserProfile profile) {
         var nativeProfile=session.getProvider(UserProfileProvider.class).create(UserProfileContext.SCIM,attributes(profile),user(id));
@@ -181,6 +182,51 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
             ||!org.getId().equals(group.getOrganization().getId())||group.getId().equals(organizations.getOrganizationGroup(org).getId())
             ||grantsAuthority(group))throw new ProvisioningException("not_found");
     }
+    @Override public boolean teardownGroupPresent(ProvisioningScope scope, String id) {
+        requireRealm(scope);
+        var row = em.find(org.keycloak.models.jpa.entities.GroupEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (row == null && session.groups().getGroupById(realm, id) == null) return false;
+        if (row == null || !realm.getId().equals(row.getRealm())) throw new ProvisioningException("membership_conflict");
+        try {
+            requireOwnedOrganizationGroup(scope, id);
+        } catch (ProvisioningException conflict) {
+            throw new ProvisioningException("membership_conflict");
+        }
+        return true;
+    }
+    @Override public boolean teardownUserPresent(ProvisioningScope scope, String id, boolean membershipOwned, boolean checkRemainingGroups) {
+        requireRealm(scope);
+        var row = em.find(UserEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+        var user = session.users().getUserById(realm, id);
+        if (row == null && user == null) return false;
+        if (row == null || user == null || !realm.getId().equals(row.getRealmId()) || row.getFederationLink() != null)
+            throw new ProvisioningException("membership_conflict");
+        if (!scope.realmWide() && membershipOwned) {
+            var org = organization(scope);
+            if (!hasDirectMembership(id, organizations.getOrganizationGroup(org).getId()) || organizations.isManagedMember(org, user))
+                throw new ProvisioningException("membership_conflict");
+        }
+        if (checkRemainingGroups && hasDirectoryMembership(scope, id)) throw new ProvisioningException("membership_conflict");
+        return true;
+    }
+    /** UserModel.isMemberOf also traverses indirect memberships. Removal addresses one direct native edge. */
+    private boolean hasDirectMembership(String userId, String groupId) {
+        var user = em.getReference(UserEntity.class, userId);
+        return em.find(UserGroupMembershipEntity.class, new UserGroupMembershipEntity.Key(user, groupId),
+                LockModeType.PESSIMISTIC_WRITE) != null;
+    }
+    /** After group cleanup, a remaining non-default directory membership belongs to another owner. */
+    private boolean hasDirectoryMembership(ProvisioningScope scope, String userId) {
+        String groups = scope.realmWide()
+                ? "g.type=:realmGroup and not exists (select r.id from RealmEntity r join r.defaultGroupIds d where r.id=:realm and d=g.id)"
+                : "g.organization.id=:org and g.id<>:root";
+        var query = em.createQuery("select m.groupId from UserGroupMembershipEntity m, GroupEntity g"
+                + " where m.user.id=:user and m.groupId=g.id and g.realm=:realm and " + groups, String.class)
+                .setParameter("user", userId).setParameter("realm", scope.realmId());
+        if (scope.realmWide()) query.setParameter("realmGroup", GroupModel.Type.REALM.intValue());
+        else query.setParameter("org", scope.organizationId()).setParameter("root", organizations.getOrganizationGroup(organization(scope)).getId());
+        return !query.setMaxResults(1).getResultList().isEmpty();
+    }
     /** Top-level realm group names are unique; a SCIM request never takes over an existing group by name. */
     private void requireFreeRealmGroupName(String name,String ownId) {
         if(session.groups().getTopLevelGroupsStream(realm,name,true,0,10).anyMatch(group->!group.getId().equals(ownId)))
@@ -212,9 +258,13 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         return session.groups().getGroupById(realm,id).getName();
     }
     @Override public Set<String> groupMembers(ProvisioningScope scope,String id) {
-        requireOwnedOrganizationGroup(scope,id);
-        var members=session.users().getGroupMembersStream(realm,session.groups().getGroupById(realm,id),0,1001).map(UserModel::getId).collect(Collectors.toSet());
+        var members=groupMemberPage(scope,id,1001);
         if(members.size()>1000)throw new ProvisioningException("invalid_members");return members;
+    }
+    @Override public Set<String> groupMemberPage(ProvisioningScope scope,String id,int max) {
+        requireOwnedOrganizationGroup(scope,id);
+        return session.users().getGroupMembersStream(realm,session.groups().getGroupById(realm,id),0,max)
+                .map(UserModel::getId).collect(Collectors.toCollection(LinkedHashSet::new));
     }
     @Override public void joinGroup(ProvisioningScope scope,String userId,String groupId) {
         requireEvents();requireOwnedOrganizationGroup(scope,groupId);

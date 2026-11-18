@@ -38,6 +38,7 @@ public class ProvisioningDeactivationTransactionTest {
                 var row = em.find(ProvisioningConnectionEntity.class, "connection");
                 manager.disable(ManagementScope.owner("realm", "org", true), "connection", row.version);
             });
+            transaction(factory, em -> disable(em, nativeUsers));
             var nativeUser = nativeUsers.users.values().iterator().next();
             assertTrue(nativeUser.enabled); assertTrue(nativeUser.privileged);
             assertEquals(Set.of("foreign"), nativeUser.organizations); assertTrue(nativeUser.groups.isEmpty());
@@ -50,7 +51,7 @@ public class ProvisioningDeactivationTransactionTest {
         });
     }
 
-    @Test public void failedOwnershipPreflightRetainsStateAndAllowsUnconflictedScopedDeprovisioning() {
+    @Test public void failedOwnershipCheckRetainsFenceAndCanResumeAfterReconciliation() {
         database(factory -> {
             var nativeUsers = new ProvisioningCoreTest.Native();
             String[] healthy = new String[1];
@@ -61,61 +62,108 @@ public class ProvisioningDeactivationTransactionTest {
                 nativeUsers.users.get(user.nativeId()).groups.add("foreign-group");
                 healthy[0] = service.createUser(SCOPE, "healthy", new ProvisioningService.UserProfile("b", null, null, null)).id();
             });
+            transaction(factory, em -> disable(em, nativeUsers));
             assertRejectedDisable(factory, nativeUsers, "membership_conflict", 2);
-            assertEquals(Set.of("foreign-group"), nativeUsers.users.values().iterator().next().groups);
-            transaction(factory, em -> {
-                var resource = em.find(ProvisionedResourceEntity.class, healthy[0]);
-                new ProvisioningService(new JpaProvisioningStore(em), nativeUsers)
-                        .setActive(SCOPE, resource.id, false, resource.version);
-            });
-            transaction(factory, em -> {
-                assertRetainedOwnership(em, 2, 1);
-                assertEquals("ACTIVE", em.find(ProvisioningConnectionEntity.class, "connection").state);
-                assertFalse(em.find(ProvisionedResourceEntity.class, healthy[0]).active);
-            });
-            assertEquals(Set.of("org"), nativeUsers.users.values().iterator().next().organizations);
-            assertEquals(Set.of("foreign-group"), nativeUsers.users.values().iterator().next().groups);
-            assertEquals(1, nativeUsers.users.values().stream().filter(user -> user.organizations.isEmpty()).count());
-            assertTrue(nativeUsers.users.values().stream().allMatch(user -> user.enabled));
-            assertEquals(2, nativeUsers.users.size());
-        });
-    }
-
-    @Test public void oversizedDisableRetainsStateAndCanRetryAfterCommittedScopedDeprovisioning() {
-        database(factory -> {
-            var nativeUsers = new ProvisioningCoreTest.Native();
-            String[] first = new String[1];
-            transaction(factory, em -> {
-                em.persist(connection());
-                var service = new ProvisioningService(new JpaProvisioningStore(em), nativeUsers);
-                for (int i = 0; i < 1001; i++) {
-                    var user = service.createUser(SCOPE, "user-" + i,
-                            new ProvisioningService.UserProfile("user-" + i, null, null, null));
-                    if (i == 0) first[0] = user.id();
-                }
-            });
-            assertRejectedDisable(factory, nativeUsers, "deactivation_work_limit", 1001);
-            assertTrue(nativeUsers.users.values().stream().allMatch(user -> user.groups.isEmpty()));
-            transaction(factory, em -> {
-                var resource = em.find(ProvisionedResourceEntity.class, first[0]);
-                new ProvisioningService(new JpaProvisioningStore(em), nativeUsers)
-                        .setActive(SCOPE, resource.id, false, resource.version);
-            });
-            transaction(factory, em -> {
-                assertEquals("ACTIVE", em.find(ProvisioningConnectionEntity.class, "connection").state);
-                assertRetainedOwnership(em, 1001, 1000);
-                var resource = em.find(ProvisionedResourceEntity.class, first[0]);
-                assertFalse(resource.active);
-                assertEquals(Set.of(), nativeUsers.users.get(resource.nativeId).organizations);
-            });
-            assertEquals(1000, nativeUsers.users.values().stream().filter(user -> user.organizations.equals(Set.of("org"))).count());
+            nativeUsers.users.values().iterator().next().groups.clear();
             transaction(factory, em -> disable(em, nativeUsers));
             transaction(factory, em -> {
                 assertEquals("DISABLED", em.find(ProvisioningConnectionEntity.class, "connection").state);
-                assertRetainedOwnership(em, 1001, 0);
+                assertRetainedOwnership(em, 2, 0);
+                assertFalse(em.find(ProvisionedResourceEntity.class, healthy[0]).active);
             });
-            assertEquals(1001, nativeUsers.users.size());
-            assertTrue(nativeUsers.users.values().stream().allMatch(user -> user.enabled && user.organizations.isEmpty() && user.groups.isEmpty()));
+            assertTrue(nativeUsers.users.values().stream().allMatch(user -> user.enabled && user.organizations.isEmpty()));
+        });
+    }
+
+    @Test public void ownerCanFinishCreateOnlyDirectoryInSeparateBoundedTransactions() {
+        database(factory -> {
+            var nativeUsers = new ProvisioningCoreTest.Native();
+            var owner = ManagementScope.owner("realm", "org", true);
+            var directory = ProvisioningAdmissionConcurrencyTest.tx(factory, em -> {
+                var provider = new ProvisioningOwnershipTest.Provider();
+                provider.internalId = "provider"; provider.realmId = "realm"; provider.enabled = true; em.persist(provider);
+                var org = new ProvisioningAdmissionTest.OrganizationRow();
+                org.id = "org"; org.realmId = "realm"; em.persist(org);
+                var manager = new ProvisioningConnectionManager(new JpaManagementStore(em));
+                var draft = manager.create(new ManagementScope("realm", "org", "provider"), "org", null, false, Set.of("post:users"));
+                manager.activate(owner, draft.id(), draft.version());
+                return new ProvisioningScope("realm", "org", draft.id());
+            });
+            var clock = java.time.Clock.systemUTC();
+            var token = ProvisioningAdmissionConcurrencyTest.tx(factory, em -> {
+                var store = new JpaProvisioningStore(em);
+                var service = new ProvisioningService(store, nativeUsers);
+                for (int i = 0; i < 1001; i++)
+                    service.createUser(directory, "user-" + i, new ProvisioningService.UserProfile("user-" + i, null, null, null));
+                return new ProvisioningCredentialService(store, nativeUsers, clock)
+                        .issue(directory, clock.instant().getEpochSecond() + 3600).secret();
+            });
+            transaction(factory, em -> disable(em, nativeUsers, directory.connectionId()));
+            transaction(factory, em -> {
+                var row = em.find(ProvisioningConnectionEntity.class, directory.connectionId());
+                assertEquals("DISABLING", row.state);
+                assertRetainedOwnership(em, 1001, 1001);
+                assertTrue(em.createQuery("from ProvisioningCredentialEntity", ProvisioningCredentialEntity.class).getSingleResult().revoked);
+                assertFalse(JpaManagementStore.reservations(em, "realm", "provider", null).getResultList().isEmpty());
+                var store = new JpaProvisioningStore(em);
+                assertThrows(ProvisioningException.class, () -> new ProvisioningCredentialService(store, nativeUsers, clock)
+                        .authenticate("realm", token));
+                assertThrows(ProvisioningException.class, () -> new ProvisioningService(store, nativeUsers).createUser(directory,
+                        "late", new ProvisioningService.UserProfile("late", null, null, null)));
+                var manager = new ProvisioningConnectionManager(new JpaManagementStore(em));
+                assertEquals("provisioning_disabled", assertThrows(ManagementException.class,
+                        () -> manager.activate(owner, directory.connectionId(), row.version)).code());
+                assertEquals("version_conflict", assertThrows(ManagementException.class,
+                        () -> manager.disable(owner, directory.connectionId(), row.version - 1)).code());
+                assertEquals("provisioning_already_enabled", assertThrows(ManagementException.class,
+                        () -> manager.create(new ManagementScope("realm", "org", "provider"), "org", null, false, Set.of("post:users"))).code());
+                var sweep = new ProvisioningCleanup(em, ProvisioningPolicy.defaults(), ignored -> ProvisioningCleanup.Ownership.BROKEN_BINDING);
+                assertEquals(0, sweep.clean(directory, clock.instant().getEpochSecond(), 100).recoveryRequired());
+                assertEquals("DISABLING", row.state);
+            });
+            boolean finished = false;
+            for (int step = 0; step < 100 && !finished; step++) {
+                finished = ProvisioningAdmissionConcurrencyTest.tx(factory, em -> {
+                    long before = active(em);
+                    var row = em.find(ProvisioningConnectionEntity.class, directory.connectionId());
+                    long priorVersion = row.version;
+                    var result = disable(em, nativeUsers, directory.connectionId());
+                    assertTrue(result.version() > priorVersion);
+                    assertEquals(result.version(), row.version);
+                    long after = active(em);
+                    assertTrue("bounded forward progress", before > after && before - after <= 100);
+                    assertEquals(after == 0 ? "DISABLED" : "DISABLING", result.state());
+                    assertEquals(after == 0, JpaManagementStore.reservations(em, "realm", "provider", null).getResultList().isEmpty());
+                    return after == 0;
+                });
+            }
+            assertTrue(finished);
+            transaction(factory, em -> assertRetainedOwnership(em, 1001, 0));
+            assertTrue(nativeUsers.users.values().stream().allMatch(user -> user.enabled && user.organizations.isEmpty()));
+        });
+    }
+    private static long active(EntityManager em) {
+        return em.createQuery("select count(r) from ProvisionedResourceEntity r where r.active = true", Long.class).getSingleResult();
+    }
+
+    @Test public void ownerCanRetireDirectoryAfterNativeAccountAndGroupDeletion() {
+        database(factory -> {
+            var nativeUsers = new ProvisioningCoreTest.Native();
+            transaction(factory, em -> {
+                em.persist(connection());
+                var service = new ProvisioningService(new JpaProvisioningStore(em), nativeUsers);
+                var user = service.createUser(SCOPE, "alice", new ProvisioningService.UserProfile("alice", null, null, null));
+                var group = service.createGroup(SCOPE, "staff", "Staff", Set.of(user.id()));
+                nativeUsers.users.remove(user.nativeId());
+                nativeUsers.groupNames.remove(group.nativeId());
+            });
+            transaction(factory, em -> disable(em, nativeUsers));
+            transaction(factory, em -> disable(em, nativeUsers));
+            transaction(factory, em -> {
+                assertEquals("DISABLED", em.find(ProvisioningConnectionEntity.class, "connection").state);
+                assertEquals(0L, active(em));
+                assertTrue(nativeUsers.users.isEmpty()); assertTrue(nativeUsers.groupNames.isEmpty());
+            });
         });
     }
 
@@ -131,7 +179,7 @@ public class ProvisioningDeactivationTransactionTest {
                 () -> transaction(factory, em -> disable(em, nativeUsers))).getMessage());
         transaction(factory, em -> {
             var connection = em.find(ProvisioningConnectionEntity.class, "connection");
-            assertEquals("ACTIVE", connection.state);
+            assertEquals("DISABLING", connection.state);
             assertEquals(before[0], connection.version);
             assertEquals(Long.valueOf(before[1]), connection.stateChangedAt);
             assertRetainedOwnership(em, resources, resources);
@@ -150,11 +198,14 @@ public class ProvisioningDeactivationTransactionTest {
         assertEquals(Long.valueOf(resources), em.createQuery("select count(r) from ProvisionedResourceEntity r where r.connectorCreated = true and r.membershipOwned = true", Long.class).getSingleResult());
     }
 
-    private static void disable(EntityManager em, ProvisioningCoreTest.Native nativeUsers) {
+    private static ProvisioningConnectionManager.View disable(EntityManager em, ProvisioningCoreTest.Native nativeUsers) {
+        return disable(em, nativeUsers, SCOPE.connectionId());
+    }
+    private static ProvisioningConnectionManager.View disable(EntityManager em, ProvisioningCoreTest.Native nativeUsers, String id) {
         var manager = new ProvisioningConnectionManager(new JpaManagementStore(em, scope ->
                 new ProvisioningService(new JpaProvisioningStore(em), nativeUsers).deactivateConnectionAccess(scope)));
-        manager.disable(ManagementScope.owner("realm", "org", true), "connection",
-                em.find(ProvisioningConnectionEntity.class, "connection").version);
+        return manager.disable(ManagementScope.owner("realm", "org", true), id,
+                em.find(ProvisioningConnectionEntity.class, id).version);
     }
 
     private static ProvisioningConnectionEntity connection() {
@@ -174,6 +225,7 @@ public class ProvisioningDeactivationTransactionTest {
                 "hibernate.connection.url", "jdbc:h2:mem:provisioningDisable" + System.nanoTime(),
                 "hibernate.hbm2ddl.auto", "create-drop")).build();
         try (var factory = new MetadataSources(registry).addAnnotatedClass(ProvisioningConnectionEntity.class)
+                .addAnnotatedClass(ProvisioningOwnershipTest.Provider.class).addAnnotatedClass(ProvisioningAdmissionTest.OrganizationRow.class)
                 .addAnnotatedClass(ProvisionedResourceEntity.class).addAnnotatedClass(ProvisioningCredentialEntity.class)
                 .buildMetadata().buildSessionFactory()) { work.accept(factory); }
     }

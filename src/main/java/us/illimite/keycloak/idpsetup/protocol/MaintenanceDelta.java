@@ -6,6 +6,7 @@ import java.util.*;
 import org.keycloak.broker.saml.SAMLIdentityProviderConfig;
 import org.keycloak.models.*;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
+import us.illimite.keycloak.idpsetup.profile.MappingSourceNames;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy.MaintenanceCapability;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest.SetupMapper;
@@ -66,8 +67,7 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
                 if("username".equalsIgnoreCase(rule.target())||!names.add(rule.id()))throw invalid();
                 var expected=rule.defaultSourceByProtocol().get(SetupPolicy.Protocol.valueOf(target.getProviderId()));
                 String source=mapper.getAttributeName();
-                if(expected==null||source==null||source.isBlank()||source.length()>256
-                        ||source.codePoints().anyMatch(c->Character.isISOControl(c)||"<>${}|\\".indexOf(c)>=0)
+                if(expected==null||!MappingSourceNames.valid(SetupPolicy.Protocol.valueOf(target.getProviderId()),source)
                         ||mapper.getSourceKind()!=null&&mapper.getSourceKind()!=expected.kind()
                         ||!rule.sourceEditable()&&!expected.name().equals(source))throw invalid();
             }

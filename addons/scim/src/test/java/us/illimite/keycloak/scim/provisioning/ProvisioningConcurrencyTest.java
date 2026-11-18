@@ -2,6 +2,7 @@ package us.illimite.keycloak.scim.provisioning;
 
 import java.time.*;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -101,6 +102,9 @@ public class ProvisioningConcurrencyTest {
         public ProvisioningCredentialEntity lockedCredential(ProvisioningScope scope, String id) {return delegate.lockedCredential(scope, id);}
         public long otherUserBindings(ProvisioningScope scope,String id){return delegate.otherUserBindings(scope,id);}
         public List<ProvisionedResourceEntity> resources(ProvisioningScope scope,String kind){return delegate.resources(scope,kind);}
+        public List<ProvisionedResourceEntity> resourcesByNativeIds(ProvisioningScope scope,String kind,Set<String> nativeIds){
+            return delegate.resourcesByNativeIds(scope,kind,nativeIds);
+        }
         public List<CredentialUsage> credentialUsage(ProvisioningScope scope,int max){return delegate.credentialUsage(scope,max);}
         public void flush(){delegate.flush();}
     }

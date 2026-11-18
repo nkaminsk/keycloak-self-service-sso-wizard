@@ -294,7 +294,7 @@ test('two native sign-ins apply selected maintenance to the same organization ta
 });
 
 
-test('native private-key JWT connections require owner migration before maintenance or rotation', async ({ f }) => {
+test('native private-key JWT connections require owner migration before maintenance or rotation', { tag: '@server' }, async ({ f }) => {
   const alias = `unsupported-signer-${randomUUID().slice(0, 8)}`;
   await f.call(`/admin/realms/${f.realm}/identity-provider/instances`, { method: 'POST', status: 201,
     data: { alias, providerId: 'oidc', enabled: true, config: { ...f.oidc, clientSecret: undefined,

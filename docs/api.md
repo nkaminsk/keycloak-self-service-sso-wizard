@@ -102,6 +102,8 @@ Branding belongs to the profile policy, rather than the invitation request:
 
 ## Management
 
+An OIDC mapping source accepts an absolute URI claim name such as `https://claims.example/user/email` as one JSON key. Use `profile.email` for the `email` property of a nested `profile` object. For a top-level key named `profile.email`, enter `profile\.email` in the form or `"profile\\.email"` in a JSON request.
+
 Realm owners can read `GET /admin/realms/{realm}/idp-setup-links/profiles/settings` for `availableMappingFields` (safe custom fields already defined in Keycloak User Profile) and `approvedMappingFields` (fields offered to new invitations). Update only this approval with:
 
 ```http

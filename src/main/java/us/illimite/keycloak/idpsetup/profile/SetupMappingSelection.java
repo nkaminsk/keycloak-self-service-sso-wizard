@@ -33,14 +33,14 @@ public final class SetupMappingSelection {
             if (expected == null) throw SetupPolicy.invalid();
             var kind = mapper.getSourceKind() == null ? expected.kind() : mapper.getSourceKind();
             String name = mapper.getAttributeName();
-            if (kind != expected.kind() || !safeSource(name) || (!rule.sourceEditable() && !expected.name().equals(name)))
+            if (kind != expected.kind() || !MappingSourceNames.valid(protocol, name) || (!rule.sourceEditable() && !expected.name().equals(name)))
                 throw SetupPolicy.invalid();
             selected.add(new Selection(rule.id(), rule.label(), rule.target(), rule.required(),
                     new SetupPolicy.MappingSource(kind, name)));
         }
         if (explicitProfile && !byTarget.isEmpty()) throw SetupPolicy.invalid();
         for (SetupMapper mapper : byTarget.values()) {
-            if (!safeSource(mapper.getAttributeName())) throw SetupPolicy.invalid();
+            if (!MappingSourceNames.valid(protocol, mapper.getAttributeName())) throw SetupPolicy.invalid();
             MappingTargetPolicy.validate(mapper.getUserAttribute(), nativeAttributes, false);
         }
         return List.copyOf(selected);
@@ -54,19 +54,19 @@ public final class SetupMappingSelection {
 
     public static List<Selection> fromNative(SetupPolicy policy, SetupPolicy.Protocol protocol,
             List<IdentityProviderMapperModel> nativeMappers, Set<String> nativeAttributes, boolean explicitProfile) {
-        return validate(policy, protocol, readNativeMappers(protocol, nativeMappers), nativeAttributes, explicitProfile);
+        return validate(policy, protocol, readNativeMappers(protocol, nativeMappers, true), nativeAttributes, explicitProfile);
     }
 
     /** Validated, typed selections for safe editing of an existing hidden draft. */
     public static List<SetupMapper> readDraftMappers(SetupPolicy policy, SetupPolicy.Protocol protocol,
             List<IdentityProviderMapperModel> nativeMappers, Set<String> nativeAttributes, boolean explicitProfile) {
-        List<SetupMapper> mappers = readNativeMappers(protocol, nativeMappers);
+        List<SetupMapper> mappers = readNativeMappers(protocol, nativeMappers, false);
         validate(policy, protocol, mappers, nativeAttributes, explicitProfile);
         return List.copyOf(mappers);
     }
 
     private static List<SetupMapper> readNativeMappers(SetupPolicy.Protocol protocol,
-            List<IdentityProviderMapperModel> nativeMappers) {
+            List<IdentityProviderMapperModel> nativeMappers, boolean verifyClaimPath) {
         List<SetupMapper> submitted = new ArrayList<>();
         for (IdentityProviderMapperModel nativeMapper : nativeMappers) {
             if (nativeMapper == null || nativeMapper.getConfig() == null) throw SetupPolicy.invalid();
@@ -76,7 +76,13 @@ public final class SetupMappingSelection {
             if (protocol == SetupPolicy.Protocol.oidc) {
                 if (!org.keycloak.broker.oidc.mappers.UserAttributeMapper.PROVIDER_ID
                         .equals(nativeMapper.getIdentityProviderMapper())) throw SetupPolicy.invalid();
-                mapper.setAttributeName(config.get(org.keycloak.broker.oidc.mappers.AbstractClaimMapper.CLAIM));
+                String path = config.get(org.keycloak.broker.oidc.mappers.AbstractClaimMapper.CLAIM);
+                String source = MappingSourceNames.editableOidcClaim(path);
+                // Older drafts may store a URI without escapes. Allow editing, and require correction
+                // before a probe or activation can attest to the literal claim promised by the form.
+                if (verifyClaimPath && source != null && !path.equals(MappingSourceNames.nativeOidcClaim(source)))
+                    throw SetupPolicy.invalid();
+                mapper.setAttributeName(source);
                 mapper.setUserAttribute(config.get(org.keycloak.broker.oidc.mappers.UserAttributeMapper.USER_ATTRIBUTE));
                 mapper.setSourceKind(SetupPolicy.SourceKind.OIDC_CLAIM);
             } else if (org.keycloak.broker.saml.mappers.UsernameTemplateMapper.PROVIDER_ID
@@ -102,11 +108,5 @@ public final class SetupMappingSelection {
             submitted.add(mapper);
         }
         return submitted;
-    }
-
-    private static boolean safeSource(String value) {
-        return value != null && !value.isBlank() && value.length() <= 256
-                && value.codePoints().noneMatch(c -> Character.isISOControl(c) || c == '<' || c == '>'
-                        || c == '$' || c == '{' || c == '}' || c == '|' || c == '\\');
     }
 }

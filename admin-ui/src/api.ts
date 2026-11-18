@@ -112,8 +112,16 @@ export class AdminApi {
   }
 
   getAccess(): Promise<{ platformOwner: boolean; realmWideAllowed: boolean; organizationsEnabled: boolean; provisioningAvailable?: boolean }> { return this.request("/access"); }
-  disableProvisioning(connectionId: string): Promise<void> {
-    return authedFetch<void>(this.#keycloak, `${this.#linksUrl}/connections/${encodeURIComponent(connectionId)}/provisioning/disable`, { method: "POST" });
+  async disableProvisioning(connectionId: string, directoryId?: string | null): Promise<void> {
+    const path = `/connections/${encodeURIComponent(connectionId)}/provisioning/disable`;
+    do {
+      const query = directoryId ? `?provisioningConnectionId=${encodeURIComponent(directoryId)}` : "";
+      const result = await this.request<{ state: string; connectionId: string } | undefined>(path + query, "POST");
+      if (result === undefined) return;
+      if (result?.state !== "DISABLING" || typeof result.connectionId !== "string" || !result.connectionId ||
+          directoryId && result.connectionId !== directoryId) throw new Error("Unexpected disable response");
+      directoryId = result.connectionId;
+    } while (directoryId);
   }
   getConfiguration(): Promise<PluginConfiguration> { return this.request("/configuration"); }
   saveNotification(body: NotificationUpdate): Promise<{ notification: RealmNotificationState; secret: string | null }> { return this.request("/configuration/notification", "PUT", body); }

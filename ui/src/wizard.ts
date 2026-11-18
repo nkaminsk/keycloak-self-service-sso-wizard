@@ -181,10 +181,10 @@ export function buildCreatePayload(
     providerType: "saml",
     saml: {
       ...(data.requestBinding ? { requestBinding: data.requestBinding } : {}),
+      singleLogoutServiceUrl: optional(data.sloUrl),
       ...(metadataXml ? { metadataXml } : {
           entityId: optional(data.entityId),
           singleSignOnServiceUrl: optional(data.ssoUrl),
-          singleLogoutServiceUrl: optional(data.sloUrl),
           signingCertificates: [data.signingCertificate.trim()],
         }),
       nameIdPolicyFormat: optional(data.nameIdPolicyFormat) ?? (metadataXml ? undefined : PERSISTENT_NAME_ID),

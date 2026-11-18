@@ -1,5 +1,6 @@
 import type { DraftMapper, DraftRequest, MaintenanceEndpoint, MaintenanceRequest, SetupContext, TargetInspection } from "./api";
 import { displayNameError, isLikelyCertificate, isValidHttpUrl } from "./validation";
+import { validMappingSource } from "../../shared-ui/mappingSources";
 
 export const endpointLabels: Record<MaintenanceEndpoint, string> = {
   authorizationUrl: "Authorization URL", tokenUrl: "Token URL", userInfoUrl: "User info URL",
@@ -85,8 +86,7 @@ export function validateMaintenance(data: MaintenanceData, target: TargetInspect
   for (const targetName of data.selectedMapperTargets) {
     const mapper = data.mappers.find(item => item.userAttribute === targetName);
     const rule = context.mappingRules?.find(item => item.target === targetName);
-    if (!mapper || !rule || targetName.toLowerCase() === "username" || !mapper.attributeName.trim() ||
-      mapper.attributeName.length > 256 || /[<>${}|\\\r\n]/.test(mapper.attributeName) ||
+    if (!mapper || !rule || targetName.toLowerCase() === "username" || !validMappingSource(target.providerType, mapper.attributeName) ||
       (!rule.sourceEditable && mapper.attributeName !== rule.defaultSourceByProtocol[target.providerType]?.name))
       errors[`mapper-${targetName}`] = "Choose an allowed non-username profile source.";
   }

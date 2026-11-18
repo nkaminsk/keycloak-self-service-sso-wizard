@@ -1,6 +1,10 @@
 package us.illimite.keycloak.scim.provisioning.scim;
 import java.io.*;
 import java.util.function.Supplier;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Response;
 import org.keycloak.models.KeycloakSession;
@@ -13,6 +17,8 @@ import org.keycloak.util.JsonSerialization;
 /** Native SCIM HTTP implementation plus bounded input, conditional writes, and stable scoped metadata. */
 public final class ScopedScimHttpResource<R extends ResourceTypeRepresentation> extends ScimResourceTypeResource<R> {
     public static final int MAX_BODY_BYTES=1024*1024;
+    private static final ObjectReader REPLACEMENT = JsonSerialization.mapper.readerFor(JsonNode.class)
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private final KeycloakSession session;private final ScopedScimProvider<R> provider;private final String collection;
     public ScopedScimHttpResource(KeycloakSession session,ScopedScimProvider<R> provider,AdminEventBuilder events,String collection){super(session,provider,events);this.session=session;this.provider=provider;this.collection=collection;}
     @Override @POST @Consumes({"application/scim+json","application/json"}) @Produces("application/scim+json")
@@ -20,7 +26,24 @@ public final class ScopedScimHttpResource<R extends ResourceTypeRepresentation> 
     @Override @GET @Path("{id}") @Produces("application/scim+json")
     public Response get(@PathParam("id")String id,@QueryParam("attributes")String attributes,@QueryParam("excludedAttributes")String excluded){return invoke(()->finish(super.get(id,attributes,excluded)));}
     @Override @PUT @Path("{id}") @Consumes({"application/scim+json","application/json"}) @Produces("application/scim+json")
-    public Response update(@PathParam("id")String id,InputStream body){return invoke(()->{Response failure=precondition(id);return failure!=null?failure:finish(super.update(id,bounded(body)));});}
+    public Response update(@PathParam("id") String id, InputStream body) {
+        return invoke(() -> {
+            Response failure = precondition(id);
+            if (failure != null) return failure;
+            try {
+                JsonNode payload = REPLACEMENT.readValue(bounded(body));
+                if (!(payload instanceof ObjectNode replacement))
+                    return error(400, "invalidSyntax", "Expected a resource object");
+                if (replacement.hasNonNull("id") && !id.equals(replacement.get("id").textValue()))
+                    return error(400, "invalidValue", "Resource ID differs from request path");
+                // The native update requires the server-assigned ID in its input representation.
+                replacement.put("id", id);
+                return finish(super.update(id, new ByteArrayInputStream(JsonSerialization.writeValueAsBytes(replacement))));
+            } catch (IOException invalid) {
+                return error(400, "invalidSyntax", "Invalid resource representation");
+            }
+        });
+    }
     @Override @Produces("application/scim+json")
     public Response patch(@PathParam("id")String id,PatchRequest request){return invoke(()->{Response failure=precondition(id);if(failure!=null)return failure;if(request==null||request.getOperations()==null||request.getSchemas()==null)return error(400,"invalidSyntax","Missing PATCH operations");try{if(JsonSerialization.writeValueAsBytes(request).length>MAX_BODY_BYTES)return error(413,"tooMany","Request exceeds 1 MiB");}catch(IOException e){return error(400,"invalidSyntax","Invalid PATCH");}return finish(super.patch(id,request));});}
     @Override @DELETE @Path("{id}") @Produces("application/scim+json")

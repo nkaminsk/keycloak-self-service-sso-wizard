@@ -9,7 +9,7 @@ const test = productTest.extend({
   }, { scope: 'worker', timeout: 600_000 }],
 });
 
-test('native MySQL transactions serialize realm notification creation and replacement', async ({ f, stack }) => {
+test('native MySQL transactions serialize realm notification creation and replacement', { tag: '@server' }, async ({ f, stack }) => {
   const isolation = await stack.compose('exec', '-T', '-e', 'MYSQL_PWD=browser-root-fixture-only', 'mysql',
     'mysql', '-uroot', '-NBe', "SELECT DISTINCT v.VARIABLE_VALUE FROM performance_schema.variables_by_thread v JOIN performance_schema.threads t ON t.THREAD_ID=v.THREAD_ID WHERE t.PROCESSLIST_USER='keycloak' AND v.VARIABLE_NAME='transaction_isolation'");
   const levels = isolation.stdout.trim().split(/\s+/).filter(Boolean);

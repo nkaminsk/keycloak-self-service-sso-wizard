@@ -12,16 +12,19 @@ public class ProvisioningConnectionManagerTest {
     @Test public void disableIsVersionedAndBlocksActivationWithStaleRevision() {
         var created=manager.create(recipient,"org",null,false,true,false);
         assertEquals("ACTIVE",manager.activate(recipient,created.id(),0).state());
-        assertEquals("DISABLED",manager.disable(recipient,created.id(),1).state());
+        var fenced=manager.disable(recipient,created.id(),1);
+        assertEquals("DISABLING",fenced.state());
+        assertEquals("DISABLED",manager.disable(recipient,created.id(),fenced.version()).state());
         assertFalse(rows.access);
         try {manager.activate(recipient,created.id(),0);fail("expected conflict");}
         catch(ManagementException expected){assertEquals("version_conflict",expected.code());}
     }
-    @Test public void failedAccessRemovalLeavesConnectionActiveAndStaleRequestsDoNotRemoveAccess() {
+    @Test public void failedAccessRemovalKeepsTheFenceAndStaleRequestsDoNotRemoveAccess() {
         var created=manager.create(recipient,"org",null,false,true,false);manager.activate(recipient,created.id(),0);
+        var fenced=manager.disable(recipient,created.id(),1);
         rows.conflict=true;
-        assertThrows(ProvisioningException.class,()->manager.disable(recipient,created.id(),1));
-        assertEquals("ACTIVE",rows.saved.state);assertTrue(rows.access);assertEquals(1,rows.saved.version);
+        assertThrows(ProvisioningException.class,()->manager.disable(recipient,created.id(),fenced.version()));
+        assertEquals("DISABLING",rows.saved.state);assertTrue(rows.access);assertEquals(fenced.version(),rows.saved.version);
         assertThrows(ManagementException.class,()->manager.disable(recipient,created.id(),0));assertTrue(rows.access);
     }
     @Test public void ownerCreationPinsNativeProviderAndExplicitFeatures(){
@@ -74,7 +77,9 @@ public class ProvisioningConnectionManagerTest {
     }
     private static final class Memory implements ProvisioningConnectionManager.Store {
         ProvisioningConnectionEntity saved; boolean access=true,conflict;
-        public void deactivateAccess(ProvisioningScope scope) {if(conflict)throw new ProvisioningException("membership_conflict");access=false;}
+        public boolean hasActiveResources(ProvisioningScope scope){return access;}
+        public void advanceRevision(ProvisioningConnectionEntity row){row.version++;}
+        public boolean deactivateAccess(ProvisioningScope scope) {if(conflict)throw new ProvisioningException("membership_conflict");access=false;return true;}
         public ProvisioningConnectionEntity find(ManagementScope scope,String id,boolean lock) {return saved!=null&&saved.id.equals(id)?saved:null;}
         public void admit(ManagementScope scope,int limit) {}
         public void lockProvider(String realmId, String providerId) {}

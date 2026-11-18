@@ -99,7 +99,7 @@ for (const mode of ['realm', 'organization']) test.describe(`${mode} mode`, () =
 
 test.describe('realm mode profile boundaries', () => {
   test.use({ scopeMode: 'realm' });
-  test('retired DNS policies are rejected while current realm profiles permit tested maintenance', async ({ f }) => {
+  test('retired DNS policies are rejected while current realm profiles permit tested maintenance', { tag: '@server' }, async ({ f }) => {
     const target = await seedNativeTarget(f, 'oidc');
     await f.call(`${f.links}/profiles`, { method: 'POST', status: 400,
       data: { name: 'Retired domain requirements', policy: { ...maintenancePolicy('oidc'),

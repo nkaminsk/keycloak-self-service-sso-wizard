@@ -113,6 +113,24 @@ public class SetupProbeAuthenticatorTest {
         assertTrue(result.passed());
         assertFalse(result.toString().contains("person-secret@example.invalid"));
     }
+    @Test public void requiredOidcProbeMatchesNativeUriAndNestedSources() {
+        String uri = "https://claims.example/user/email";
+        var broker = oidcBroker();
+        var token = new IDToken();
+        broker.getContextData().put(OIDCIdentityProvider.VALIDATED_ID_TOKEN, token);
+        for (String name : java.util.List.of(uri, "profile.email")) {
+            var selection = java.util.List.of(new SetupMappingSelection.Selection("email", "Email", "email", true,
+                    new SetupPolicy.MappingSource(SetupPolicy.SourceKind.OIDC_CLAIM, name)));
+            token.getOtherClaims().clear();
+            token.setOtherClaims("https://claims", Map.of("example/user/email", "unrelated"));
+            token.setOtherClaims("profile.email", "unrelated");
+            assertFalse(name, SetupProbeAuthenticator.evaluateRequiredClaims(selection, broker).passed());
+            token.getOtherClaims().clear();
+            token.setOtherClaims(uri, "work-email");
+            token.setOtherClaims("profile", Map.of("email", "nested-email"));
+            assertTrue(name, SetupProbeAuthenticator.evaluateRequiredClaims(selection, broker).passed());
+        }
+    }
     @Test
     public void requiredSamlFriendlyNameUsesVerifiedAssertionCardinality() throws Exception {
         var selection = java.util.List.of(new SetupMappingSelection.Selection("staff", "Staff ID", "email", true,

@@ -34,7 +34,7 @@ public class ScopedScimJpaQueryTest {
         var context=proxy(KeycloakContext.class,(name,args)->switch(name){case "getRealm"->realm;case "getConnection"->proxy(org.keycloak.common.ClientConnection.class,(n,a)->n.equals("getRemoteAddr")?"127.0.0.1":null);case "getRequestHeaders"->proxy(jakarta.ws.rs.core.HttpHeaders.class,(n,a)->n.equals("getHeaderString")&&"Authorization".equals(a[0])?authorization:null);
             case "getHttpRequest"->proxy(org.keycloak.http.HttpRequest.class,(n,a)->n.equals("getHttpMethod")?httpMethod:null);default->null;});
         var org=proxy(OrganizationModel.class,(n,a)->switch(n){case "getId"->"org";case "isEnabled"->true;default->null;});
-        var organizations=proxy(org.keycloak.organization.OrganizationProvider.class,(n,a)->switch(n){case "getById"->org;case "isEnabled"->true;default->null;});
+        var organizations=proxy(org.keycloak.organization.OrganizationProvider.class,(n,a)->switch(n){case "getById"->org;case "isEnabled"->true;case "getOrganizationGroup"->proxy(GroupModel.class,(n2,a2)->"getId".equals(n2)?"root":null);default->null;});
         var nativeUsers=proxy(UserProvider.class,(name,args)->{if(!name.equals("getUserById"))return null;UserEntity entity=users.get(args[1]);if(entity==null)return null;return proxy(UserModel.class,(n,a)->switch(n){case "getId"->entity.getId();case "getUsername"->entity.getUsername();case "getEmail"->entity.getEmail();case "getFirstName"->entity.getFirstName();case "getLastName"->entity.getLastName();default->null;});});
         var jpa=proxy(JpaConnectionProvider.class,(n,a)->n.equals("getEntityManager")?em:null);
         session=proxy(KeycloakSession.class,(name,args)->switch(name){case "getContext"->context;case "getProvider"->args[0]==org.keycloak.organization.OrganizationProvider.class?organizations:jpa;case "users"->nativeUsers;case "getKeycloakSessionFactory"->proxy(KeycloakSessionFactory.class,(n,a)->n.equals("getProviderFactoriesStream")?java.util.stream.Stream.empty():n.equals("getProviderFactory")?new us.illimite.keycloak.scim.maintenance.ScimMaintenanceFactory():null);default->null;});
@@ -83,6 +83,33 @@ public class ScopedScimJpaQueryTest {
     @Test public void zeroCountAndPastLastPageReturnFullFilteredCount(){var options=SearchOptions.builder().withFilter("active eq false").withCount(0).withStartIndex(900).build();assertEquals(0,provider.getAll(options).count());assertEquals(Long.valueOf(2),provider.count(options,0));}
     @Test public void nativeFilterRejectsMalformedAndOversizedExpressions(){assertThrows(RuntimeException.class,()->ids("active eq"));assertThrows(RuntimeException.class,()->ids("id eq \""+"x".repeat(2100)+"\""));}
     @Test public void candidateLimitFailsWithoutPartialCount(){for(int i=0;i<998;i++)row("extra-"+i,"source-"+i,true,true,"connection","load-"+i);em.flush();assertThrows(org.keycloak.scim.resource.spi.ScimPatchException.class,()->ids(null));assertEquals(List.of("a"),ids("id eq \"a\""));}
+    @Test public void teardownReadsScopedNativeMembershipsAndDistinguishesAbsence() {
+        var access=new KeycloakProvisioningNativeAccess(session);
+        var realmScope=ProvisioningScope.realmWide("realm","connection");
+        assertFalse(access.teardownUserPresent(scope,"absent",false,true));
+        assertTrue(access.teardownUserPresent(scope,"native-a",false,true));
+        assertTrue(access.teardownUserPresent(realmScope,"native-a",false,true));
+
+        assertEquals("membership_conflict",assertThrows(ProvisioningException.class,
+                ()->access.teardownUserPresent(scope,"native-a",true,true)).getMessage());
+        var rootMember=new org.keycloak.models.jpa.entities.UserGroupMembershipEntity();
+        rootMember.setGroupId("root");rootMember.setUser(users.get("native-a"));em.persist(rootMember);em.flush();
+        assertTrue(access.teardownUserPresent(scope,"native-a",true,true));
+
+        var group=new org.keycloak.models.jpa.entities.GroupEntity();
+        group.setId("foreign-group");group.setName("Foreign");group.setRealm("realm");group.setType(GroupModel.Type.ORGANIZATION.intValue());
+        group.setOrganization(em.find(org.keycloak.models.jpa.entities.OrganizationEntity.class,"org"));
+        em.persist(group);
+        var member=new org.keycloak.models.jpa.entities.UserGroupMembershipEntity();
+        member.setGroupId(group.getId());member.setUser(users.get("native-a"));em.persist(member);em.flush();
+        assertEquals("membership_conflict",assertThrows(ProvisioningException.class,
+                ()->access.teardownUserPresent(scope,"native-a",false,true)).getMessage());
+        assertTrue(access.teardownUserPresent(realmScope,"native-a",false,true));
+        group.setOrganization(null);group.setType(GroupModel.Type.REALM.intValue());em.flush();
+        assertTrue(access.teardownUserPresent(scope,"native-a",false,true));
+        assertEquals("membership_conflict",assertThrows(ProvisioningException.class,
+                ()->access.teardownUserPresent(realmScope,"native-a",false,true)).getMessage());
+    }
     @Test public void staticBearerGateRechecksRevocationConnectionAndDraftDiscovery(){
         var store=new JpaProvisioningStore(em);var access=new KeycloakProvisioningNativeAccess(session);var credentials=new ProvisioningCredentialService(store,access,java.time.Clock.systemUTC());
         var secret=credentials.issue(scope,java.time.Instant.now().getEpochSecond()+3600);authorization="Bearer "+secret.secret();

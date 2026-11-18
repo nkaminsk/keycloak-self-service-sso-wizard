@@ -10,6 +10,14 @@ async function createUser(f, row, secret, username = `scim-${randomUUID()}`) {
  const body = userBody(username); const result = await scim(f, row, secret, '/Users', { method: 'POST', data: body });
  expect(result.status).toBe(201); return { body, result, native: await nativeUser(f, username) };
 }
+async function disableStep(f, row, status = 200) {
+ return f.call(`${endpoint(f)}/${row.id}/disable`, { method: 'POST', status, data: { expectedVersion: row.version } });
+}
+async function finishDisable(f, row) {
+ let current = await disableStep(f, row);
+ for (let step = 0; current.state === 'DISABLING' && step < 10; step++) current = await disableStep(f, current);
+ expect(current.state).toBe('DISABLED');
+}
 async function ownerToken(f, name, roles) {
  const user = await f.user(f.realm, name, `${name}@acme.example`);
  const client = (await f.call(`${nativeBase(f)}/clients?clientId=realm-management`))[0];
@@ -26,7 +34,7 @@ async function burst(f, url, count, { token = f.token, data, method = 'POST' } =
  }));
 }
 
-test('native installation isolates add-on and SSO routes and schemas', async ({ f, stack }) => {
+test('native installation isolates add-on and SSO routes and schemas', { tag: '@server' }, async ({ f, stack }) => {
  const tables = (await stack.sql(`SELECT lower(table_name) FROM information_schema.tables WHERE table_schema=${stack.database === 'mysql' ? 'database()' : "'public'"}`)).split(/\r?\n/);
  if (stack.mode === 'core') {
   await f.call(`${f.scimApi}/access`, { status: 404 });
@@ -48,7 +56,7 @@ test('native installation isolates add-on and SSO routes and schemas', async ({ 
  }
 });
 
-test('native owner requires each realm/user authority and rejects the core delegate before body parsing', async ({ f, stack }) => {
+test('native owner requires each realm/user authority and rejects the core delegate before body parsing', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const realmOnly = await ownerToken(f, 'realm-only', ['manage-realm']);
  const usersOnly = await ownerToken(f, 'users-only', ['manage-users']);
@@ -116,7 +124,7 @@ test('native owner callback supports master and realm owners through the native 
  }
 });
 
-test('native creation rejects groups without Users and retains valid scopes', async ({ f, stack }) => {
+test('native creation rejects groups without Users and retains valid scopes', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const rejected = await f.call(endpoint(f), { method: 'POST', status: 400, data: { organizationId: f.org.id, externalIdIsBrokerSubject: false, usersAllowed: false, groupsAllowed: true } });
  expect(rejected.error).toBe('users_required_for_groups');
@@ -126,7 +134,7 @@ test('native creation rejects groups without Users and retains valid scopes', as
  expect(await connection(f)).toMatchObject({ usersAllowed: true, groupsAllowed: true, state: 'DRAFT' });
 });
 
-test('native disabled organizations deny provisioning while retaining ownership and global accounts', async ({ f, stack }) => {
+test('native disabled organizations deny provisioning while retaining ownership and global accounts', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const row = await activate(f, await connection(f)); const revealed = await credential(f, row);
  const created = await createUser(f, row, revealed.secret);
@@ -140,7 +148,7 @@ test('native disabled organizations deny provisioning while retaining ownership 
  expect(await f.call(`${nativeBase(f)}/users/${created.native.id}`)).toMatchObject({ id: created.native.id, enabled: true });
 });
 
-test('native OAuth requires the exact audience, bound service-account subject and current client', async ({ f, stack }) => {
+test('native OAuth requires the exact audience, bound service-account subject and current client', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const clientName = `scim-oauth-${randomUUID()}`; const secret = 'disposable-scim-oauth-only';
  const client = await f.client(f.realm, { clientId: clientName, protocol: 'openid-connect', enabled: true,
@@ -170,7 +178,34 @@ test('native OAuth requires the exact audience, bound service-account subject an
  expect(await f.call(`${nativeBase(f)}/users/${created.native.id}`)).toMatchObject({ id: created.native.id, enabled: true });
 });
 
-test('native scoped SCIM lifecycle enforces opaque ownership, conditional writes and account preservation', async ({ f, stack }) => {
+test('SCIM PUT accepts the resource URL for users and groups and honors If-Match', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const row = await activate(f, await connection(f));
+ const { secret } = await credential(f, row);
+ const user = await createUser(f, row, secret);
+ const groupBody = { schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'Onboarding', externalId: randomUUID() };
+ const group = await scim(f, row, secret, '/Groups', { method: 'POST', data: groupBody });
+ expect(group.status).toBe(201);
+ for (const [collection, created, replacement] of [
+   ['Users', user.result, { ...user.body, name: { ...user.body.name, givenName: 'Updated' } }],
+   ['Groups', group, { ...groupBody, displayName: 'Updated onboarding' }],
+ ]) {
+   const path = `/${collection}/${created.body.id}`;
+   const headers = { 'If-Match': created.etag };
+   expect((await scim(f, row, secret, path, { method: 'PUT', headers, data: { ...replacement, id: randomUUID() } })).status).toBe(400);
+   const saved = await scim(f, row, secret, path, { method: 'PUT', headers, data: replacement });
+   expect(saved.status).toBe(200);
+   expect(saved.body.id).toBe(created.body.id);
+   expect(saved.etag).toBeTruthy();
+   expect(saved.etag).not.toBe(created.etag);
+   expect((await scim(f, row, secret, path, { method: 'PUT', headers, data: replacement })).status).toBe(412);
+   const reloaded = await scim(f, row, secret, path);
+   if (collection === 'Users') expect(reloaded.body.name.givenName).toBe('Updated');
+   else expect(reloaded.body.displayName).toBe('Updated onboarding');
+ }
+});
+
+test('native scoped SCIM lifecycle enforces opaque ownership, conditional writes and account preservation', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  await f.call(nativeBase(f), { method: 'PUT', status: 204, data: { adminEventsEnabled: true, adminEventsDetailsEnabled: true } });
  const row = await connection(f); const revealed = await credential(f, row);
@@ -208,7 +243,7 @@ test('native scoped SCIM lifecycle enforces opaque ownership, conditional writes
  for (const path of ['/directory', '/directory/removed', '/directory/removed/sync']) await f.call(`${f.scimApi}${path}`, { status: 404 });
 });
 
-test('native disable preserves foreign membership and roles, and failed ownership preflight retains access', async ({ f, stack }) => {
+test('native disable preserves foreign membership and roles, fences credentials and resumes after reconciliation', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const row = await activate(f, await connection(f)); const revealed = await credential(f, row);
  const created = await createUser(f, row, revealed.secret);
@@ -219,7 +254,7 @@ test('native disable preserves foreign membership and roles, and failed ownershi
  const role = await f.call(`${nativeBase(f)}/roles/offline_access`);
  await f.call(`${nativeBase(f)}/users/${created.native.id}/role-mappings/realm`, { method: 'POST', status: 204, data: [role] });
  const nativeGroup = (await f.call(`${nativeBase(f)}/organizations/${f.org.id}/groups`)).find(value => value.name === groupName);
- await f.call(`${endpoint(f)}/${row.id}/disable`, { method: 'POST', data: { expectedVersion: row.version } });
+ await finishDisable(f, row);
  expect((await f.call(`${nativeBase(f)}/organizations/${f.org.id}/members`)).map(value => value.id)).not.toContain(created.native.id);
  expect((await f.call(`${nativeBase(f)}/organizations/${f.other.id}/members`)).map(value => value.id)).toContain(created.native.id);
  expect(await f.call(`${nativeBase(f)}/users/${created.native.id}`)).toMatchObject({ id: created.native.id, enabled: true });
@@ -232,16 +267,42 @@ test('native disable preserves foreign membership and roles, and failed ownershi
  const foreignGroup = (await f.call(`${nativeBase(f)}/organizations/${f.org.id}/groups`)).find(value => value.name === foreignName);
  const membership = `${nativeBase(f)}/organizations/${f.org.id}/groups/${foreignGroup.id}/members/${driftUser.native.id}`;
  await f.call(membership, { method: 'PUT', status: 204 });
- const rejected = await f.call(`${endpoint(f)}/${drift.id}/disable`, { method: 'POST', status: 409, data: { expectedVersion: drift.version } });
- expect(rejected.error).toBe('membership_conflict'); expect((await f.call(`${endpoint(f)}/${drift.id}`)).state).toBe('ACTIVE');
+ const fenced = await disableStep(f, drift);
+ expect(fenced.state).toBe('DISABLING');
+ expect((await scim(f, drift, driftSecret.secret, '/Users')).status).toBe(401);
+ const rejected = await disableStep(f, fenced, 409);
+ expect(rejected.error).toBe('membership_conflict');
+ expect((await f.call(`${endpoint(f)}/${drift.id}`)).state).toBe('DISABLING');
  expect((await f.call(`${nativeBase(f)}/organizations/${f.org.id}/members`)).map(value => value.id)).toContain(driftUser.native.id);
  expect(await stack.sql(`SELECT count(*) FROM IDP_PROVISION_RESOURCE WHERE CONNECTION_ID=${literal(drift.id)} AND ACTIVE=TRUE`)).toBe('1');
  await f.call(membership, { method: 'DELETE', status: 204 });
- await f.call(`${endpoint(f)}/${drift.id}/disable`, { method: 'POST', data: { expectedVersion: drift.version } });
+ await finishDisable(f, fenced);
  expect(await f.call(`${nativeBase(f)}/users/${driftUser.native.id}`)).toMatchObject({ id: driftUser.native.id, enabled: true });
 });
 
-test('native capacity admits concurrent connections for different providers in one organization', async ({ f, stack }) => {
+test('native deletion of managed objects does not strand directory teardown', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const row = await activate(f, await connection(f));
+ const { secret } = await credential(f, row);
+ const removed = await createUser(f, row, secret);
+ const survivor = await createUser(f, row, secret);
+ const name = `Staff ${randomUUID()}`;
+ const group = await scim(f, row, secret, '/Groups', { method: 'POST', data: {
+  schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: name,
+  members: [{ value: removed.result.body.id }, { value: survivor.result.body.id }],
+ } });
+ expect(group.status).toBe(201);
+ const groups = `${nativeBase(f)}/organizations/${f.org.id}/groups`;
+ const nativeGroup = (await f.call(groups)).find(value => value.name === name);
+ await f.call(`${groups}/${nativeGroup.id}`, { method: 'DELETE', status: 204 });
+ await f.call(`${nativeBase(f)}/users/${removed.native.id}`, { method: 'DELETE', status: 204 });
+ await finishDisable(f, row);
+ expect(await f.call(`${nativeBase(f)}/users/${survivor.native.id}`)).toMatchObject({ enabled: true });
+ expect((await f.call(`${nativeBase(f)}/organizations/${f.org.id}/members`)).map(value => value.id)).not.toContain(survivor.native.id);
+ expect(await stack.sql(`SELECT count(*) FROM IDP_PROVISION_RESOURCE WHERE CONNECTION_ID=${literal(row.id)} AND ACTIVE=TRUE`)).toBe('0');
+});
+
+test('native capacity admits concurrent connections for different providers in one organization', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const providers = [];
  for (const alias of ['northstar-directory', 'contoso-directory']) {
@@ -263,7 +324,7 @@ test('native capacity admits concurrent connections for different providers in o
  expect(duplicate.error).toBe('provisioning_already_enabled');
 });
 
-test('native capacity races, credential rotation and metadata cleanup preserve identities and valid predecessors', async ({ f, stack }) => {
+test('native capacity races, credential rotation and metadata cleanup preserve identities and valid predecessors', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const before = (await f.users()).map(user => user.id).sort();
  const results = await burst(f, endpoint(f), 12, { data: { organizationId: f.org.id, externalIdIsBrokerSubject: false, usersAllowed: true, groupsAllowed: true } });
@@ -291,7 +352,7 @@ test('native capacity races, credential rotation and metadata cleanup preserve i
  await connection(f); expect((await f.users()).map(user => user.id).sort()).toEqual(before);
 });
 
-test('native missing-client recovery retains owned access until explicit safe disable', async ({ f, stack }) => {
+test('native missing-client recovery retains owned access until explicit safe disable', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const client = await f.client(f.realm, { clientId: `recovery-${randomUUID()}`, protocol: 'openid-connect', enabled: true, publicClient: false, serviceAccountsEnabled: true, standardFlowEnabled: false });
  await f.call(`${nativeBase(f)}/clients/${client.id}/service-account-user`);
@@ -302,12 +363,12 @@ test('native missing-client recovery retains owned access until explicit safe di
  expect((await f.call(`${nativeBase(f)}/organizations/${f.org.id}/members`)).map(value => value.id)).toContain(created.native.id);
  expect(await stack.sql(`SELECT count(*) FROM IDP_PROVISION_RESOURCE WHERE CONNECTION_ID=${literal(row.id)}`)).toBe('1');
  const rejected = await f.call(`${endpoint(f)}/${row.id}/credentials`, { method: 'POST', status: 409, data: { expiresAt: seconds() + 86400 } }); expect(rejected.error).toBe('provisioning_recovery_required');
- await f.call(`${endpoint(f)}/${row.id}/disable`, { method: 'POST', data: { expectedVersion: recovery.version } });
+ await finishDisable(f, recovery);
  expect((await f.call(`${nativeBase(f)}/organizations/${f.org.id}/members`)).map(value => value.id)).not.toContain(created.native.id);
  expect(await f.call(`${nativeBase(f)}/users/${created.native.id}`)).toMatchObject({ id: created.native.id, enabled: true });
 });
 
-test('native owner and SCIM source budgets cannot be evaded with invalid credentials or connection IDs', async ({ f, stack }) => {
+test('native owner and SCIM source budgets cannot be evaded with invalid credentials or connection IDs', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const remaining = 60_000 - Date.now() % 60_000; if (remaining < 30_000) await new Promise(resolve => setTimeout(resolve, remaining + 100));
  await f.call(endpoint(f), { token: f.delegatedToken, status: 403 });
@@ -335,7 +396,7 @@ test('native owner SPA independently issues and rotates one-time secrets and dis
  const made = page.waitForResponse(response => response.url().endsWith(endpoint(f)) && response.request().method() === 'POST');
  await workspace.getByRole('button', { name: 'Create connection', exact: true }).click();
  const row = await (await made).json(); await workspace.getByRole('button', { name: `Manage connection ${row.id}`, exact: true }).click();
- await expect(workspace.getByText('Loading credentials…', { exact: true })).toBeHidden();
+ await expect(workspace.getByText('Loading credentialsâ€¦', { exact: true })).toBeHidden();
  const [issued] = await Promise.all([
   page.waitForResponse(response => response.url().endsWith(`${endpoint(f)}/${row.id}/credentials`)
    && response.request().method() === 'POST'),

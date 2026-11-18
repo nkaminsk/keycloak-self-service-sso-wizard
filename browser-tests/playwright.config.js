@@ -12,8 +12,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: reportFile }],
     ['./support/summarize-results.mjs', { reportFile }]],
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox', use: { browserName: 'firefox' } },
-    { name: 'webkit', use: { browserName: 'webkit',
+    { name: 'firefox', grepInvert: /@server\b/, use: { browserName: 'firefox' } },
+    { name: 'webkit', grepInvert: /@server\b/, use: { browserName: 'webkit',
       ...(process.env.IDP_WEBKIT_WS_ENDPOINT ? { connectOptions: {
         wsEndpoint: process.env.IDP_WEBKIT_WS_ENDPOINT, exposeNetwork: '<loopback>',
       } } : {}),

@@ -81,7 +81,7 @@ public class SetupLinkProvisioningOfferTest {
         chosen.setScopes(java.util.List.of("get:users", "patch:users", "get:groups"));
         assertEquals(java.util.Set.of("get:users", "patch:users", "get:groups"), IdentityProviderSetupService.provisioningScopes(chosen));
         for (java.util.List<String> invalid : java.util.List.of(java.util.List.of("get:groups"), java.util.List.of("get:users", "read:all"),
-                java.util.List.<String>of())) {
+                java.util.Arrays.asList("get:users", null), java.util.List.<String>of())) {
             ProvisioningOffer bad = offer(null);
             bad.setScopes(invalid);
             rejects("invalid_provisioning_scopes", Status.BAD_REQUEST, () -> IdentityProviderSetupService.provisioningScopes(bad));

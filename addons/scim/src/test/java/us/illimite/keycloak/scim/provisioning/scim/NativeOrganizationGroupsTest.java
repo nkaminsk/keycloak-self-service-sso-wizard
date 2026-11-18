@@ -38,7 +38,7 @@ public class NativeOrganizationGroupsTest {
         final UserProvider users=p(UserProvider.class,(n,a)->switch(n){case "getUserById"->user;case "getGroupMembersStream"->member?Stream.of(user):Stream.empty();case "removeUser"->throw new AssertionError("No global deletion");default->null;});
         final GroupProvider groups=p(GroupProvider.class,(n,a)->switch(n){case "getGroupById"->exists?group:null;case "removeGroup"->{removed=true;yield true;}default->null;});
         final KeycloakContext context=p(KeycloakContext.class,(n,a)->switch(n){case "getRealm"->realm;case "getPermissions"->p(Permissions.class,(x,y)->false);default->null;});
-        final JpaConnectionProvider jpa=p(JpaConnectionProvider.class,(n,a)->p(EntityManager.class,(x,y)->null));
+        final JpaConnectionProvider jpa=p(JpaConnectionProvider.class,(n,a)->p(EntityManager.class,(x,y)->"find".equals(x)&&member?new org.keycloak.models.jpa.entities.UserGroupMembershipEntity():null));
         final KeycloakSession session=p(KeycloakSession.class,(n,a)->switch(n){case "getContext"->context;case "getProvider"->a[0]==OrganizationProvider.class?orgs:jpa;case "users"->users;case "groups"->groups;default->null;});
         final Events events=new Events();KeycloakProvisioningNativeAccess access(){return new KeycloakProvisioningNativeAccess(session,events);}
     }

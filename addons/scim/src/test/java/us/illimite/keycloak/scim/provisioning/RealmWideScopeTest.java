@@ -37,7 +37,7 @@ public class RealmWideScopeTest {
 
     @Test public void realmWideConnectionsShareOnePerRealmQuota() {
         database(em->{
-            var manager=new ProvisioningConnectionManager(new JpaManagementStore(em,s->{}));
+            var manager=new ProvisioningConnectionManager(new JpaManagementStore(em));
             var realm=ManagementScope.realmOwner("realm");
             for(int i=0;i<10;i++)manager.create(realm,null,null,false,true,false);
             assertEquals("provisioning_connection_limit",assertThrows(ManagementException.class,
@@ -62,7 +62,7 @@ public class RealmWideScopeTest {
             assertNotNull(store.lockConnection(organization));
             assertNull(store.lockConnection(ProvisioningScope.realmWide("realm","org-connection")));
             assertNull(store.lockConnection(new ProvisioningScope("realm","org","realm-connection")));
-            var owners=new JpaManagementStore(em,s->{});
+            var owners=new JpaManagementStore(em);
             assertEquals(List.of("realm-connection"),owners.list(ManagementScope.realmOwner("realm"),0,10).stream().map(c->c.id).toList());
             assertEquals(List.of("org-connection"),owners.list(ManagementScope.owner("realm","org",true),0,10).stream().map(c->c.id).toList());
             assertNull(owners.find(ManagementScope.realmOwner("realm"),"org-connection",false));

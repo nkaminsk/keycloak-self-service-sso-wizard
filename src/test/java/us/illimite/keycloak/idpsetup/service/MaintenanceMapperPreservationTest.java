@@ -96,14 +96,16 @@ public class MaintenanceMapperPreservationTest {
             var service=new IdentityProviderSetupService(session,new DeploymentPolicy(false));
             var target=new IdentityProviderModel();target.setAlias("live");target.setProviderId(protocol);
             var draft=new IdentityProviderModel();draft.setAlias("draft");draft.setProviderId(protocol);
-            var selection=new IdentityProviderSetupDraftRequest.SetupMapper(); selection.setUserAttribute("email");selection.setAttributeName("new_email");
+            String source = "https://claims.example/user/email";
+            String nativeSource = "oidc".equals(protocol) ? "https://claims\\.example/user/email" : source;
+            var selection=new IdentityProviderSetupDraftRequest.SetupMapper(); selection.setUserAttribute("email");selection.setAttributeName(source);
             var plan=new MaintenanceDelta.Plan(false,Set.of(),Set.of("email"),false,null);
             var replace=IdentityProviderSetupService.class.getDeclaredMethod("replaceMaintenanceMappers",IdentityProviderModel.class,List.class,SetupPolicy.class,MaintenanceDelta.Plan.class);replace.setAccessible(true);
             replace.invoke(service,draft,List.of(selection),SetupPolicy.generic(),plan);
             var selected=stored.stream().filter(v->"draft".equals(v.getIdentityProviderAlias())).findFirst().orElseThrow();
             assertEquals("draft-id",selected.getId()); assertEquals(mode,selected.getConfig().get("syncMode"));
             assertEquals("owner-value",selected.getConfig().get("owner.option"));
-            assertEquals("new_email",selected.getConfig().get("oidc".equals(protocol)?"claim":"attribute.name"));
+            assertEquals(nativeSource,selected.getConfig().get("oidc".equals(protocol)?"claim":"attribute.name"));
             assertFalse(selected.getConfig().containsKey("attribute.friendly.name"));
             // Activation must merge only source fields even if the replacement carries other options.
             selected.getConfig().put("syncMode","INHERIT");selected.getConfig().put("owner.option","clone-only");
@@ -111,7 +113,7 @@ public class MaintenanceMapperPreservationTest {
             apply.invoke(service,target,draft,SetupPolicy.generic(),plan);
             assertEquals("live-id",original.getId());assertEquals(mode,original.getConfig().get("syncMode"));
             assertEquals("owner-value",original.getConfig().get("owner.option"));
-            assertEquals("new_email",original.getConfig().get("oidc".equals(protocol)?"claim":"attribute.name"));
+            assertEquals(nativeSource,original.getConfig().get("oidc".equals(protocol)?"claim":"attribute.name"));
             assertFalse(original.getConfig().containsKey("attribute.friendly.name"));
         }
     }
@@ -159,6 +161,42 @@ public class MaintenanceMapperPreservationTest {
         new org.keycloak.broker.saml.mappers.UsernameTemplateMapper().preprocessFederatedIdentity(session, null, mapper, broker);
         assertEquals("employee-123", broker.getModelUsername());
         assertEquals("stable-id", broker.getId());
+    }
+
+    @Test public void oidcMapperReadsLiteralAndNestedKeysAndReturnsTheirEditableSourceNames() throws Exception {
+        var saved = new ArrayList<IdentityProviderMapperModel>();
+        var storage = proxy(IdentityProviderStorageProvider.class, (p,m,a) -> {
+            if ("createMapper".equals(m.getName())) { saved.add((IdentityProviderMapperModel)a[0]); return a[0]; }
+            throw new UnsupportedOperationException(m.getName());
+        });
+        var context = proxy(KeycloakContext.class, (p,m,a) -> null);
+        var session = proxy(KeycloakSession.class, (p,m,a) -> "getContext".equals(m.getName()) ? context : storage);
+        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+        var create = IdentityProviderSetupService.class.getDeclaredMethod("createDefaultMappers", String.class, String.class, List.class, SetupPolicy.class, boolean.class);
+        create.setAccessible(true);
+        var provider = new IdentityProviderModel(); provider.setProviderId("oidc"); provider.setEnabled(true);
+        var broker = new org.keycloak.broker.provider.BrokeredIdentityContext("subject", provider);
+        var token = new org.keycloak.representations.IDToken();
+        String uri = "https://claims.example/user/email";
+        token.setOtherClaims(uri, "uri");
+        token.setOtherClaims("profile", Map.of("email", "nested"));
+        token.setOtherClaims("profile.email", "literal");
+        var userInfo = org.keycloak.util.JsonSerialization.mapper.valueToTree(token.getOtherClaims());
+        for (var example : List.of(Map.entry(uri, "uri"), Map.entry("profile.email", "nested"), Map.entry("profile\\.email", "literal"))) {
+            saved.clear();
+            var submitted = new IdentityProviderSetupDraftRequest.SetupMapper();
+            submitted.setUserAttribute("email"); submitted.setAttributeName(example.getKey());
+            create.invoke(service, "draft", "oidc", List.of(submitted), SetupPolicy.generic(), false);
+            for (var material : List.of(Map.entry(org.keycloak.broker.oidc.OIDCIdentityProvider.VALIDATED_ID_TOKEN, token),
+                    Map.entry(org.keycloak.broker.oidc.mappers.AbstractJsonUserAttributeMapper.CONTEXT_JSON_NODE, userInfo))) {
+                broker.getContextData().clear();
+                broker.getContextData().put(material.getKey(), material.getValue());
+                assertEquals(example.getKey(), example.getValue(),
+                        org.keycloak.broker.oidc.mappers.AbstractClaimMapper.getClaimValue(saved.get(0), broker));
+            }
+            assertEquals(example.getKey(), us.illimite.keycloak.idpsetup.profile.SetupMappingSelection.readDraftMappers(
+                    SetupPolicy.generic(), SetupPolicy.Protocol.oidc, saved, Set.of(), false).get(0).getAttributeName());
+        }
     }
 
     static IdentityProviderMapperModel mapper(String id,String alias,String protocol,String mode) {

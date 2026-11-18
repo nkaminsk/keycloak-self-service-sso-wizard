@@ -82,6 +82,9 @@ test('submitted OIDC secrets stay out of later replacement edits', async ({ page
 });
 
 for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields outside profile defaults can be added, removed and tested`, async ({ page, browser, f }, testInfo) => {
+  const employeeSource = provider === 'oidc' ? 'https://claims.example/workforce/employee_id' : 'urn:fixture:employee';
+  // The upstream Keycloak protocol mapper also uses dotted paths to construct its token JSON.
+  const nativeEmployeeClaim = 'https://claims\\.example/workforce/employee_id';
   const userProfilePath = `/admin/realms/${f.realm}/users/profile`;
   const userProfile = await f.call(userProfilePath);
   userProfile.attributes.push({ name: 'employeeId', displayName: 'Employee ID', permissions: { view: ['admin', 'user'], edit: ['admin'] } });
@@ -90,7 +93,8 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
     data: { approvedMappingFields: ['fixtureProfile', 'employeeId'] } });
   if (provider === 'oidc') await f.call(`/admin/realms/${f.idpRealm}/clients/${f.oidcClient.id}/protocol-mappers/models`, {
     method: 'POST', status: 201, data: { name: 'Employee ID', protocol: 'openid-connect', protocolMapper: 'oidc-usermodel-attribute-mapper',
-      config: { 'user.attribute': 'employeeId', 'claim.name': 'employeeId', 'jsonType.label': 'String', 'id.token.claim': 'true', 'access.token.claim': 'true', 'userinfo.token.claim': 'true' } },
+      config: { 'user.attribute': 'employeeId', 'claim.name': nativeEmployeeClaim, 'jsonType.label': 'String',
+        'id.token.claim': 'true', 'access.token.claim': 'false', 'userinfo.token.claim': 'false' } },
   });
   const policy = {
     schemaVersion: 1, allowedProtocols: [provider], allowedProviderIds: [`generic-${provider}`],
@@ -135,7 +139,7 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   await expect(page.getByRole('textbox', { name: 'employeeId source', exact: true })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Approved Keycloak user field' }).selectOption('employeeId');
   await page.getByRole('button', { name: 'Add mapping', exact: true }).click();
-  await page.getByRole('textbox', { name: 'employeeId source', exact: true }).fill(provider === 'oidc' ? 'employeeId' : 'urn:fixture:employee');
+  await page.getByRole('textbox', { name: 'employeeId source', exact: true }).fill(employeeSource);
   await page.getByTestId('next').click();
   const [draft] = await f.providers();
   expect(draft, 'the administrator can inspect the saved native connection').toBeTruthy();
@@ -145,6 +149,7 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   await page.getByRole('button', { name: 'Edit draft settings' }).click();
   await page.getByTestId('next').click();
   await expect(page.getByRole('heading', { name: 'Map claims' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'employeeId source', exact: true })).toHaveValue(employeeSource);
   await expect(page.getByRole('button', { name: 'Remove Email mapping' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove employeeId mapping' }).click();
   await expect(page.getByRole('textbox', { name: 'employeeId source', exact: true })).toHaveCount(0);
@@ -162,9 +167,8 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   await page.getByRole('button', { name: 'Add mapping', exact: true }).click();
   const source = page.getByRole('textbox', { name: 'employeeId source', exact: true });
   await expect(source).toBeFocused();
-  const expectedSource = provider === 'oidc' ? 'employeeId' : 'urn:fixture:employee';
   await expect(source).toHaveValue('employeeId');
-  await source.fill(expectedSource);
+  await source.fill(employeeSource);
   const mapping = page.getByRole('region', { name: 'employeeId mapping', exact: true });
   await expect(mapping.getByRole('status', { name: 'Keycloak user field', exact: true })).toHaveText('employeeId');
   await expect(mapping.getByRole('textbox')).toHaveCount(1);
@@ -180,9 +184,17 @@ for (const provider of ['oidc', 'saml']) test(`${provider} realm-approved fields
   await page.getByTestId('next').click();
   expect((await readded).status()).toBe(200);
   const customMapper = (await f.call(mapperPath)).find(mapper => mapper.config['user.attribute'] === 'employeeId');
-  expect(customMapper.config[provider === 'oidc' ? 'claim' : 'attribute.name']).toBe(expectedSource);
+  expect(customMapper.config[provider === 'oidc' ? 'claim' : 'attribute.name']).toBe(provider === 'oidc' ? nativeEmployeeClaim : employeeSource);
   await probe(page, 1);
   await probe(page, 2);
+  if (provider === 'oidc') {
+    const proof = (await sessionRequest(page, f, '/probe-result')).body;
+    expect(proof.details.map(result => result.run)).toEqual([1, 2]);
+    for (const result of proof.details) {
+      const tokenClaims = result.sources.find(source => source.label === 'ID token claims');
+      expect(tokenClaims.claims).toContainEqual(expect.objectContaining({ name: employeeSource, valueJson: '"employee-001"' }));
+    }
+  }
   await activate(page);
   await applicationLogin(browser, f, draft.alias);
   const user = (await f.users()).find(user => user.email === 'person@acme.example');

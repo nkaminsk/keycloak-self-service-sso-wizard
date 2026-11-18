@@ -1,4 +1,5 @@
 import { ContextHelp } from "../ContextHelp";
+import { oidcSourceHelp } from "../../../shared-ui/mappingSources";
 import { Alert, Form, FormGroup, Title } from "@patternfly/react-core";
 import type { MaintenanceEndpoint, SetupContext, TargetInspection } from "../api";
 import { certificateOperationAvailable, endpointLabels, endpointsFor, type CertificateOperation, type MaintenanceData } from "../maintenance";
@@ -49,6 +50,7 @@ export function MaintenanceStep({ context, target, data, update, correcting, rep
     </section>}
     {allowed.has("PROFILE_MAPPINGS") && <section className="sso-form-section" aria-label="Profile mappings"><h3>Profile mappings</h3>
       <p>Only selected profile fields change. Account identity and username sources stay fixed.</p>
+      {target.providerType === "oidc" && <p className="sso-field-hint">{oidcSourceHelp}</p>}
       {context.mappingRules?.filter(rule => rule.target.toLowerCase() !== "username" && rule.defaultSourceByProtocol[target.providerType]).map(rule => {
         const mapper = data.mappers.find(item => item.userAttribute === rule.target);
         const source = rule.defaultSourceByProtocol[target.providerType]!;

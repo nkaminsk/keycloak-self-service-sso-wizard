@@ -106,7 +106,7 @@ public class KeycloakProvisioningNativeAccessTest {
             default->null;
         });
         final KeycloakSessionFactory factory=proxy(KeycloakSessionFactory.class,(name,args)->switch(name){case "publish"->{leaveEvents++;yield null;}default->null;});
-        final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->switch(name){case "getEntityManager"->proxy(EntityManager.class,(n,a)->null);default->null;});
+        final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->switch(name){case "getEntityManager"->proxy(EntityManager.class,(n,a)->"find".equals(n)&&member?new org.keycloak.models.jpa.entities.UserGroupMembershipEntity():null);default->null;});
         final KeycloakSession session=proxy(KeycloakSession.class,(name,args)->switch(name){
             case "getContext"->context;
             case "getProvider"->{Class<?> type=(Class<?>)args[0];yield type==OrganizationProvider.class?organizations:type==JpaConnectionProvider.class?jpa:type==UserProfileProvider.class?profiles:null;}

@@ -11,7 +11,7 @@ import { webkit } from '@playwright/test';
 import assert from 'node:assert/strict';
 
 const require = createRequire(import.meta.url);
-const version = '1.64.1';
+const version = '1.65.1';
 const image = `mcr.microsoft.com/playwright:v${version}-noble`;
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const name = `idp-webkit-linux-${randomUUID().slice(0, 12)}`;

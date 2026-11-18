@@ -56,6 +56,33 @@ public class ScopedScimHttpContractTest {
         var patched=resource.patch("u",patch);assertEquals(200,patched.getStatus());assertEquals(Boolean.FALSE,((User)patched.getEntity()).getActive());assertTrue(patched.getHeaderString("ETag").startsWith("W/\"2-"));
         assertEquals(204,resource.delete("u").getStatus());assertEquals(404,resource.get("u",null,null).getStatus());
     }
+    @Test public void userReplacementUsesPathIdAndChecksVersions() {
+        var created = resource.create(json("{\"userName\":\"alice\"}"));
+        headers.put("If-Match", created.getHeaderString("ETag"));
+        assertEquals(400, resource.update("u", json("{\"id\":\"other\",\"userName\":\"wrong\"}")).getStatus());
+        assertEquals(0, backend.model.version);
+        var replaced = resource.update("u", json("{\"userName\":\"updated\"}"));
+        assertEquals(200, replaced.getStatus());
+        assertEquals("u", ((User) replaced.getEntity()).getId());
+        assertEquals("updated", ((User) replaced.getEntity()).getUserName());
+        assertNotEquals(created.getHeaderString("ETag"), replaced.getHeaderString("ETag"));
+        assertEquals(412, resource.update("u", json("{\"userName\":\"stale\"}")).getStatus());
+        assertEquals(1, backend.model.version);
+    }
+
+    @Test public void groupReplacementUsesPathIdAndRejectsMalformedBodies() {
+        var groups = new ScopedScimHttpResource<>(session, new ScopedScimProvider<>(session, Group.class, backend),
+                new ScopedScimAdminEvents(session, "c", "static-bearer", null, null), "https://host/Groups");
+        assertEquals(201, groups.create(json("{\"displayName\":\"staff\"}")).getStatus());
+        for (String invalid : List.of("[]", "{", "{\"displayName\":\"first\"} {}", "{\"id\":123,\"displayName\":\"wrong\"}"))
+            assertEquals(400, groups.update("u", json(invalid)).getStatus());
+        assertEquals(413, groups.update("u", new ByteArrayInputStream(new byte[ScopedScimHttpResource.MAX_BODY_BYTES + 1])).getStatus());
+        var replaced = groups.update("u", json("{\"displayName\":\"engineering\"}"));
+        assertEquals(200, replaced.getStatus());
+        assertEquals("engineering", ((Group) replaced.getEntity()).getDisplayName());
+        assertEquals("u", ((Group) replaced.getEntity()).getId());
+    }
+
     @Test public void nativeSearchCountsBeforePagingAndSortIsExplicitlyUnsupported(){resource.create(json("{\"userName\":\"alice\"}"));var response=resource.getAll(null,null,null,null,null,999,0);assertEquals(200,response.getStatus());var list=(ListResponse<?>)response.getEntity();assertEquals(Integer.valueOf(1),list.getTotalResults());assertTrue(list.getResources().isEmpty());assertEquals(400,resource.getAll(null,null,null,"userName",null,1,100).getStatus());}
     @Test public void invalidPayloadUnknownAttributesAndForeignIdsFailClosed(){assertEquals(400,resource.create(json("{" )).getStatus());assertEquals(400,resource.create(json("{\"userName\":\"alice\",\"password\":\"secret\"}")).getStatus());assertNull(backend.model);assertTrue(rollback);assertEquals(404,resource.get("foreign",null,null).getStatus());}
     @Test public void oversizedBodiesAndPatchOperationsAreBounded() throws Exception {assertEquals(413,resource.create(new ByteArrayInputStream(new byte[ScopedScimHttpResource.MAX_BODY_BYTES+1])).getStatus());resource.create(json("{\"userName\":\"alice\"}"));var operation=new PatchRequest.PatchOperation();operation.setOp("replace");operation.setPath("active");operation.setValue(JsonSerialization.mapper.readTree("false"));var patch=new PatchRequest();patch.setSchemas(Set.of(Scim.PATCH_OP_CORE_SCHEMA));patch.setOperations(Collections.nCopies(101,operation));var response=resource.patch("u",patch);assertEquals(400,response.getStatus());assertEquals("tooMany",((ErrorResponse)response.getEntity()).getScimType());}

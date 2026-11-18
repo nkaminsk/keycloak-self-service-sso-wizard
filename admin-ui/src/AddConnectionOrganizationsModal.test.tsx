@@ -37,12 +37,12 @@ it.each(["unmount", "api change"])("ignores late association success after %s", 
       onClose={vi.fn()}
     />,
   );
-  const fieldset = screen.getByRole("group", { name: "Organizations to add" });
-  expect(fieldset).toHaveStyle({ padding: "0px", margin: "0px" });
-  expect(fieldset.style.borderWidth).toBe("0px");
-  expect(fieldset.style.minWidth).toBe("0px");
   await user.click(await screen.findByRole("checkbox", { name: "Beta" }));
-  await user.click(screen.getByRole("button", { name: "Add selected organizations" }));
+  const submit = screen.getByRole("button", { name: "Add selected organizations" });
+  await user.click(submit);
+  expect(api.addConnectionOrganizations).toHaveBeenCalledWith("provider", ["b"]);
+  expect(screen.getByRole("group", { name: "Organizations to add" })).toBeDisabled();
+  expect(submit).toBeDisabled();
   if (change === "unmount") view.unmount();
   else
     view.rerender(

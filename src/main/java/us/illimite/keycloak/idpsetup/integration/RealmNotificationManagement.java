@@ -46,7 +46,10 @@ public final class RealmNotificationManagement {
             if(!available())throw new UnavailableException();
             validated=WebhookTargets.requireApproved(URI.create(url),origins,development);
             network.validateHttpsEndpoint(validated.toASCIIString());
-            if(old!=null&&old.enabled&&old.targetUrl.equals(validated.toASCIIString()))return new Saved(view(control,old),null);
+            if(old!=null&&old.enabled&&URI.create(old.targetUrl).normalize().equals(validated)){
+                old.targetUrl=validated.toASCIIString();
+                return new Saved(view(control,old),null);
+            }
             var retained=repository.retainedTargets(realm,policy.totalTargetLimit()+1);
             if(retained.size()>=policy.totalTargetLimit())throw new HistoryLimitException();
         } else if(currentId==null) return new Saved(view(control,null),null);

@@ -117,16 +117,20 @@ public final class ConnectionProvisioning {
         return row == null ? Optional.empty() : status(row.organizationId, row.id);
     }
 
-    /** Disables every reservation pinned to this provider, including bindings that need recovery. */
-    public void disableForProvider(String providerInternalId, AdminEventBuilder events) {
-        var manager = new ProvisioningConnectionManager(store(java.util.Objects.requireNonNull(events)),
-                ProvisioningPolicy.forSession(session));
-        for (var row : reservations(providerInternalId).setLockMode(LockModeType.PESSIMISTIC_READ)
-                .setMaxResults(100).getResultList()) {
-            var owner = new ManagementScope(row.realmId, row.organizationId, null);
-            var current = manager.get(owner, row.id);
-            manager.disable(owner, row.id, current.version());
-        }
+    public record DisableProgress(String connectionId, String state) {}
+
+    /** A continuation carries the original directory ID across requests, even if a new directory is enrolled. */
+    public Optional<DisableProgress> disableForProvider(String providerInternalId, String expectedConnectionId, AdminEventBuilder events) {
+        var manager = new ProvisioningConnectionManager(store(java.util.Objects.requireNonNull(events)), ProvisioningPolicy.forSession(session));
+        var pending = JpaManagementStore.reservationForDisable(em(), session.getContext().getRealm().getId(),
+                providerInternalId, expectedConnectionId).setLockMode(LockModeType.PESSIMISTIC_READ)
+                .setMaxResults(1).getResultList();
+        if (pending.isEmpty()) return Optional.empty();
+        var row = pending.get(0);
+        var owner = new ManagementScope(row.realmId, row.organizationId, null);
+        var current = manager.get(owner, row.id);
+        var next = manager.disable(owner, row.id, current.version());
+        return "DISABLED".equals(next.state()) ? Optional.empty() : Optional.of(new DisableProgress(next.id(), next.state()));
     }
 
     private ProvisioningConnectionManager manager() {
@@ -142,7 +146,7 @@ public final class ConnectionProvisioning {
         return new JpaManagementStore(em(), scope -> {
             if (events == null) throw new ManagementException("deactivation_unavailable");
             var auditedAccess = new KeycloakProvisioningNativeAccess(session, events.clone(session));
-            new ProvisioningService(new JpaProvisioningStore(session), auditedAccess).deactivateConnectionAccess(scope);
+            return new ProvisioningService(new JpaProvisioningStore(session), auditedAccess).deactivateConnectionAccess(scope);
         }, nativeAccess::lockOrganization, nativeAccess::bindingPresent);
     }
 

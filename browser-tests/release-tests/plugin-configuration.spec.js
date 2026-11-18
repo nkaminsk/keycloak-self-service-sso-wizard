@@ -10,7 +10,7 @@ const test = productTest.extend({
   }, { scope: 'worker', timeout: 600_000 }],
 });
 
-test('owner configuration is live on both nodes and reveals only configured secret indicators', async ({ f }) => {
+test('owner configuration is live on both nodes and reveals only configured secret indicators', { tag: '@server' }, async ({ f }) => {
   expect(await f.call(`${f.links}/access`)).toEqual({ platformOwner: true, realmWideAllowed: true, organizationsEnabled: true, provisioningAvailable: false });
   expect(await f.call(`${f.links}/access`, { token: f.delegatedToken })).toEqual({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true, provisioningAvailable: false });
   await f.call(`${f.links}/configuration`, { token: f.delegatedToken, status: 403 });

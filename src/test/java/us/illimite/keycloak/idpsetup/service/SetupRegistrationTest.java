@@ -17,6 +17,8 @@ import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 import us.illimite.keycloak.idpsetup.representations.*;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
+import us.illimite.keycloak.idpsetup.security.SessionRateBudget;
+import us.illimite.keycloak.idpsetup.rest.SetupAppRateLimitTest;
 
 public class SetupRegistrationTest {
     private StandardServiceRegistry registry; private SessionFactory factory; private EntityManager em;
@@ -103,7 +105,10 @@ public class SetupRegistrationTest {
         }finally{server.stop(0);}
     }
     @Test public void invalidSessionContextAndCsrfAreRejectedBeforeReadingImportInput() {
-        var resource=new us.illimite.keycloak.idpsetup.rest.SetupAppResource(session);
+        var addressCharges = new ArrayList<String>();
+        var budget = new SessionRateBudget((category, limit) -> addressCharges.add(category),
+                (category, limit) -> { throw new AssertionError("Rejected session was charged"); }, 4, 1);
+        var resource = SetupAppRateLimitTest.withBudget(session, budget);
         java.io.InputStream unreadable=new java.io.InputStream(){public int read(){throw new AssertionError("Unauthorized input was read");}};
         assertEquals(404,resource.importMetadata(unreadable,"csrf").getStatus());assertEquals(404,resource.registration("oidc").getStatus());
         var link=link("one");String raw="a".repeat(43);link.setSessionTokenHash(us.illimite.keycloak.idpsetup.security.TokenHasher.session(raw));
@@ -111,6 +116,7 @@ public class SetupRegistrationTest {
         cookies.put(us.illimite.keycloak.idpsetup.security.SetupSessionCookies.name("one"),new jakarta.ws.rs.core.Cookie(us.illimite.keycloak.idpsetup.security.SetupSessionCookies.name("one"),raw));
         selectedContext="foreign";assertEquals(404,resource.importMetadata(unreadable,"b".repeat(43)).getStatus());
         selectedContext="one";assertEquals(404,resource.importMetadata(unreadable,"c".repeat(43)).getStatus());
+        assertEquals(List.of("session", "session", "session", "session"), addressCharges);
     }
     @Test public void invalidLinkAndProtocolAreRejectedBeforeAnyDocumentConnection() {
         var link=link("one");link.setAllowedProviderTypes(List.of("saml"));repository.update(link);

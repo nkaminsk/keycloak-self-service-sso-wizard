@@ -23,7 +23,9 @@ public final class ProvisioningConnectionManager {
         void lockProviderForActivation(ProvisioningScope scope);
         void requireUnreservedProvider(String realmId, String providerId, String exceptConnection);
         default boolean bindingPresent(ProvisioningConnectionEntity row) {return true;}
-        void deactivateAccess(ProvisioningScope scope);
+        boolean hasActiveResources(ProvisioningScope scope);
+        boolean deactivateAccess(ProvisioningScope scope);
+        void advanceRevision(ProvisioningConnectionEntity row);
         void retireCredentials(ProvisioningScope scope, long now);
     }
     public record View(String id,String organizationId,String targetProviderId,
@@ -69,7 +71,7 @@ public final class ProvisioningConnectionManager {
         store.lockProviderForActivation(new ProvisioningScope(scope.realmId(), scope.organizationId(), id));
         var row = required(scope, id, true);
         requireVersion(row, expectedVersion);
-        if ("DISABLED".equals(row.state)) throw new ManagementException("provisioning_disabled");
+        if ("DISABLED".equals(row.state) || "DISABLING".equals(row.state)) throw new ManagementException("provisioning_disabled");
         if ("RECOVERY_REQUIRED".equals(row.state)) throw new ManagementException("provisioning_recovery_required");
         if (row.clientId != null) validateClient.accept(row.clientId);
         if ("DRAFT".equals(row.state)) {
@@ -81,12 +83,16 @@ public final class ProvisioningConnectionManager {
     public View disable(ManagementScope scope, String id, long expectedVersion) {
         var row = required(scope, id, true);
         requireVersion(row, expectedVersion);
-        if (!"DISABLED".equals(row.state)) {
-            var connection = ProvisioningScope.of(row);
-            long now = Instant.now().getEpochSecond();
-            store.deactivateAccess(connection);
+        if ("DISABLED".equals(row.state)) return view(row);
+        var connection = ProvisioningScope.of(row);
+        long now = Instant.now().getEpochSecond();
+        if ("DISABLING".equals(row.state)) {
+            if (store.deactivateAccess(connection)) transition(row, "DISABLED", now);
+            else store.advanceRevision(row);
+        } else {
+            // Commit the access fence before any fallible native cleanup. Live connections keep their reservation.
             store.retireCredentials(connection, now);
-            transition(row, "DISABLED", now);
+            transition(row, store.hasActiveResources(connection) ? "DISABLING" : "DISABLED", now);
         }
         return view(row);
     }
@@ -106,7 +112,7 @@ public final class ProvisioningConnectionManager {
         var row=store.find(scope,id,true);
         if(row==null || !scope.realmId().equals(row.realmId) || !Objects.equals(scope.organizationId(),row.organizationId))
             throw new ManagementException("not_found");
-        if(!"DISABLED".equals(row.state)&&!"RECOVERY_REQUIRED".equals(row.state)&&!store.bindingPresent(row)) {
+        if(("DRAFT".equals(row.state)||"ACTIVE".equals(row.state))&&!store.bindingPresent(row)) {
             row.state="RECOVERY_REQUIRED";row.stateChangedAt=java.time.Instant.now().getEpochSecond();store.flush();
         }
         return row;

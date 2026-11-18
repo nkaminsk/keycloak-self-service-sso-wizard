@@ -196,12 +196,13 @@ public class AdminSetupLinksResource {
     public record AddOrganizations(java.util.List<String> organizationIds) {}
 
     @POST @Path("connections/{id}/provisioning/disable")
-    public Response disableProvisioning(@PathParam("id") String id) {
+    public Response disableProvisioning(@PathParam("id") String id, @QueryParam("provisioningConnectionId") String expectedConnectionId) {
         return handle(() -> {
             SetupLinkActor actor = actorForManage();
-            new IdentityProviderSetupService(session).disableConnectionProvisioning(id, actor, adminEvent);
+            var progress = new IdentityProviderSetupService(session).disableConnectionProvisioning(id, expectedConnectionId, actor, adminEvent);
             adminEvent.operation(OperationType.UPDATE).resourcePath(session.getContext().getUri()).success();
-            return Response.noContent().build();
+            return progress.isEmpty() ? Response.noContent().build() : Response.accepted(progress.get())
+                    .type(jakarta.ws.rs.core.MediaType.APPLICATION_JSON_TYPE).build();
         });
     }
 

@@ -8,7 +8,7 @@ export default defineConfig({
  outputDir: evidence,
  reporter: [['list'], ['json', { outputFile: path.join(evidence, 'results.json') }]],
  projects: [
-  ...['addon', 'both'].flatMap(mode => ['chromium', 'firefox'].map(browserName => ({ name: `${mode}-${browserName}`, metadata: { mode, database: 'postgres' }, use: { browserName } }))),
+  ...['addon', 'both'].flatMap(mode => ['chromium', 'firefox'].map(browserName => ({ name: `${mode}-${browserName}`, metadata: { mode, database: 'postgres' }, ...(browserName === 'firefox' ? { grepInvert: /@server\b/ } : {}), use: { browserName } }))),
   ...['addon', 'both'].flatMap(mode => ['chromium', 'firefox'].map(browserName => ({ name: `${mode}-auth-${browserName}`, grep: /native owner callback|native owner SPA/, metadata: { mode, database: 'postgres', relativePath: '/auth' }, use: { browserName } }))),
   { name: 'core-isolation', grep: /native installation/, metadata: { mode: 'core', database: 'postgres' }, use: { browserName: 'chromium' } },
   ...(process.env.SCIM_BROWSER_MYSQL === '1' ? [{ name: 'addon-mysql', metadata: { mode: 'addon', database: 'mysql' }, use: { browserName: 'chromium' }, grep: /native capacity/ }] : []),

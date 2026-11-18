@@ -37,6 +37,10 @@ test('the recipient turns provisioning on once and the first sign-in lands on th
     requireTwoSuccessfulTests: false, provisioning: { scopes: ["get:users", "post:users", "put:users", "patch:users", "delete:users", "get:groups", "post:groups"], tokenLifetimeDays: 30 } };
   // Organization-delegated issuers cannot offer provisioning; owners with user management can.
   await f.call(f.links, { method: 'POST', status: 403, token: f.delegatedToken, data: request });
+  const malformed = await f.call(f.links, { method: 'POST', status: 400, data: {
+    ...request, provisioning: { ...request.provisioning, scopes: ['get:users', null] },
+  } });
+  expect(malformed.error).toBe('invalid_provisioning_scopes');
   const link = await f.call(f.links, { method: 'POST', status: 201, data: request });
   expect(link.provisioningOffered).toBe(true);
 

@@ -19,47 +19,62 @@ public final class ProvisioningService {
     public ProvisioningService(ProvisioningStore store,ProvisioningNativeAccess nativeAccess) {
         this.store=Objects.requireNonNull(store); this.nativeAccess=Objects.requireNonNull(nativeAccess);
     }
-    /** Atomic access-only removal. Caller holds the connection lock and changes its state in this transaction. */
-    public void deactivateConnectionAccess(ProvisioningScope scope) {
-        mutate(()->{
+    // A request may finish at most this many projections and remove at most this many native group memberships.
+    static final int DEACTIVATION_BATCH = 100;
+
+    /** Process one transaction of a fenced owner teardown. Inactive projections are its durable progress. */
+    public boolean deactivateConnectionAccess(ProvisioningScope scope) {
+        return mutate(() -> {
             nativeAccess.lockOrganization(scope);
-            var connection=store.lockConnection(scope);
-            if(connection==null)throw new ProvisioningException("not_found");
-            requireConnection(scope,connection);
+            var connection = store.lockConnection(scope);
+            if (connection == null) throw new ProvisioningException("not_found");
+            requireConnection(scope, connection);
+            if (!"DISABLING".equals(connection.state)) throw new ProvisioningException("connection_inactive");
             nativeAccess.requireOrganization(scope);
-            var resources=store.activeResources(scope,1001);
-            if(resources.size()>1000)throw new ProvisioningException("deactivation_work_limit");
-            Map<String,ProvisionedResourceEntity> users=new LinkedHashMap<>();
-            Set<String> groups=new HashSet<>();
-            for(var resource:resources) {
-                requireOwned(scope,resource);
-                if("USER".equals(resource.kind))users.put(resource.nativeId,resource);
-                else if("GROUP".equals(resource.kind)&&resource.connectorCreated) {
-                    nativeAccess.requireOwnedOrganizationGroup(scope,resource.nativeId);groups.add(resource.nativeId);
-                } else throw new ProvisioningException("membership_conflict");
+
+            // Groups precede users so a person with many groups never needs an unbounded membership read.
+            var remaining = store.activeResources(scope, DEACTIVATION_BATCH + 1);
+            var batch = remaining.stream().limit(DEACTIVATION_BATCH).toList();
+            int edgesLeft = DEACTIVATION_BATCH;
+            for (var binding : batch) {
+                requireOwned(scope, binding);
+                if (!"GROUP".equals(binding.kind)) continue;
+                if (!binding.connectorCreated) throw new ProvisioningException("membership_conflict");
+                if (nativeAccess.teardownGroupPresent(scope, binding.nativeId)) {
+                    var members = nativeAccess.groupMemberPage(scope, binding.nativeId, edgesLeft + 1);
+                    var page = members.stream().limit(edgesLeft).collect(java.util.stream.Collectors.toSet());
+                    var users = store.resourcesByNativeIds(scope, "USER", page);
+                    if (users.size() != page.size()) throw new ProvisioningException("membership_conflict");
+                    for (var user : users) {
+                        requireOwned(scope, user);
+                        if (!page.contains(user.nativeId) || !user.active || user.deleted
+                                || !nativeAccess.teardownUserPresent(scope, user.nativeId, user.membershipOwned, false))
+                            throw new ProvisioningException("membership_conflict");
+                    }
+                    for (String user : page) nativeAccess.leaveGroup(scope, user, binding.nativeId);
+                    edgesLeft -= page.size();
+                    if (members.size() > page.size()) return false;
+                }
+                retireProjection(binding);
             }
-            // Validate the entire graph before the first native mutation. Foreign members remain untouched.
-            int edges=0;
-            for(String group:groups) {
-                var members=nativeAccess.groupMembers(scope,group);edges+=members.size();
-                if(edges>10000)throw new ProvisioningException("deactivation_work_limit");
-                if(!users.keySet().containsAll(members))throw new ProvisioningException("membership_conflict");
+            // Validate the user batch before detaching any organization membership in it.
+            var ownedMemberships = new ArrayList<ProvisionedResourceEntity>();
+            for (var binding : batch) {
+                if ("GROUP".equals(binding.kind)) continue;
+                if (!"USER".equals(binding.kind)) throw new ProvisioningException("membership_conflict");
+                if (nativeAccess.teardownUserPresent(scope, binding.nativeId, binding.membershipOwned, true) && binding.membershipOwned)
+                    ownedMemberships.add(binding);
             }
-            Map<String,ProvisioningNativeAccess.UserState> states=new LinkedHashMap<>();
-            for(var binding:users.values()) {
-                var state=nativeAccess.lockUser(scope,binding.nativeId);
-                // Membership the connection granted is removed; an adopted account keeps the membership it already had.
-                if((binding.membershipOwned&&(state.managedMembership()||!inScope(scope,state)))
-                        ||!groups.containsAll(state.organizationGroupIds()))throw new ProvisioningException("membership_conflict");
-                states.put(binding.nativeId,state);
-            }
-            for(var binding:users.values()) {
-                for(String group:states.get(binding.nativeId).organizationGroupIds())nativeAccess.leaveGroup(scope,binding.nativeId,group);
-                if(binding.membershipOwned)nativeAccess.removeMember(scope,binding.nativeId);
-                binding.active=false;binding.version++;changed(binding);
-            }
-            return null;
+            for (var user : ownedMemberships) nativeAccess.removeMember(scope, user.nativeId);
+            batch.stream().filter(binding -> "USER".equals(binding.kind)).forEach(this::retireProjection);
+            return remaining.size() <= DEACTIVATION_BATCH;
         });
+    }
+
+    private void retireProjection(ProvisionedResourceEntity binding) {
+        binding.active = false;
+        binding.version++;
+        changed(binding);
     }
     public Resource createUser(ProvisioningScope scope,String externalId,UserProfile profile) {
         return createUser(scope,externalId,profile,null);
@@ -81,11 +96,10 @@ public final class ProvisioningService {
                     throw new ProvisioningException("conflict");
                 if(existing.deleted) {
                     requireUpdateScope(connection,"USER");
-                    if(!existing.connectorCreated||!existing.membershipOwned||!accessDetached(state)
-                        ||!ownedByThisConnectionOnly(scope,connection,existing.nativeId,existing.externalId,state))
+                    if(!canRestoreAccess(scope,connection,existing,state))
                         throw new ProvisioningException("reprovision_conflict");
                     requireEnabledAccount(state);
-                    nativeAccess.addMember(scope,existing.nativeId);
+                    if(existing.membershipOwned)nativeAccess.addMember(scope,existing.nativeId);
                     existing.deleted=false;existing.active=true;existing.version++;changed(existing);
                     return initialUserActivity(scope,view(existing),requestedActive);
                 }
@@ -127,7 +141,7 @@ public final class ProvisioningService {
         if(connection.externalIdIsBrokerSubject&&(!brokerPinned(connection)||externalId==null))return false;
         return state.local()&&!state.privileged()&&store.otherUserBindings(scope,userId)==0
             &&withinScope(scope,state)
-            &&ownedGroups(scope).containsAll(state.organizationGroupIds())
+            &&ownsMembershipGroups(scope,state.organizationGroupIds())
             &&nativeAccess.exclusivelyOwnedIdentity(scope,userId,connection.targetProviderId,
                     connection.externalIdIsBrokerSubject?externalId:null);
     }
@@ -143,13 +157,20 @@ public final class ProvisioningService {
     private static boolean onlyInScope(ProvisioningScope scope,ProvisioningNativeAccess.UserState state) {
         return scope.realmWide()?state.organizationIds().isEmpty():state.organizationIds().equals(Set.of(scope.organizationId()));
     }
-    private Set<String> ownedGroups(ProvisioningScope scope) {
-        Set<String> owned=new HashSet<>();
-        for(var group:store.resources(scope,"GROUP")) {
-            requireOwned(scope,group);
-            if(group.connectorCreated&&!group.deleted)owned.add(group.nativeId);
+    private boolean ownsMembershipGroups(ProvisioningScope scope, Set<String> groupIds) {
+        var remaining = groupIds.iterator();
+        while (remaining.hasNext()) {
+            var requested = new HashSet<String>();
+            while (remaining.hasNext() && requested.size() < ProvisioningStore.NATIVE_ID_BATCH)
+                requested.add(remaining.next());
+            var owned = new HashSet<String>();
+            for (var group : store.resourcesByNativeIds(scope, "GROUP", requested)) {
+                requireOwned(scope, group);
+                if ("GROUP".equals(group.kind) && group.connectorCreated && !group.deleted) owned.add(group.nativeId);
+            }
+            if (!owned.containsAll(requested)) return false;
         }
-        return owned;
+        return true;
     }
     private static boolean brokerPinned(ProvisioningConnectionEntity connection) {
         return connection.externalIdIsBrokerSubject&&connection.targetProviderId!=null;
@@ -165,6 +186,13 @@ public final class ProvisioningService {
         if(binding.membershipOwned||!disable)detachOwnedAccess(scope,binding,state);
         else leaveOwnedGroups(scope,binding,state); // Adopted: the membership predates this connection and stays.
         if(disable&&state.enabled())nativeAccess.disableAccount(binding.nativeId);
+    }
+    private boolean canRestoreAccess(ProvisioningScope scope,ProvisioningConnectionEntity connection,
+            ProvisionedResourceEntity binding,ProvisioningNativeAccess.UserState state) {
+        if(!binding.connectorCreated&&!brokerPinned(connection))return false;
+        if(!ownedByThisConnectionOnly(scope,connection,binding.nativeId,binding.externalId,state))return false;
+        return binding.membershipOwned ? accessDetached(state)
+                : brokerPinned(connection)&&onlyInScope(scope,state);
     }
     private static boolean accessDetached(ProvisioningNativeAccess.UserState state) {
         return state.organizationIds().isEmpty()&&!state.managedMembership()&&state.organizationGroupIds().isEmpty();
@@ -206,14 +234,8 @@ public final class ProvisioningService {
         if(active)requireEnabledAccount(state);
         if(binding.active==active)return view(binding,state);
         if(active) {
-            if((!binding.connectorCreated&&!brokerPinned(connection))
-                    ||!ownedByThisConnectionOnly(scope,connection,binding.nativeId,binding.externalId,state))
-                throw new ProvisioningException("membership_conflict");
-            if(binding.membershipOwned) {
-                if(!accessDetached(state))throw new ProvisioningException("membership_conflict");
-                nativeAccess.addMember(scope,binding.nativeId);
-            } else if(!(brokerPinned(connection)||scope.realmWide())||!onlyInScope(scope,state))
-                throw new ProvisioningException("membership_conflict");
+            if(!canRestoreAccess(scope,connection,binding,state))throw new ProvisioningException("membership_conflict");
+            if(binding.membershipOwned)nativeAccess.addMember(scope,binding.nativeId);
         } else {
             deactivate(scope,connection,binding,state);
         }
@@ -233,14 +255,14 @@ public final class ProvisioningService {
         });
     }
     private void leaveOwnedGroups(ProvisioningScope scope,ProvisionedResourceEntity binding,ProvisioningNativeAccess.UserState state) {
-        if(!ownedGroups(scope).containsAll(state.organizationGroupIds()))throw new ProvisioningException("membership_conflict");
+        if(!ownsMembershipGroups(scope,state.organizationGroupIds()))throw new ProvisioningException("membership_conflict");
         for(String group:state.organizationGroupIds())nativeAccess.leaveGroup(scope,binding.nativeId,group);
     }
     private void detachOwnedAccess(ProvisioningScope scope,ProvisionedResourceEntity binding,ProvisioningNativeAccess.UserState state) {
         // A foreign organization would still grant access, so the source cannot claim global deactivation.
         if(!binding.membershipOwned||!onlyInScope(scope,state)
             ||state.managedMembership())throw new ProvisioningException("membership_conflict");
-        if(!ownedGroups(scope).containsAll(state.organizationGroupIds()))throw new ProvisioningException("membership_conflict");
+        if(!ownsMembershipGroups(scope,state.organizationGroupIds()))throw new ProvisioningException("membership_conflict");
         for(String group:state.organizationGroupIds())nativeAccess.leaveGroup(scope,binding.nativeId,group);
         nativeAccess.removeMember(scope,binding.nativeId);
     }

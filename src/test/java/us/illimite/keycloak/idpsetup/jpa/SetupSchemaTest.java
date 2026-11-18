@@ -65,6 +65,9 @@ public class SetupSchemaTest {
                 assertTrue(statements, statements.matches("(?s).*CREATE UNIQUE (?:NONCLUSTERED )?INDEX IDX_IDP_SETUP_TOKEN_HASH .*"));
                 assertTrue(statements, statements.matches("(?s).*CREATE UNIQUE (?:NONCLUSTERED )?INDEX IDX_IDP_SETUP_SESSION_HASH .*"));
                 assertTrue(statements, statements.contains("UK_IDP_DOMAIN_REALM_NAME"));
+                String userIdType = database instanceof MSSQLDatabase ? "NVARCHAR(255)" : "VARCHAR(255)";
+                for (String column : List.of("CREATED_BY_USER_ID", "ACTOR_ID"))
+                    assertTrue(statements, statements.toUpperCase(java.util.Locale.ROOT).contains(column + " " + userIdType));
                 String binaryType = database instanceof MSSQLDatabase ? "VARBINARY(MAX)"
                         : database instanceof PostgresDatabase ? "OID" : "BLOB";
                 assertTrue(statements, statements.toUpperCase(java.util.Locale.ROOT).contains("ASSET_BYTES " + binaryType));

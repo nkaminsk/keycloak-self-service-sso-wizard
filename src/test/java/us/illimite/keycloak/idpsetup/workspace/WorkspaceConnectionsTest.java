@@ -86,7 +86,7 @@ public class WorkspaceConnectionsTest {
                 assertEquals(0, db.factory.getStatistics().getEntityLoadCount());
                 assertEquals(0, db.factory.getStatistics().getCollectionLoadCount());
                 var summary = page.path("items").get(0).path("connection");
-                assertEquals(11, summary.size()); assertTrue(summary.path("provisioningState").isNull()); assertFalse(page.toString().contains("private-"));
+                assertEquals(12, summary.size()); assertTrue(summary.path("provisioningState").isNull()); assertFalse(page.toString().contains("private-"));
                 assertFalse(summary.has("config"));
             }
         }
@@ -142,6 +142,7 @@ public class WorkspaceConnectionsTest {
             var page = connections(db.provisioningRepository(), null, null, null, false, null, 0, 20);
             var provisioned = byId(page, "provisioned").path("connection");
             assertEquals("ACTIVE", provisioned.path("provisioningState").asText());
+            assertEquals("scim-1", provisioned.path("provisioningConnectionId").asText());
             assertEquals(1_900_000_000L, provisioned.path("provisioningTokenExpiresAt").asLong());
             assertFalse("a provisioned connection cannot be shared", provisioned.path("linkOrganizationsAllowed").asBoolean());
             assertTrue(byId(page, "plain").path("connection").path("provisioningState").isNull());

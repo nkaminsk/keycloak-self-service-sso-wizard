@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 illimité
+ * Copyright 2025 illimitÃ©
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -68,6 +68,7 @@ import us.illimite.keycloak.idpsetup.probe.ProbeConfigurationFingerprint;
 import us.illimite.keycloak.idpsetup.probe.ProbeActivationPolicy;
 import us.illimite.keycloak.idpsetup.profile.EffectiveSetupPolicy;
 import us.illimite.keycloak.idpsetup.profile.SetupMappingSelection;
+import us.illimite.keycloak.idpsetup.profile.MappingSourceNames;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 import us.illimite.keycloak.idpsetup.profile.SetupProfileService;
 import us.illimite.keycloak.idpsetup.jpa.NativeIdentityProviderRepository;
@@ -518,6 +519,7 @@ public class IdentityProviderSetupService {
                 organizationIds.stream().filter(id -> visibleOrganizationIds == null || visibleOrganizationIds.contains(id))
                         .sorted().toList(),
                 shared, updateAllowed, provider.isEnabled(), updateAuthority && provider.isEnabled() && !provisioned,
+                provisioning.map(us.illimite.keycloak.scim.integration.ConnectionProvisioning.Status::connectionId).orElse(null),
                 provisioning.map(us.illimite.keycloak.scim.integration.ConnectionProvisioning.Status::state).orElse(null),
                 provisioning.map(us.illimite.keycloak.scim.integration.ConnectionProvisioning.Status::tokenExpiresAt).orElse(null));
 
@@ -607,7 +609,8 @@ public class IdentityProviderSetupService {
     }
 
     /** Disables the provisioning connection(s) pinned to this provider using the add-on's safe disable. */
-    public void disableConnectionProvisioning(String providerId, SetupLinkActor actor,
+    public java.util.Optional<us.illimite.keycloak.scim.integration.ConnectionProvisioning.DisableProgress> disableConnectionProvisioning(
+            String providerId, String expectedConnectionId, SetupLinkActor actor,
             org.keycloak.services.resources.admin.AdminEventBuilder adminEvent) {
         requireProvisioningOwner(actor);
         if (!us.illimite.keycloak.scim.ProvisioningFeature.available(session))
@@ -619,7 +622,7 @@ public class IdentityProviderSetupService {
         if (provider == null) throw error(Status.NOT_FOUND, "Connection not found");
         if (!canManageConnection(provider, actor)) throw new SetupLinkActor.AccessDeniedException("Connection access denied");
         try {
-            new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session).disableForProvider(providerId, adminEvent);
+            return new us.illimite.keycloak.scim.integration.ConnectionProvisioning(session).disableForProvider(providerId, expectedConnectionId, adminEvent);
         } catch (us.illimite.keycloak.scim.provisioning.ProvisioningException
                 | us.illimite.keycloak.scim.management.ManagementException unsafe) {
             throw new IdentityProviderSetupException("provisioning_disable_conflict",
@@ -1904,7 +1907,8 @@ public class IdentityProviderSetupService {
                 String key = "oidc".equals(provider.getProviderId()) ? "claim"
                         : kind == SetupPolicy.SourceKind.SAML_ATTRIBUTE_FRIENDLY_NAME ? "attribute.friendly.name" : "attribute.name";
                 existing.setConfig(MaintenanceDelta.mapperSourceConfig(provider.getProviderId(), existing.getConfig(),
-                        Map.of(key, selection.getAttributeName())));
+                        Map.of(key, "oidc".equals(provider.getProviderId())
+                                ? MappingSourceNames.nativeOidcClaim(selection.getAttributeName()) : selection.getAttributeName())));
                 identityProviders().updateMapper(existing);
             }
         }
@@ -2010,7 +2014,10 @@ public class IdentityProviderSetupService {
                     if (!MaintenanceDelta.managedMapper(mapper, policy, target.getProviderId(), Set.of(rule.id()))) continue;
                     var selected = new IdentityProviderSetupDraftRequest.SetupMapper();
                     selected.setName(rule.id()); selected.setUserAttribute(rule.target());
-                    if ("oidc".equals(target.getProviderId())) { selected.setSourceKind(SetupPolicy.SourceKind.OIDC_CLAIM); selected.setAttributeName(mapper.getConfig().get("claim")); }
+                    if ("oidc".equals(target.getProviderId())) {
+                        selected.setSourceKind(SetupPolicy.SourceKind.OIDC_CLAIM);
+                        selected.setAttributeName(MappingSourceNames.editableOidcClaim(mapper.getConfig().get(AbstractClaimMapper.CLAIM)));
+                    }
                     else {
                         boolean friendly = mapper.getConfig().get("attribute.friendly.name") != null;
                         selected.setSourceKind(friendly ? SetupPolicy.SourceKind.SAML_ATTRIBUTE_FRIENDLY_NAME : SetupPolicy.SourceKind.SAML_ATTRIBUTE_NAME);
@@ -2139,7 +2146,7 @@ public class IdentityProviderSetupService {
             } else {
                 // For OIDC the "attribute name" is the incoming token claim.
                 model.setIdentityProviderMapper(org.keycloak.broker.oidc.mappers.UserAttributeMapper.PROVIDER_ID);
-                config.put(AbstractClaimMapper.CLAIM, mapper.getAttributeName());
+                config.put(AbstractClaimMapper.CLAIM, MappingSourceNames.nativeOidcClaim(mapper.getAttributeName()));
                 config.put(org.keycloak.broker.oidc.mappers.UserAttributeMapper.USER_ATTRIBUTE, mapper.getUserAttribute());
             }
             config.put(IdentityProviderMapperModel.SYNC_MODE, IdentityProviderMapperSyncMode.INHERIT.name());

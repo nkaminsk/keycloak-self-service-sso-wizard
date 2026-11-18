@@ -112,8 +112,7 @@ export class AdminApi {
 }
 export function safeAdminError(error: unknown, fallback: string): string {
   if (!(error instanceof AdminApiError)) return fallback;
-  if (error.code === "deactivation_work_limit") return "Disable exceeded the limit of 1,000 active resources or 10,000 memberships. Access remains and ownership metadata is retained. Ask a platform owner to reconcile native state or deprovision in smaller scoped operations, then retry.";
-  if (error.code === "membership_conflict") return "Access ownership changed. Disable made no changes; access and ownership records remain. Ask a platform owner to reconcile organization and group membership.";
+  if (error.code === "membership_conflict") return "Access ownership changed. Ask a platform owner to reconcile the remaining organization or group membership, then resume cleanup.";
   const quotaGuidance: Record<string, string> = {
     provisioning_connection_limit: "The retained connections limit for this organization has been reached. Disabling a connection does not free its slot immediately; eligible metadata waits for retention cleanup. Ask the operator to review capacity.",
     provisioning_active_credential_limit: "The active credentials limit has been reached. Revoke an unused credential or rotate an existing credential, then retry.",

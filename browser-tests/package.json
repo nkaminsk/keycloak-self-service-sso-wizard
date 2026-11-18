@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "pretest": "node --test support/summarize-results.test.mjs",
     "test": "node support/build.js && playwright test",
     "test:list": "playwright test --list",
     "test:release": "node release-tests/build.js && playwright test -c release.config.js",

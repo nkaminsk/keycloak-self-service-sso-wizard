@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.AfterClass;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -99,7 +100,7 @@ public class IdpSetupE2EIT {
     private static KeycloakContainer keycloak;
     private static Rest rest;
     private static String token;
-    private static String delegatedToken;
+    private String delegatedToken;
     private static String acmeOrganizationId;
     private static String globexOrganizationId;
     private final Map<String, BrowserSession> browserSessions = new HashMap<>();
@@ -113,6 +114,12 @@ public class IdpSetupE2EIT {
         rest = new Rest(keycloak.baseUrl());
         token = rest.adminToken();
         provisionDelegatedOrganizationAdmin();
+    }
+
+    @Before
+    public void authenticate() {
+        token = rest.adminToken();
+        delegatedToken = rest.tokenFor("acme-admin", "acme-admin");
     }
 
     @AfterClass
@@ -1685,8 +1692,6 @@ public class IdpSetupE2EIT {
                 "resources", List.of(acmeOrganizationId),
                 "scopes", List.of("manage", "view"),
                 "policies", List.of(policy.path("id").asText())))), "create Acme organization permission");
-
-        delegatedToken = rest.tokenFor("acme-admin", "acme-admin");
     }
 
     private static void createOrganization(String name, String alias, String domain) {

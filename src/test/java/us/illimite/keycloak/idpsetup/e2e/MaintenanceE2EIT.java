@@ -25,6 +25,8 @@ public class MaintenanceE2EIT {
     }
     @AfterClass public static void stop(){if(container!=null)container.stop();}
 
+    @Before public void authenticate() { admin = rest.adminToken(); }
+
     @Test public void maintenanceDraftReloadInspectionAndStrictProofGate() {
         String alias=target();String id=provider(alias).path("internalId").asText();
         var link=link(id,"MAINTAIN");var browser=browser(link.path("ticket").asText());

@@ -92,7 +92,7 @@ test('served admin and wizard assets obey CSP and remain usable at mobile width'
     await testInfo.attach('webkit-upstream-csp.json', { contentType: 'application/json',
       body: Buffer.from(JSON.stringify({ playwrightVersion, webkit: browser.version(), issue, errors, violations }, null, 2)) });
     testInfo.annotations.push({ type: 'upstream-webkit', description: issue });
-    return;
+    testInfo.fail(true, issue);
   }
   expect(errors).toEqual([]);
   expect(violations).toEqual([]);

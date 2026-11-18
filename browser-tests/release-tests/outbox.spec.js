@@ -139,11 +139,11 @@ test('over-cap destination data rolls back native lifecycle writes and recovers 
   const eventsBefore = await count('IDP_INTEGRATION_EVENT');
   const deliveriesBefore = await count('IDP_WEBHOOK_DELIVERY');
   const extra = randomUUID();
-  // Reproduce an older over-cap installation or limits lowered below existing usage.
+  // Seed two enabled realm targets so the lifecycle write reaches its capacity guard.
   // No delivery references this intentionally undecryptable copied fixture target.
   await stack.sql(`INSERT INTO IDP_WEBHOOK_TARGET
-    (ID,REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,ENABLED,REVISION,REALM_WIDE)
-    SELECT ${literal(extra)},REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,TRUE,1,TRUE
+    (ID,REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,ENABLED,REVISION)
+    SELECT ${literal(extra)},REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,TRUE,1
     FROM IDP_WEBHOOK_TARGET WHERE ID=${literal(target.id)}`);
   const response = await fetch(f.base + f.links, { method: 'POST', headers: {
     Authorization: `Bearer ${f.delegatedToken}`, 'Content-Type': 'application/json',
@@ -204,6 +204,8 @@ test('owner activity shows the realm notification destination and filters organi
   await expect(detail).toContainText(target.url);
   await expect(detail).toContainText(target.id);
   const organization = page.getByRole('combobox', { name: 'Organization', exact: true });
+  // Opening the delivery details scrolls the filters out of view. Return to the field as an owner would.
+  await organization.click();
   await organization.fill(f.other.id);
   await page.getByRole('option').filter({ has: page.getByText(f.other.name, { exact: true }) }).click();
   await expect(page.getByText('No matching setup activity.', { exact: true })).toBeVisible();

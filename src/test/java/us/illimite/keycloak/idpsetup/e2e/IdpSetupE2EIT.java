@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 illimité
+ * Copyright 2025 illimitÃ©
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.AfterClass;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -99,7 +100,7 @@ public class IdpSetupE2EIT {
     private static KeycloakContainer keycloak;
     private static Rest rest;
     private static String token;
-    private static String delegatedToken;
+    private String delegatedToken;
     private static String acmeOrganizationId;
     private static String globexOrganizationId;
     private final Map<String, BrowserSession> browserSessions = new HashMap<>();
@@ -113,6 +114,12 @@ public class IdpSetupE2EIT {
         rest = new Rest(keycloak.baseUrl());
         token = rest.adminToken();
         provisionDelegatedOrganizationAdmin();
+    }
+
+    @Before
+    public void authenticate() {
+        token = rest.adminToken();
+        delegatedToken = rest.tokenFor("acme-admin", "acme-admin");
     }
 
     @AfterClass
@@ -506,8 +513,7 @@ public class IdpSetupE2EIT {
         assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
                 "SCIM resumes after a Keycloak administrator enables the user");
         assertTrue("provisioning restored organization membership", organizationMember(acmeOrganizationId, userId));
-        Resp disabled = rest.postJson(ADMIN_LINKS + "/connections/" + p.providerId() + "/provisioning/disable", token, null);
-        assertStatus(204, disabled, "disable provisioning with an active organization member");
+        disableProvisionedDirectory(p.providerId(), summary.path("provisioningConnectionId").asText(), p.scim(), p.token());
         assertFalse("disabling provisioning removes connector-owned membership", organizationMember(acmeOrganizationId, userId));
         assertTrue("disabling provisioning preserves the native user", nativeUser("org.alice").path("enabled").asBoolean());
         assertEquals(401, rest.scim("GET", p.scim() + "/Users", p.token(), null).status);
@@ -546,6 +552,19 @@ public class IdpSetupE2EIT {
         enableNativeUser(userId);
         assertStatus(200, rest.scim("PATCH", p.scim() + "/Users/" + scimUserId, p.token(), scimActive(true)),
                 "realm-wide provisioning resumes after native approval");
+        disableProvisionedDirectory(p.providerId(), summary.path("provisioningConnectionId").asText(), p.scim(), p.token());
+        assertTrue(nativeUser("realm.bob").path("enabled").asBoolean());
+    }
+
+    private String disableProvisionedDirectory(String providerId, String directoryId, String scim, String bearer) {
+        assertFalse(directoryId.isBlank());
+        String url = ADMIN_LINKS + "/connections/" + providerId + "/provisioning/disable?provisioningConnectionId=" + directoryId;
+        JsonNode progress = requireJson(202, rest.postJson(url, token, null), "fence directory access");
+        assertEquals(directoryId, progress.path("connectionId").asText());
+        assertEquals("DISABLING", progress.path("state").asText());
+        assertStatus(401, rest.scim("GET", scim + "/Users", bearer, null), "directory credentials stop at the fence");
+        assertStatus(204, rest.postJson(url, token, null), "finish scoped access removal");
+        return url;
     }
 
     @Test
@@ -701,8 +720,13 @@ public class IdpSetupE2EIT {
         assertFalse("the leaver can no longer sign in", nativeUser("early.erin").path("enabled").asBoolean());
         assertTrue("membership that predates provisioning stays", organizationMember(acmeOrganizationId, userId));
         assertStatus(204, rest.scim("DELETE", scim + "/Users/" + scimUserId, bearer, null), "SCIM delete after deactivation");
-        assertStatus(204, rest.postJson(ADMIN_LINKS + "/connections/" + providerId + "/provisioning/disable", token, null),
-                "disable provisioning");
+        enableNativeUser(userId);
+        JsonNode restored = requireJson(201, rest.scim("POST", scim + "/Users", bearer, scimUser("early.erin", "early-erin-nameid")),
+                "restore the earlier sign-in on the same connection");
+        assertEquals(scimUserId, restored.path("id").asText());
+        assertTrue(organizationMember(acmeOrganizationId, userId));
+        String directoryId = connectionSummary("?organizationId=" + acmeOrganizationId, providerId).path("provisioningConnectionId").asText();
+        String continuation = disableProvisionedDirectory(providerId, directoryId, scim, bearer);
         assertStatus(204, rest.delete(ADMIN_LINKS + "/" + secondLink.path("id").asText(), token), "withdraw the unused invitation");
         enableNativeUser(userId);
         JsonNode replacement = requireJson(201, rest.postJson(ADMIN_LINKS, token, Rest.json(request)), "new provisioning invite");
@@ -710,6 +734,7 @@ public class IdpSetupE2EIT {
                 "fresh provisioning connection");
         String newScim = credentials.path("scimBaseUrl").asText().substring(keycloak.baseUrl().length());
         assertNotEquals(scim, newScim);
+        assertStatus(204, rest.postJson(continuation, token, null), "a delayed retry finishes only the original directory");
         assertStatus(401, rest.scim("GET", scim + "/Users", bearer, null), "the old token remains revoked");
         assertStatus(201, rest.scim("POST", newScim + "/Users", credentials.path("token").asText(),
                 scimUser("early.erin", "early-erin-nameid")), "adopt the same account with a new connection");
@@ -1685,8 +1710,6 @@ public class IdpSetupE2EIT {
                 "resources", List.of(acmeOrganizationId),
                 "scopes", List.of("manage", "view"),
                 "policies", List.of(policy.path("id").asText())))), "create Acme organization permission");
-
-        delegatedToken = rest.tokenFor("acme-admin", "acme-admin");
     }
 
     private static void createOrganization(String name, String alias, String domain) {

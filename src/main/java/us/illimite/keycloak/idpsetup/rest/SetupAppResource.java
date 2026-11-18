@@ -53,6 +53,7 @@ import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftC
 import us.illimite.keycloak.idpsetup.representations.SetupExchangeRequest;
 import us.illimite.keycloak.idpsetup.representations.SetupExchangeResponse;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
+import us.illimite.keycloak.idpsetup.security.SessionRateBudget;
 import us.illimite.keycloak.idpsetup.security.SetupSession;
 import us.illimite.keycloak.idpsetup.security.SetupSessionService;
 import us.illimite.keycloak.idpsetup.security.SetupSessionCookies;
@@ -330,8 +331,8 @@ public class SetupAppResource {
     @Produces(MediaType.APPLICATION_JSON)
     public Response registration(@PathParam("providerType") String providerType) {
         return handle(() -> {
-            SetupSession resolved = requireSession();
             requireSessionRateLimit();
+            SetupSession resolved = requireSession();
             return Response.ok(service().getRegistrationForLink(resolved.linkId(), providerType)).build();
         });
     }
@@ -342,8 +343,8 @@ public class SetupAppResource {
     @Produces(MediaType.APPLICATION_JSON)
     public Response importMetadata(InputStream input, @HeaderParam(CSRF_HEADER) String csrfToken) {
         return handle(() -> {
-            SetupSession resolved = requireSessionCsrf(csrfToken);
             requireSessionRateLimit();
+            SetupSession resolved = requireSessionCsrf(csrfToken);
             us.illimite.keycloak.idpsetup.representations.MetadataImportRequest request;
             try {
                 request = StrictSetupRequest.read(input, 4096,
@@ -512,10 +513,10 @@ public class SetupAppResource {
         sessionBudget().requireSession(linkId);
     }
 
-    private us.illimite.keycloak.idpsetup.security.SessionRateBudget sessionBudget() {
+    SessionRateBudget sessionBudget() {
         DeploymentPolicy policy = DeploymentPolicy.fromEnvironment();
         String realmId = session.getContext().getRealm().getId();
-        return new us.illimite.keycloak.idpsetup.security.SessionRateBudget(
+        return new SessionRateBudget(
                 (category, limit) -> new SetupRateLimiter(session, category, limit).tryAcquire(realmId, Time.currentTime()),
                 (category, limit) -> new SetupRateLimiter(session, category, limit).tryAcquireForSession(realmId, Time.currentTime()),
                 policy.sessionAddressRateLimit(), policy.sessionRateLimit());

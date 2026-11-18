@@ -88,7 +88,7 @@ public final class JpaProvisioningStore implements ProvisioningStore {
     }
     @Override public List<ProvisionedResourceEntity> resourcesByNativeIds(ProvisioningScope scope,String kind,Set<String> nativeIds) {
         if(nativeIds.isEmpty())return List.of();
-        if(nativeIds.size()>1000)throw new ProvisioningException("invalid_members");
+        if(nativeIds.size()>NATIVE_ID_BATCH)throw new ProvisioningException("invalid_members");
         return scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.kind=:kind and r.nativeId in :nativeIds")
             .setParameter("kind",kind).setParameter("nativeIds",nativeIds).setMaxResults(1001).getResultList();
     }
@@ -102,8 +102,8 @@ public final class JpaProvisioningStore implements ProvisioningStore {
     }
     @Override public List<ProvisionedResourceEntity> activeResources(ProvisioningScope scope,int max) {
         if(max<1||max>1001)throw new IllegalArgumentException("Invalid deactivation bound");
-        return scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.active=true and r.deleted=false order by r.id")
-                .setMaxResults(max).getResultList();
+        return scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.active=true and r.deleted=false order by r.kind,r.id")
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).setMaxResults(max).getResultList();
     }
     @Override public List<CredentialUsage> credentialUsage(ProvisioningScope scope,int max) {
         if(max<1||max>101)throw new IllegalArgumentException("Invalid credential bound");

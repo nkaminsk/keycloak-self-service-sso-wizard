@@ -112,7 +112,7 @@ test('hard node loss preserves a strict proof pair and recovered session on the 
   expect(await f.providers()).toHaveLength(1);
 });
 
-test('outbox history cleanup runs on the cluster without webhook key or origins', async ({ f, stack }) => {
+test('outbox history cleanup runs on the cluster without webhook key or origins', { tag: '@server' }, async ({ f, stack }) => {
   const realm = (await f.call(`/admin/realms/${f.realm}`)).id;
   const ids = [realm, f.org.id];
   if (ids.some(id => !/^[a-zA-Z0-9._:-]+$/.test(id))) throw new Error('Unexpected fixture identifier');

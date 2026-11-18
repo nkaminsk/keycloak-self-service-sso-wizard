@@ -1,4 +1,5 @@
 import type { ProbeResult, SetupContext } from "./api";
+import { validMappingSource } from "../../shared-ui/mappingSources";
 import { TRANSIENT_NAME_ID, type WizardData } from "./wizard";
 
 export type FieldErrors = Record<string, string>;
@@ -119,6 +120,7 @@ function validateSamlStep(data: WizardData): FieldErrors {
   } else if (!isBlank(data.ssoUrl) && !isValidHttpUrl(data.ssoUrl)) {
     errors.ssoUrl = INVALID_URL;
   }
+  if (!isBlank(data.sloUrl) && !isValidHttpUrl(data.sloUrl)) errors.sloUrl = INVALID_URL;
 
   if (!hasMetadata && isBlank(data.signingCertificate)) {
     errors.signingCertificate =
@@ -248,8 +250,7 @@ export function validateMappingStep(data: WizardData, rules?: SetupContext["mapp
       errors[`mapper-${index}`] =
         "Enter both the claim/attribute and the user field, or remove the row.";
     }
-    if (hasAttribute && (mapper.attributeName.length > 256 ||
-      [...mapper.attributeName].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) >= 127 && character.charCodeAt(0) <= 159 || '<>${}|\\'.includes(character)))) {
+    if (hasAttribute && !validMappingSource(data.providerType, mapper.attributeName)) {
       errors[`mapper-${index}`] = "Enter one source name (up to 256 characters), without control characters or template expressions.";
     }
     const target = mapper.userAttribute.trim();

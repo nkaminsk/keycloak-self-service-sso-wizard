@@ -46,6 +46,8 @@ For updates, omit `organizationId` and `organizationIds`: the link inherits ever
 
 Credential-only links inherit the default profile's lifetime and sign-in test requirements. If that default covers a different protocol, the link uses credential rotation rules for the target connection. An explicitly selected profile must support the target protocol.
 
+SAML certificate changes require a provider that verifies signatures against its configured certificates. If the provider obtains signing keys from a metadata descriptor, manage rotation through that descriptor. A successful `ROTATE_CREDENTIALS` sign-in verifies that one of the submitted certificates works. To prove a new key before adding it alongside an old one, use `MAINTAIN` with `CERTIFICATE_ADD`. For a provider with backchannel logout enabled, change the logout URL in the native Keycloak console.
+
 Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
 ## Optional settings
@@ -99,6 +101,8 @@ Branding belongs to the profile policy, rather than the invitation request:
 `accent` sets accent and button colors. Optional `headerColor` sets the header background; omit it or use null for the default dark header. Both accept six-digit hex colors, with readable black or white text chosen automatically. Upload a PNG or JPEG through the profile editor for `logoAssetId`; transparent PNGs display directly on the header. The optional heading accepts up to 80 plain-text characters; the optional message accepts up to 500 and allows line breaks. Omit either welcome field, or use null, for the standard wording. The optional `introduction` provides up to 2,000 plain-text characters, including line breaks. These values are copied into each issued invitation; editing a profile affects new invitations. Native and external identity-provider sign-in pages keep their own themes.
 
 ## Management
+
+An OIDC mapping source accepts an absolute URI claim name such as `https://claims.example/user/email` as one JSON key. Use `profile.email` for the `email` property of a nested `profile` object. For a top-level key named `profile.email`, enter `profile\.email` in the form or `"profile\\.email"` in a JSON request.
 
 Realm owners can read `GET /admin/realms/{realm}/idp-setup-links/profiles/settings` for `availableMappingFields` (safe custom fields already defined in Keycloak User Profile) and `approvedMappingFields` (fields offered to new invitations). Update only this approval with:
 

@@ -82,7 +82,7 @@ function capabilityIssue(
     case "CERTIFICATE_REPLACE":
     case "CERTIFICATE_RETIRE":
       if (target.providerType !== "saml" || !target.certificateChangesSupported)
-        return "Signing certificate changes require SAML signature validation.";
+        return "Signing certificate changes require SAML to verify signatures with locally configured certificates.";
       if (target.status === "INVALID_CERTIFICATE")
         return "The existing certificate set could not be inspected.";
       if (capability === "CERTIFICATE_ADD" && target.certificates.length >= 5)
@@ -1110,7 +1110,7 @@ export function CreateLinkModal({
                       : "Client-secret rotation unavailable for this authentication method."
                     : inspection.certificateChangesSupported
                       ? "Signing certificate changes supported."
-                      : "Signing certificate changes unavailable because signature validation is off."}
+                      : "Signing certificate changes unavailable. This provider must verify signatures with locally configured certificates."}
                 </p>
                 <h4>Current endpoints</h4>
                 {Object.entries(inspection.endpoints).length ? (

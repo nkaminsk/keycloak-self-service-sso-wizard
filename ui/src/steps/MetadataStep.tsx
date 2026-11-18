@@ -74,7 +74,7 @@ export const MetadataStep = ({ context, data, update, errors, correcting, replac
       {field("clientSecret", "client-secret", "Client secret", !keepingSecret)}
       {correcting && <Checkbox id="replace-client-secret" label="Replace saved client secret" isChecked={Boolean(replaceCredential)} onChange={(_event, checked) => onReplaceCredentialChange?.(checked)} />}
     </fieldset>}
-    <details className="sso-advanced" open={Boolean(errors.clientAuthMethod || endpointsInAdvanced && (errors.issuer || errors.authorizationUrl || errors.tokenUrl || errors.jwksUrl || errors.userInfoUrl)) || undefined}><summary data-testid="advanced-settings">Advanced</summary>
+    <details className="sso-advanced" open={Boolean(errors.sloUrl || errors.clientAuthMethod || endpointsInAdvanced && (errors.issuer || errors.authorizationUrl || errors.tokenUrl || errors.jwksUrl || errors.userInfoUrl)) || undefined}><summary data-testid="advanced-settings">Advanced</summary>
       {endpointsInAdvanced && endpoints}
       {oidc ? <>
         <FormGroup label="Client authentication" fieldId="client-auth-method" labelIcon={<ContextHelp label="OIDC client authentication">Match your provider's application setting. Use the application secret with the method configured by your provider.</ContextHelp>}>

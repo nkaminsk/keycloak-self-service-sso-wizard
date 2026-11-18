@@ -58,9 +58,3 @@ services:
     <<: *server
     profiles: [second-node]
     ports: ['127.0.0.1:${IDP_RELEASE_PORT2}:8080']
-  collector:
-    image: node:24-alpine
-    profiles: [telemetry]
-    mem_limit: 128m
-    volumes: ['./release-tests/collector.cjs:/fixture/collector.cjs:ro']
-    command: [node, /fixture/collector.cjs]

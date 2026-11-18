@@ -579,7 +579,7 @@ describe("create setup link dialog", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Allowed updates" }), "MAINTAIN");
     await screen.findByText("Current connection health: READY");
     if (capabilities.includes("CREDENTIAL_ROTATION")) expect(screen.getByText(/Client-secret rotation unavailable/)).toBeInTheDocument();
-    if (capabilities.some(capability => capability.startsWith("CERTIFICATE_"))) expect(screen.getByText(/Signing certificate changes unavailable/)).toBeInTheDocument();
+    if (capabilities.some(capability => capability.startsWith("CERTIFICATE_"))) expect(screen.getByText(/Signing certificate changes unavailable.*configured certificates/)).toBeInTheDocument();
     await user.selectOptions(await screen.findByRole("combobox", { name: "Setup profile" }), "maintenance");
     await screen.findByText(/Allowed updates:/);
     if (capabilities.includes("PROFILE_MAPPINGS")) expect(screen.getByText(/Editable mapping selections: none/)).toBeInTheDocument();

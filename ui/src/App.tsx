@@ -1032,7 +1032,7 @@ function fieldId(field: string): string | undefined {
   const fields: Record<string, string> = {
     metadataUrl: "metadata-url", metadataXml: "metadata-xml", signingCertificate: "signing-certificate", authorizationUrl: "authorization-url",
     clientAuthMethod: "client-auth-method", tokenUrl: "token-url", clientId: "client-id", clientSecret: "client-secret", userInfoUrl: "userinfo-url",
-    jwksUrl: "jwks-url", issuer: "issuer", entityId: "entity-id", ssoUrl: "sso-url",
+    jwksUrl: "jwks-url", issuer: "issuer", entityId: "entity-id", ssoUrl: "sso-url", sloUrl: "slo-url",
     principalAttribute: "principal-attribute", nameIdPolicyFormat: "nameid-format",
     acceptUntestedRisk: "accept-untested-risk",
   };

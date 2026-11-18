@@ -1,4 +1,5 @@
 import { completionUrlError, plainText, type FieldErrors } from "./ownerValidation";
+import { validMappingSource } from "../../shared-ui/mappingSources";
 import type { MappingRule, SetupPolicy } from "./types";
 
 const mapping = (id: string, label: string, oidc: string): MappingRule => ({
@@ -60,7 +61,7 @@ export function policyFieldErrors(policy: SetupPolicy, origins?: string[]): Fiel
     ids.add(rule.id); targets.add(rule.target);
     for (const protocol of ["oidc", "saml"] as const) {
       const source = rule.defaultSourceByProtocol[protocol];
-      if ((source && (!plainText(source.name, 256) || (protocol === "oidc") !== (source.kind === "OIDC_CLAIM"))) || (!source && rule.required && policy.allowedProtocols.includes(protocol))) errors[`${prefix}-${protocol}`] = `${protocol.toUpperCase()} source must contain 1 to 256 characters without markup or control characters.`;
+      if ((source && (!validMappingSource(protocol, source.name) || (protocol === "oidc") !== (source.kind === "OIDC_CLAIM"))) || (!source && rule.required && policy.allowedProtocols.includes(protocol))) errors[`${prefix}-${protocol}`] = `${protocol.toUpperCase()} source must contain 1 to 256 characters without markup, control characters or template expressions.`;
       if (rule.target === "username" && source?.kind === "SAML_ATTRIBUTE_FRIENDLY_NAME") errors[`${prefix}-${protocol}`] = "Username requires the SAML attribute name, not a friendly name.";
     }
   });

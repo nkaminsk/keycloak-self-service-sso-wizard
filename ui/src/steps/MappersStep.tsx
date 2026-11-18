@@ -1,4 +1,5 @@
 import { ContextHelp } from "../ContextHelp";
+import { oidcSourceHelp } from "../../../shared-ui/mappingSources";
 import { useEffect, useState } from "react";
 import { Button, FormGroup, FormSelect, FormSelectOption, Stack, StackItem, TextInput, Title } from "@patternfly/react-core";
 import { MinusCircleIcon, PlusCircleIcon } from "@patternfly/react-icons";
@@ -44,6 +45,7 @@ export const MappersStep = ({ context, data, update, errors }: StepProps) => {
     </StackItem>
     <StackItem><p>Profile mappings do not change the account identifier.</p><div className="sso-section-heading"><Title headingLevel="h3" size="md">Copy profile details</Title><ContextHelp label="profile fields">Email may support account linking and organization membership under Keycloak policy. Names are used for display. These mappings do not change the account identifier.</ContextHelp></div>
     </StackItem>
+    {oidc && <StackItem><p className="sso-field-hint">{oidcSourceHelp}</p></StackItem>}
     {context?.mappingRules ? <>{context.mappingRules.filter(rule => rule.required || data.mappers.some(mapper => mapper.userAttribute === rule.target)).map(rule => {
       const index = data.mappers.findIndex(mapper => mapper.userAttribute === rule.target);
       const selected = data.mappers[index];

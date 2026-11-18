@@ -44,7 +44,9 @@ public class ProbeStoreEvaluationTest {
 
     @Test
     public void samlTransientFormatIsRejectedFromASingleLogin() {
-        assertEquals(Verdict.TRANSIENT_FORMAT, firstLogin(SAML, TRANSIENT).getVerdict());
+        var result = firstLogin(SAML, TRANSIENT);
+        assertEquals(Verdict.TRANSIENT_FORMAT, result.getVerdict());
+        assertEquals("transient_format", result.getMessageCode());
     }
 
     @Test
@@ -69,6 +71,7 @@ public class ProbeStoreEvaluationTest {
     public void sameSubjectAndSameEmailIsStableConfirmed() {
         IdentityProviderSetupProbeResult r = secondLogin("subject-A", "alice@corp.example", "subject-A", "alice@corp.example");
         assertEquals(Verdict.STABLE_CONFIRMED, r.getVerdict());
+        assertEquals("stable_confirmed", r.getMessageCode());
         assertEquals(Boolean.TRUE, r.getSubjectStable());
         assertEquals(Boolean.TRUE, r.getSameUser());
     }
@@ -102,13 +105,6 @@ public class ProbeStoreEvaluationTest {
         assertEquals(Verdict.TRANSIENT_CONFIRMED, r.getVerdict());
         assertEquals(Boolean.FALSE, r.getSubjectStable());
         assertNull(r.getSameUser());
-    }
-
-    @Test
-    public void verdictMessageCodeIsAlwaysPopulated() {
-        // Each verdict carries human guidance for the wizard - never leave it blank.
-        assertEquals(true, firstLogin(SAML, TRANSIENT).getMessageCode() != null);
-        assertEquals(true, secondLogin("a", "a@a", "a", "a@a").getMessageCode() != null);
     }
 
     @Test

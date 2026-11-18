@@ -112,8 +112,16 @@ export class AdminApi {
   }
 
   getAccess(): Promise<{ platformOwner: boolean; realmWideAllowed: boolean; organizationsEnabled: boolean; provisioningAvailable?: boolean }> { return this.request("/access"); }
-  disableProvisioning(connectionId: string): Promise<void> {
-    return authedFetch<void>(this.#keycloak, `${this.#linksUrl}/connections/${encodeURIComponent(connectionId)}/provisioning/disable`, { method: "POST" });
+  async disableProvisioning(connectionId: string, directoryId?: string | null): Promise<void> {
+    const path = `/connections/${encodeURIComponent(connectionId)}/provisioning/disable`;
+    do {
+      const query = directoryId ? `?provisioningConnectionId=${encodeURIComponent(directoryId)}` : "";
+      const result = await this.request<{ state: string; connectionId: string } | undefined>(path + query, "POST");
+      if (result === undefined) return;
+      if (result?.state !== "DISABLING" || typeof result.connectionId !== "string" || !result.connectionId ||
+          directoryId && result.connectionId !== directoryId) throw new Error("Unexpected disable response");
+      directoryId = result.connectionId;
+    } while (directoryId);
   }
   getConfiguration(): Promise<PluginConfiguration> { return this.request("/configuration"); }
   saveNotification(body: NotificationUpdate): Promise<{ notification: RealmNotificationState; secret: string | null }> { return this.request("/configuration/notification", "PUT", body); }
@@ -252,6 +260,7 @@ export function safeAdminError(error: unknown, fallback: string): string {
     notification_history_limit: "The retained realm notification history limit has been reached. Retired destinations wait for unreferenced retention cleanup. Keep the current destination or ask the operator to review capacity.",
   };
   const message = error.status === 429 ? "Too many requests. Wait 60 seconds, then retry."
+    : error.status === 400 && error.code === "static_certificate_verification_required" ? "This SAML provider must verify signatures with locally configured certificates. Check its signing key source in Keycloak."
     : error.status === 400 && error.code === "required_mapping_unavailable" ? `Required mapping field${requiredField ? ` "${requiredField}"` : ""} must exist in Keycloak User profile and be approved under realm Settings → Approved custom fields.`
     : error.status === 400 && error.code === "shared_domain_policy_unsupported" ? "Multiple organizations require a profile without DNS verification and no domain overrides. Choose compatible rules or one organization."
     : error.status === 400 && error.code === "shared_activation_policy_unsupported" ? "This activation policy does not support shared connections. Choose one organization or ask the realm owner to change the policy."

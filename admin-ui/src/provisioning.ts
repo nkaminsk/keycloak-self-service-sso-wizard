@@ -18,5 +18,6 @@ export function provisioningConnectionSummary({ provisioningState, provisioningT
     status: "Provisioning needs recovery",
     disableAction: "Disable / reconcile",
   };
-  if (provisioningState === "DRAFT") return { status: "Provisioning setup in progress" };
+  if (provisioningState === "DISABLING") return { status: "Provisioning cleanup in progress", disableAction: "Resume disable" };
+  if (provisioningState === "DRAFT") return { status: "Provisioning setup in progress", disableAction: "Disable provisioning" };
 }

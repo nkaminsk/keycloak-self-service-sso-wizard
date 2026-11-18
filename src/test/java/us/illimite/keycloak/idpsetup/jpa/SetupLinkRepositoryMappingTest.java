@@ -53,13 +53,12 @@ public class SetupLinkRepositoryMappingTest {
     }
 
     @Test
-    public void immutableTargetSnapshotAndVersionSurviveMappingRoundTrip() {
+    public void preservesTheTargetSnapshotAndReadsVersionFromTheManagedEntity() {
         IdentityProviderSetupLink link = new IdentityProviderSetupLink();
         link.setTargetProviderInternalId("provider-id");
         link.setTargetProviderAliasSnapshot("acme-oidc");
         link.setTargetProviderFingerprint("structural-fingerprint");
         link.setTargetProviderOrganizationId("acme");
-        link.setVersion(7L);
 
         IdentityProviderSetupLinkEntity entity = new IdentityProviderSetupLinkEntity();
         entity.setVersion(7L);

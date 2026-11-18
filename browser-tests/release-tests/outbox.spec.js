@@ -38,7 +38,7 @@ async function seed(f, stack, target, count, { at = seconds(), state = 'PENDING'
   return events;
 }
 
-test('two nodes serialize one realm notification and enforce retained history without organization mutation', async ({ f }) => {
+test('two nodes serialize one realm notification and enforce retained history without organization mutation', { tag: '@server' }, async ({ f }) => {
   const initial = await notificationState(f);
   const attempts = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
     const response = await fetch(`${f.base}${notificationPath(f)}`, { method: 'PUT', headers: {
@@ -77,7 +77,7 @@ test('two nodes serialize one realm notification and enforce retained history wi
   } });
 });
 
-test('cluster workers drain signed backlog while slow requests leave cleanup running', async ({ f, stack }) => {
+test('cluster workers drain signed backlog while slow requests leave cleanup running', { tag: '@server' }, async ({ f, stack }) => {
   const target = await hook(f, '/slow');
   const start = Date.now();
   const events = await seed(f, stack, target.id, 24);
@@ -105,7 +105,7 @@ test('cluster workers drain signed backlog while slow requests leave cleanup run
     nodes: 2, maximumReceiverConcurrency: reports.map(s => s.maxInFlight) }));
 });
 
-test('organizations share one signed destination and replacement never redirects captured deliveries', async ({ f, stack }) => {
+test('organizations share one signed destination and replacement never redirects captured deliveries', { tag: '@server' }, async ({ f, stack }) => {
   const original = await hook(f, '/failure');
   const held = await seed(f, stack, original.id, 1, { nextAt: seconds() + day });
   const replacement = await hook(f, '/fast');
@@ -130,7 +130,7 @@ test('organizations share one signed destination and replacement never redirects
   expect(await stack.sql(`SELECT count(*) FROM IDP_WEBHOOK_DELIVERY WHERE REALM_ID=${literal(realm)} AND WEBHOOK_ID=${literal(replacement.id)}`)).toBe('2');
 });
 
-test('over-cap destination data rolls back native lifecycle writes and recovers after reconciliation', async ({ f, stack }) => {
+test('over-cap destination data rolls back native lifecycle writes and recovers after reconciliation', { tag: '@server' }, async ({ f, stack }) => {
   const target = await hook(f);
   await f.issue(); // Establish the same caller and request as valid before creating over-cap fixture data.
   const before = await f.call(f.links);
@@ -139,11 +139,11 @@ test('over-cap destination data rolls back native lifecycle writes and recovers 
   const eventsBefore = await count('IDP_INTEGRATION_EVENT');
   const deliveriesBefore = await count('IDP_WEBHOOK_DELIVERY');
   const extra = randomUUID();
-  // Reproduce an older over-cap installation or limits lowered below existing usage.
+  // Seed two enabled realm targets so the lifecycle write reaches its capacity guard.
   // No delivery references this intentionally undecryptable copied fixture target.
   await stack.sql(`INSERT INTO IDP_WEBHOOK_TARGET
-    (ID,REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,ENABLED,REVISION,REALM_WIDE)
-    SELECT ${literal(extra)},REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,TRUE,1,TRUE
+    (ID,REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,ENABLED,REVISION)
+    SELECT ${literal(extra)},REALM_ID,ORG_ID,TARGET_URL,APPROVED_ORIGIN,KEY_CIPHERTEXT,TRUE,1
     FROM IDP_WEBHOOK_TARGET WHERE ID=${literal(target.id)}`);
   const response = await fetch(f.base + f.links, { method: 'POST', headers: {
     Authorization: `Bearer ${f.delegatedToken}`, 'Content-Type': 'application/json',
@@ -159,7 +159,7 @@ test('over-cap destination data rolls back native lifecycle writes and recovers 
   expect((await f.call(f.links)).total).toBe(before.total + 1);
 });
 
-test('retention expires old backlog and preserves referenced history and live leases', async ({ f, stack }) => {
+test('retention expires old backlog and preserves referenced history and live leases', { tag: '@server' }, async ({ f, stack }) => {
   const target = await hook(f, '/fast');
   // Keep old pending work out of claim eligibility so cleanup owns the transition under test.
   const pending = await seed(f, stack, target.id, 1, { at: seconds() - 8 * day, nextAt: seconds() + day });
@@ -204,6 +204,8 @@ test('owner activity shows the realm notification destination and filters organi
   await expect(detail).toContainText(target.url);
   await expect(detail).toContainText(target.id);
   const organization = page.getByRole('combobox', { name: 'Organization', exact: true });
+  // Opening the delivery details scrolls the filters out of view. Return to the field as an owner would.
+  await organization.click();
   await organization.fill(f.other.id);
   await page.getByRole('option').filter({ has: page.getByText(f.other.name, { exact: true }) }).click();
   await expect(page.getByText('No matching setup activity.', { exact: true })).toBeVisible();

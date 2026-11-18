@@ -123,7 +123,7 @@ export type IdentityProviderTargetSummary = {
 export type ConnectionSummary = {
   id: string; alias: string; displayName?: string; providerType: string;
   organizationIds: string[]; shared: boolean; updateAllowed: boolean; enabled: boolean; linkOrganizationsAllowed?: boolean;
-  provisioningState?: string | null; provisioningTokenExpiresAt?: number | null;
+  provisioningState?: string | null; provisioningTokenExpiresAt?: number | null; provisioningConnectionId?: string | null;
 };
 export type ConnectionQuery = { organizationId?: string; realmOnly?: boolean; search?: string; first?: number; max?: number };
 export type PagedConnections = { items: ConnectionSummary[]; total: number; first: number; max: number };

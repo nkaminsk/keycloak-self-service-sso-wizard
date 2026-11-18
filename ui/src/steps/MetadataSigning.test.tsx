@@ -53,6 +53,15 @@ it("rejects a malformed signing requirement before creating a draft", () => {
   }
 });
 
+it.each(["", '<SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example/other"/>'])(
+  "submits the explicit logout URL alongside imported metadata for server reconciliation", logout => {
+    const metadataXml = metadata("false").replace("</IDPSSODescriptor>", logout + "</IDPSSODescriptor>");
+    const data = { ...emptyWizardData, metadataXml, sloUrl: " https://idp.example/logout " };
+    expect(buildCreatePayload(data).saml).toMatchObject({ metadataXml, singleLogoutServiceUrl: "https://idp.example/logout" });
+    expect(buildCreatePayload({ ...data, sloUrl: "" }).saml?.singleLogoutServiceUrl).toBeUndefined();
+    expect(validateIdentityProviderStep({ ...data, sloUrl: "bad url" })).toHaveProperty("sloUrl");
+  });
+
 it("keeps request-signing configuration outside the credential-only payload", () => {
   const data = { ...emptyWizardData, signAuthnRequests: true, signingCertificate: "Y2VydA==" };
   expect(buildRotationPayload("saml", data)).toEqual({ providerType: "saml", rotation: { signingCertificates: ["Y2VydA=="] } });

@@ -162,10 +162,24 @@ public class SamlConfigurationPolicyTest {
     }
 
     private static SAMLIdentityProviderConfig nativeMetadataConfig(String sso, String slo, String requestBinding) {
+        return nativeMetadataConfig(sso, slo, requestBinding, null);
+    }
+
+    @Test public void explicitLogoutCompletesMetadataAndMustMatchAnAdvertisedEndpoint() {
+        String logout = "https://idp.example/logout";
+        String sso = service("SingleSignOnService", "HTTP-POST", "https://idp.example/sso");
+        assertEquals(logout, nativeMetadataConfig(sso, "", null, logout).getSingleLogoutServiceUrl());
+        String advertised = service("SingleLogoutService", "HTTP-POST", logout);
+        assertTrue(nativeMetadataConfig(sso, advertised, null, logout).isPostBindingLogout());
+        assertEquals("metadata_mismatch", assertThrows(ProtocolValidationException.class,
+                () -> nativeMetadataConfig(sso, advertised, null, "https://idp.example/other")).getCode());
+    }
+
+    private static SAMLIdentityProviderConfig nativeMetadataConfig(String sso, String slo, String requestBinding, String explicitLogout) {
         SamlConfigurationRequest request = validSaml();
         request.setRequestBinding(requestBinding);
         request.setSingleSignOnServiceUrl(null);
-        request.setSingleLogoutServiceUrl(null);
+        request.setSingleLogoutServiceUrl(explicitLogout);
         request.setMetadataXml("""
                 <EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example/saml">
                   <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">

@@ -54,6 +54,27 @@ public class RealmNotificationManagementTest {
             assertThrows(IllegalStateException.class,()->change(manager,id,1,null));em.getTransaction().commit();
         }
     }
+    @Test public void storesCanonicalPathAndPreservesCredentialWhenResavingAnOlderDestination() throws Exception {
+        try(var factory=database();var em=factory.createEntityManager()) {
+            em.getTransaction().begin();seed(em);
+            var manager=manager(em,true,1);
+            String entered="HTTP://127.0.0.1/first/../hook%2Fone";
+            String canonical="http://127.0.0.1/hook%2Fone";
+            String id=id(change(manager,null,0,entered));
+            var target=em.find(WebhookTargetEntity.class,id);
+            assertEquals(canonical,target.targetUrl);
+            String key=target.keyCiphertext;
+            target.targetUrl=entered;
+            em.getTransaction().commit();em.clear();em.getTransaction().begin();
+            assertNull(field(change(manager,id,1,canonical),"secret"));
+            em.getTransaction().commit();em.clear();em.getTransaction().begin();
+            assertEquals(id,field(state(manager),"id"));
+            assertEquals(canonical,field(state(manager),"url"));
+            assertEquals(1L,field(state(manager),"revision"));
+            assertEquals(key,em.find(WebhookTargetEntity.class,id).keyCiphertext);
+            em.getTransaction().commit();
+        }
+    }
     @Test public void disableWithoutKeyPreservesRevisionAcrossRetainedTargetCleanup() throws Exception {
         try(var factory=database();var em=factory.createEntityManager()) {
             em.getTransaction().begin();seed(em);var ready=manager(em,true,20);

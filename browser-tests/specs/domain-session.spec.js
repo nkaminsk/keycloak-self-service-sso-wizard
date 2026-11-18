@@ -1,6 +1,6 @@
 import { test, expect } from '../support/fixtures.js';
 
-for (const provider of ['oidc', 'saml']) test(`${provider} retired DNS policies cannot create new invitations`, async ({ f }) => {
+for (const provider of ['oidc', 'saml']) test(`${provider} retired DNS policies cannot create new invitations`, { tag: '@server' }, async ({ f }) => {
   const providers = await f.providers();
   const native = await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}`);
   const policy = {
@@ -17,7 +17,7 @@ for (const provider of ['oidc', 'saml']) test(`${provider} retired DNS policies 
   expect((await f.call(`/admin/realms/${f.realm}/organizations/${f.org.id}`)).domains).toEqual(native.domains);
 });
 
-test('removed DNS management routes expose no owner or recipient operations', async ({ f }) => {
+test('removed DNS management routes expose no owner or recipient operations', { tag: '@server' }, async ({ f }) => {
   const domains = `${f.links}/organizations/${f.org.id}/domains`;
   await f.call(domains, { status: 404 });
   for (const action of ['challenge', 'verify', 'revoke', 'override', 'routing/provider'])

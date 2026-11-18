@@ -1,14 +1,15 @@
 import type { DraftMapper, DraftRequest, MaintenanceEndpoint, MaintenanceRequest, SetupContext, TargetInspection } from "./api";
 import { displayNameError, isLikelyCertificate, isValidHttpUrl } from "./validation";
+import { validMappingSource } from "../../shared-ui/mappingSources";
 
 export const endpointLabels: Record<MaintenanceEndpoint, string> = {
   authorizationUrl: "Authorization URL", tokenUrl: "Token URL", userInfoUrl: "User info URL",
   jwksUrl: "JWKS URL", logoutUrl: "Logout URL", singleSignOnServiceUrl: "Single sign-on URL",
   singleLogoutServiceUrl: "Single logout URL",
 };
-export const endpointsFor = (type: "oidc" | "saml"): MaintenanceEndpoint[] => type === "oidc"
+export const endpointsFor = (target: TargetInspection): MaintenanceEndpoint[] => target.providerType === "oidc"
   ? ["authorizationUrl", "tokenUrl", "userInfoUrl", "jwksUrl", "logoutUrl"]
-  : ["singleSignOnServiceUrl", "singleLogoutServiceUrl"];
+  : target.backchannelLogoutOwnerManaged ? ["singleSignOnServiceUrl"] : ["singleSignOnServiceUrl", "singleLogoutServiceUrl"];
 
 export type MaintenanceData = {
   displayNameSelected: boolean; displayName: string;
@@ -40,7 +41,7 @@ export function emptyMaintenance(target: TargetInspection): MaintenanceData {
 export function selectedMaintenance(target: TargetInspection, prior: MaintenanceRequest, clientSecretSelected = false): MaintenanceData {
   return { ...emptyMaintenance(target), displayNameSelected: prior.displayName !== undefined,
     displayName: prior.displayName ?? target.displayName,
-    endpoints: { ...target.endpoints, ...prior.endpoints }, selectedEndpoints: Object.keys(prior.endpoints ?? {}) as MaintenanceEndpoint[],
+    endpoints: { ...target.endpoints, ...prior.endpoints }, selectedEndpoints: endpointsFor(target).filter(key => prior.endpoints?.[key] !== undefined),
     mappers: prior.mappers?.length ? [...target.mappers.filter(mapper => !prior.mappers?.some(selected => selected.userAttribute === mapper.userAttribute)), ...prior.mappers] : target.mappers,
     selectedMapperTargets: prior.mappers?.map(mapper => mapper.userAttribute) ?? [],
     clientSecretSelected, clientSecret: "", certificateOperation: prior.certificateOperation ?? "",
@@ -85,8 +86,7 @@ export function validateMaintenance(data: MaintenanceData, target: TargetInspect
   for (const targetName of data.selectedMapperTargets) {
     const mapper = data.mappers.find(item => item.userAttribute === targetName);
     const rule = context.mappingRules?.find(item => item.target === targetName);
-    if (!mapper || !rule || targetName.toLowerCase() === "username" || !mapper.attributeName.trim() ||
-      mapper.attributeName.length > 256 || /[<>${}|\\\r\n]/.test(mapper.attributeName) ||
+    if (!mapper || !rule || targetName.toLowerCase() === "username" || !validMappingSource(target.providerType, mapper.attributeName) ||
       (!rule.sourceEditable && mapper.attributeName !== rule.defaultSourceByProtocol[target.providerType]?.name))
       errors[`mapper-${targetName}`] = "Choose an allowed non-username profile source.";
   }

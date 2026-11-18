@@ -50,14 +50,18 @@ public class SqlServerSchemaIT {
                     database.setDefaultSchemaName(schema);
                     database.setLiquibaseSchemaName(schema);
                     SetupSchemaTest.withLiquibase(() -> {
-                        initialize(SetupSchemaTest.parse(database), database);
+                        var changelog = SetupSchemaTest.parse(database);
+                        initialize(changelog, database);
+                        int expectedChanges = changelog.getChangeSets().size();
+                        assertEquals(expectedChanges, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
                         assertEquals(2, scalar(connection, "SELECT COUNT(*) FROM sys.indexes WHERE object_id="
                                 + "OBJECT_ID('dbo.IDENTITY_PROVIDER_SETUP_LINK') AND is_unique=1 AND has_filter=1"));
                         exerciseLifecycle(connection, schema);
                         exerciseProfileUnicode(connection);
                         // A second startup is idempotent on the fresh schema.
                         initialize(SetupSchemaTest.parse(database), database);
-                        assertEquals(4, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
+                        assertEquals(expectedChanges, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
+                        assertEquals(0, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG WHERE EXECTYPE <> 'EXECUTED'"));
                     });
                 } finally {
                     execute(control, "ALTER DATABASE " + fixtureDatabase + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE");

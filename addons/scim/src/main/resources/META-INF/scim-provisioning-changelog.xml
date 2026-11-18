@@ -144,6 +144,15 @@
       <column name="CONNECTION_ID" />
       <column name="ID" />
     </createIndex>
+    <!-- Seek directly to the next active projections, ordered group-first, on every owner cleanup request. -->
+    <createIndex tableName="IDP_PROVISION_RESOURCE" indexName="IDX_PROV_RES_TEARDOWN">
+      <column name="REALM_ID" />
+      <column name="CONNECTION_ID" />
+      <column name="ACTIVE" />
+      <column name="DELETED" />
+      <column name="KIND" />
+      <column name="ID" />
+    </createIndex>
     <!-- "Is this account owned by another connection?" runs on every SCIM write. -->
     <createIndex tableName="IDP_PROVISION_RESOURCE" indexName="IDX_PROV_RES_NATIVE">
       <column name="REALM_ID" />

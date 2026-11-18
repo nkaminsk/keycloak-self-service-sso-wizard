@@ -1,4 +1,5 @@
 import { OwnerErrorSummary, OwnerFieldError } from "./OwnerFormErrors";
+import { oidcSourceHelp } from "../../shared-ui/mappingSources";
 import { plainText, useOwnerValidation } from "./ownerValidation";
 import { ContextHelp } from "./ContextHelp";
 import { Alert, Button, Modal, ModalVariant, Spinner, Title } from "@patternfly/react-core";
@@ -326,7 +327,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
           }),
         "text",
         `mapping-${index}-oidc`,
-        "The claim name or URI, such as email, not a user's email address. The provider supplies the value at sign-in.",
+        oidcSourceHelp,
       )
     ) : (
       <>

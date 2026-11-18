@@ -116,13 +116,13 @@ public final class WorkspaceRepository {
                     orgs.stream().map(Organization::id).toList(), orgs.size() > 1,
                     allScopesManaged && (!orgs.isEmpty() || deploymentPolicy.allowRealmWideLinks()),
                     enabled, allScopesManaged && enabled && !blocksSharing,
-                    status == null ? null : status.state(), status == null ? null : status.tokenExpiresAt());
+                    status == null ? null : status.connectionId(), status == null ? null : status.state(), status == null ? null : status.tokenExpiresAt());
             return new Connection(summary, realms.get(providerRealm), orgs, orgsEnabled);
         }).toList();
         return new Page<>(items, total, first, limit(max));
     }
 
-    private record Provisioning(String state, Long tokenExpiresAt) {}
+    private record Provisioning(String connectionId, String state, Long tokenExpiresAt) {}
 
     /** The current provisioning reservation, or the latest disabled record, with its newest live token expiry. */
     private Map<String, Provisioning> provisioning(Set<String> providerIds) {
@@ -139,7 +139,7 @@ public final class WorkspaceRepository {
                 .setParameter("ids", latest.values().stream().map(row -> (String) row[1]).toList()).getResultList()
                 .forEach(row -> expiry.put((String) row[0], (Long) row[1]));
         Map<String, Provisioning> result = new HashMap<>();
-        latest.forEach((provider, row) -> result.put(provider, new Provisioning((String) row[2], expiry.get((String) row[1]))));
+        latest.forEach((provider, row) -> result.put(provider, new Provisioning((String) row[1], (String) row[2], expiry.get((String) row[1]))));
         return result;
     }
 

@@ -42,7 +42,7 @@ for exactly one organization**, never on shared connections:
 Choose the **Token permissions** (Auth0's provisioning scopes): Read, Create, Replace, Update and Delete, for users and
 for groups, which map to `get`, `post`, `put`, `patch` and `delete` on `/Users` and `/Groups`. At least one user
 permission is required; the default is every user permission and no group permission. A request outside the token's
-permissions gets SCIM 403 (a `POST .search` counts as a read). Then choose a **Token lifetime** of 1–366 days (default
+permissions gets SCIM 403 (a `POST .search` counts as a read). Then choose a **Token lifetime** of 1â€“366 days (default
 365). Every token expires; replace it from the provisioning panel (`/realms/{realm}/scim-provisioning/admin`) before
 it does.
 
@@ -67,6 +67,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
 
 - The token can read and change only accounts and groups it created or adopted, in its organization or, for a
   realm-wide connection, in its realm.
+- Retrying an equivalent `POST /Users` or `POST /Groups` with the same `externalId` preserves the resource ID and version. To change a
+  live resource, use an authorized `PUT` or `PATCH`. Conflicting creates return HTTP 409. Reprovisioning a deleted
+  resource also requires update permission for that resource type. A create-only connection may create an inactive
+  user. Adopting an existing user as inactive requires user update permission.
 - **Organization connections:** provisioned users join the organization; groups are organization groups.
 - **Realm-wide connections:** there is no membership step. Groups are top-level realm groups the connection creates;
   a name already used by another top-level group is a SCIM conflict, and the token can never rename, adopt, join or
@@ -79,10 +83,14 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   this connection created. Anything else is a SCIM conflict; there is no matching by username or email. An adopted
   person keeps the organization membership they already had: they can join the connection's groups, and leaving
   (deactivation or delete) removes those groups and disables the account without removing that membership.
+- An adopted account remains eligible for disable only while its provider link still has the original upstream subject.
+  A role granted through an organization group or its ancestors also protects a memberâ€™s profile from directory edits.
 - Deactivating or deleting a person disables the account when this connection exclusively owns it. To restore a
   disabled account, a Keycloak administrator must enable it in the Users console before the directory retries
   activation or reprovisioning. A retry against a disabled account returns SCIM 409. Restoration also requires the
-  connection to retain exclusive ownership of the account.
+  connection to retain exclusive ownership of the account. For an adopted person, retry with the original upstream
+  subject after the administrator enables the same native account. Its pre-existing organization membership must
+  still be present. The person keeps the same SCIM ID and native profile.
 - Provisioned email addresses are not limited to verified domains: provisioning gets the same trust as the
   connection's identity provider.
 - While provisioning is on, the connection cannot be shared with more organizations. If a realm-wide connection's
@@ -90,7 +98,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   until it is disabled. **Disable provisioning** on the connection (realm connections view) uses the add-on's safe
   disable, which removes only the access it granted: organization membership it added and groups it created. It does
   not disable accounts, so people keep signing in through the connection, as with Auth0 when SCIM is turned off.
-  Disabling provisioning retires its bearer credentials. To set it up again, issue a new invitation and use the
+  When disable starts, Keycloak retires the bearer credentials and blocks new directory requests. The owner panel
+  continues cleanup in batches. If interrupted, resume from the connection. A conflicting native membership requires
+  reconciliation before cleanup can finish. The connection keeps its provider reservation until it reaches
+  `DISABLED`. To set it up again, issue a new invitation and use the
   new connection's credentials. If a retained group name collides with the replacement directory's groups, review
   the native group in Keycloak and rename or delete it before the directory retries. In standalone OAuth mode, use
   a new dedicated service account for the replacement.

@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -20,6 +21,8 @@ import org.junit.Test;
 import org.keycloak.common.util.Time;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.*;
+import org.keycloak.storage.StorageId;
+import org.keycloak.userprofile.UserProfileProvider;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditEventEntity;
 import us.illimite.keycloak.idpsetup.integration.*;
 import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
@@ -27,6 +30,7 @@ import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.maintenance.IdpSetupMaintenanceListenerFactory;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;
+import us.illimite.keycloak.idpsetup.representations.CreateIdentityProviderSetupLinkRequest;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 import us.illimite.keycloak.idpsetup.security.SetupLinkActor;
@@ -72,27 +76,52 @@ public class SetupLinkRevocationTest {
             case "put" -> { values.put((String) a[0], new HashMap<>((Map<String, String>) a[2])); yield null; }
             default -> throw new AssertionError(m.getName());
         });
-        var realm = proxy(RealmModel.class, (p, m, a) -> {
-            if (m.getName().equals("getId")) return "realm";
-            throw new AssertionError(m.getName());
+        var firstLogin = new AuthenticationFlowModel();
+        firstLogin.setId("first-login");
+        var realm = proxy(RealmModel.class, (p, m, a) -> switch (m.getName()) {
+            case "getId", "getName" -> "realm";
+            case "getAttribute" -> null;
+            case "getFirstBrokerLoginFlow" -> firstLogin;
+            case "getAuthenticationExecutionsStream" -> Stream.empty();
+            default -> throw new AssertionError(m.getName());
         });
-        var context = proxy(KeycloakContext.class, (p, m, a) -> realm);
+        var context = proxy(KeycloakContext.class, (p, m, a) -> m.getName().equals("getRealm") ? realm : null);
         var maintenance = new IdpSetupMaintenanceListenerFactory();
         var keycloakFactory = proxy(KeycloakSessionFactory.class, (p, m, a) -> maintenance);
         var users = proxy(UserProvider.class, (p, m, a) -> {
-            if (m.getName().equals("preRemove")) return null;
+            if (m.getName().equals("preRemove") || m.getName().equals("getUserById")) return null;
             throw new AssertionError(m.getName());
         });
         session = proxy(KeycloakSession.class, (p, m, a) -> switch (m.getName()) {
             case "getContext" -> context;
             case "identityProviders" -> nativeProviders;
             case "users" -> users;
+            case "realms" -> null;
             case "getKeycloakSessionFactory" -> keycloakFactory;
-            case "getProvider" -> a[0] == JpaConnectionProvider.class ? jpa : memory;
+            case "getProvider" -> a[0] == JpaConnectionProvider.class ? jpa : a[0] == UserProfileProvider.class ? null : memory;
             default -> throw new AssertionError(m.getName());
         });
         links = new SetupLinkRepository(session);
         service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+    }
+
+    @Test public void federatedIssuerIdSurvivesIssuanceRevocationAndAudit() {
+        String id = new StorageId(UUID.randomUUID().toString(), "é".repeat(216)).getId();
+        assertEquals(255, id.length());
+        var issuer = new SetupLinkActor(id, true, ignored -> true);
+        var issuingService = new IdentityProviderSetupService(session, new DeploymentPolicy(true));
+        var invitation = issuingService.createSetupLink(new CreateIdentityProviderSetupLinkRequest(), issuer);
+        em.getTransaction().commit();
+        em.clear();
+        em.getTransaction().begin();
+        assertEquals(id, invitation.getCreatedByUserId());
+        assertEquals(id, links.getById(invitation.getId()).getCreatedByUserId());
+        issuingService.revokeSetupLink(invitation.getId(), issuer);
+        em.flush(); em.clear();
+        assertEquals(IdentityProviderSetupStatus.REVOKED, links.getById(invitation.getId()).getStatus());
+        assertEquals(List.of("LINK_ISSUED", "LINK_REVOKED"), em.createQuery(
+                "select e.eventType from SetupAuditEventEntity e where e.setupLinkId = :link and e.actorId = :actor order by e.eventType",
+                String.class).setParameter("link", invitation.getId()).setParameter("actor", id).getResultList());
     }
 
     @After public void closeDatabase() {

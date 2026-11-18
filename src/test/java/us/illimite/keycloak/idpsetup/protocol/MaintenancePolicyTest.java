@@ -8,6 +8,37 @@ import org.keycloak.models.IdentityProviderModel;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 
 public class MaintenancePolicyTest {
+    @Test public void certificateMaintenanceRequiresStaticVerificationOnTheLiveAndTestedProviders() {
+        var generic = SetupPolicy.generic();
+        var policy = new SetupPolicy(generic.schemaVersion(), generic.allowedProtocols(), generic.allowedProviderIds(),
+                generic.allowedOidcAuthMethods(), generic.defaultTtlSeconds(), generic.maxTtlSeconds(), true, true,
+                generic.mappings(), generic.branding(), generic.completion(),
+                Set.of(SetupPolicy.MaintenanceCapability.CERTIFICATE_REPLACE, SetupPolicy.MaintenanceCapability.DISPLAY_NAME),
+                generic.domains());
+        var request = new MaintenanceRequest();
+        request.setCertificateOperation("REPLACE");
+        request.setSigningCertificates(List.of(SamlConfigurationPolicyTest.CERTIFICATE));
+        var live = new IdentityProviderModel();
+        live.setProviderId("saml");
+        live.setConfig(Map.of("validateSignature", "true"));
+        var staged = MaintenanceDelta.prepare(live, request, policy);
+        var draft = new IdentityProviderModel(live);
+        draft.getConfig().putAll(staged.probeReplacements());
+
+        var descriptor = new IdentityProviderModel(live);
+        descriptor.getConfig().put("useMetadataDescriptorUrl", "true");
+        descriptor.setMetadataDescriptorUrl("https://idp.example/metadata");
+        assertThrows(ProtocolValidationException.class, () -> MaintenanceDelta.prepare(descriptor, request, policy));
+        assertThrows(ProtocolValidationException.class, () -> MaintenanceDelta.activation(descriptor, draft, staged.plan(), policy));
+        draft.getConfig().putAll(descriptor.getConfig());
+        assertThrows(ProtocolValidationException.class, () -> MaintenanceDelta.activation(live, draft, staged.plan(), policy));
+
+        var display = new MaintenanceRequest();
+        display.setDisplayName("Example SSO");
+        var displayPlan = MaintenanceDelta.prepare(descriptor, display, policy).plan();
+        assertEquals(descriptor.getConfig(), MaintenanceDelta.activation(descriptor, draft, displayPlan, policy));
+    }
+
     @Test public void renewedCertificateCannotProveANewSigningKey() throws Exception {
         var generator=java.security.KeyPairGenerator.getInstance("RSA"); generator.initialize(2048);
         var oldKey=generator.generateKeyPair(); var newKey=generator.generateKeyPair();
@@ -30,7 +61,7 @@ public class MaintenancePolicyTest {
                 generic.defaultTtlSeconds(),generic.maxTtlSeconds(),true,true,generic.mappings(),generic.branding(),generic.completion(),
                 Set.of(SetupPolicy.MaintenanceCapability.CERTIFICATE_ADD,SetupPolicy.MaintenanceCapability.CERTIFICATE_REPLACE),generic.domains());
         var target=new IdentityProviderModel();target.setProviderId("saml");target.setConfig(Map.of("signingCertificate",oldDer,"validateSignature","true"));
-        var draft=new IdentityProviderModel();draft.setProviderId("saml");draft.setConfig(Map.of("signingCertificate",renewalDer));
+        var draft=new IdentityProviderModel(target);draft.getConfig().put("signingCertificate",renewalDer);
         for(String operation:List.of("ADD","REPLACE")) {
             var request=new MaintenanceRequest();request.setCertificateOperation(operation);request.setSigningCertificates(List.of(renewalDer));
             assertThrows(ProtocolValidationException.class,()->MaintenanceDelta.prepare(target,request,policy));

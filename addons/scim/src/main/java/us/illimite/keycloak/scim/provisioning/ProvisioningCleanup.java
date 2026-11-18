@@ -25,7 +25,7 @@ public final class ProvisioningCleanup {
         if(current==Ownership.MISSING_ORGANIZATION){if(row.orphanedAt==null)row.orphanedAt=now;}
         else {
             row.orphanedAt=null;
-            if(current==Ownership.BROKEN_BINDING&&!"DISABLED".equals(row.state)&&!"RECOVERY_REQUIRED".equals(row.state)){
+            if(current==Ownership.BROKEN_BINDING&&("DRAFT".equals(row.state)||"ACTIVE".equals(row.state))){
                 row.state="RECOVERY_REQUIRED";row.stateChangedAt=now;recovery=1;
             }
         }

@@ -57,6 +57,7 @@ final class DraftBrokerGuard {
                 || !Objects.equals(link.getPendingProviderInternalId(), current.getInternalId())
                 || !Objects.equals(link.getPendingIdentityProviderAlias(), current.getAlias())
                 || !Objects.equals(current.getFirstBrokerLoginFlowId(), flow.getId())
+                || !SetupProbeFlow.isProbeOnly(realm, flow)
                 || link.getDraftRevision() < 1 || link.getProbeGeneration() == null) throw denied();
         String digest = ProbeConfigurationFingerprint.compute(current,
                 session.identityProviders().getMappersByAliasStream(current.getAlias()));

@@ -3,8 +3,10 @@ package us.illimite.keycloak.idpsetup.protocol;
 import java.time.Instant;
 import java.net.URI;
 import java.util.*;
+import org.keycloak.broker.saml.SAMLIdentityProviderConfig;
 import org.keycloak.models.*;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
+import us.illimite.keycloak.idpsetup.profile.MappingSourceNames;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy.MaintenanceCapability;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest.SetupMapper;
@@ -34,8 +36,8 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
             var supplied=request.getEndpoints().values();
             var allowed="oidc".equals(target.getProviderId())?OIDC_ENDPOINTS:SAML_ENDPOINTS;
             if(supplied.isEmpty()||!allowed.containsAll(supplied.keySet()))throw invalid();
-            supplied.forEach((key,value)->requireEndpointOrigin(target,key,value));
-            supplied.forEach((key,value)->values.put(key,network.validateHttpsEndpoint(value).uri().toASCIIString()));
+            supplied.forEach((key,value)->requireEndpointChangeAllowed(target,key,value));
+            supplied.forEach((key,value)->values.put(key,validatedEndpoint(target,key,value,network)));
             endpoints.addAll(supplied.keySet());
             // Preserve the owner's semantic token-endpoint audience when its endpoint changes.
             if(supplied.containsKey("tokenUrl")&&Objects.equals(target.getConfig().get("clientAssertionAudience"),target.getConfig().get("tokenUrl")))
@@ -52,11 +54,10 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
             try { capability=MaintenanceCapability.valueOf("CERTIFICATE_"+request.getCertificateOperation()); }
             catch(IllegalArgumentException e){throw invalid();}
             require(policy,capability);
+            SamlConfigurationPolicy.requireStaticCertificateVerification(target);
             var certificates=CertificateSetPolicy.plan(request.getCertificateOperation(),request.getSigningCertificates(),target.getConfig().get("signingCertificate"),Instant.now());
             values.put("signingCertificate",certificates.probe());
             if(target.getConfig().containsKey("validatingX509Certs"))values.put("validatingX509Certs",certificates.probe());
-            // Native Keycloak must validate signatures using the submitted proof trust.
-            if(!Boolean.parseBoolean(target.getConfig().get("validateSignature")))throw invalid();
         }
         if(request.getMappers()!=null){
             require(policy,MaintenanceCapability.PROFILE_MAPPINGS);
@@ -66,8 +67,7 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
                 if("username".equalsIgnoreCase(rule.target())||!names.add(rule.id()))throw invalid();
                 var expected=rule.defaultSourceByProtocol().get(SetupPolicy.Protocol.valueOf(target.getProviderId()));
                 String source=mapper.getAttributeName();
-                if(expected==null||source==null||source.isBlank()||source.length()>256
-                        ||source.codePoints().anyMatch(c->Character.isISOControl(c)||"<>${}|\\".indexOf(c)>=0)
+                if(expected==null||!MappingSourceNames.valid(SetupPolicy.Protocol.valueOf(target.getProviderId()),source)
                         ||mapper.getSourceKind()!=null&&mapper.getSourceKind()!=expected.kind()
                         ||!rule.sourceEditable()&&!expected.name().equals(source))throw invalid();
             }
@@ -81,6 +81,7 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
             OidcConfigurationPolicy.authMethod(target.getConfig().get("clientAuthMethod"));
             OidcConfigurationPolicy.authMethod(draft.getConfig().get("clientAuthMethod"));
         }
+        requireDraftSettings(target, draft, plan);
         Map<String,String> result=new HashMap<>(target.getConfig());
         if(plan.displayName())require(policy,MaintenanceCapability.DISPLAY_NAME);
         if(!plan.mapperNames().isEmpty())require(policy,MaintenanceCapability.PROFILE_MAPPINGS);
@@ -88,8 +89,8 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
             require(policy,MaintenanceCapability.ENDPOINTS);
             Set<String> allowed="oidc".equals(target.getProviderId())?OIDC_ENDPOINTS:SAML_ENDPOINTS;
             if(!allowed.containsAll(plan.endpoints()))throw invalid();
-            requireEndpointOrigins(target,draft,plan);
-            for(String key:plan.endpoints())result.put(key,new OutboundNetworkPolicy().validateHttpsEndpoint(draft.getConfig().get(key)).uri().toASCIIString());
+            var network = new OutboundNetworkPolicy();
+            for(String key:plan.endpoints())result.put(key,validatedEndpoint(target,key,draft.getConfig().get(key),network));
             if(plan.endpoints().contains("tokenUrl")&&Objects.equals(target.getConfig().get("clientAssertionAudience"),target.getConfig().get("tokenUrl")))result.put("clientAssertionAudience",result.get("tokenUrl"));
         }
         if(plan.clientSecret()){
@@ -99,19 +100,33 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
         }
         if(plan.certificateOperation()!=null){
             require(policy,MaintenanceCapability.valueOf("CERTIFICATE_"+plan.certificateOperation()));
-            if(!"saml".equals(target.getProviderId())||!Boolean.parseBoolean(target.getConfig().get("validateSignature")))throw invalid();
             var set=CertificateSetPolicy.plan(plan.certificateOperation(),Arrays.asList(draft.getConfig().get("signingCertificate").split(",",-1)),target.getConfig().get("signingCertificate"),Instant.now());
             result.put("signingCertificate",set.activation());
             if(result.containsKey("validatingX509Certs"))result.put("validatingX509Certs",set.activation());
         }
         return result;
     }
-    /** Native brokering sends credentials/tokens before the probe runs. A delegated endpoint edit
-     * can change paths, but only a native owner can establish a different recipient origin. */
-    public static void requireEndpointOrigins(IdentityProviderModel target,IdentityProviderModel draft,Plan plan) {
-        for(String key:plan.endpoints())requireEndpointOrigin(target,key,draft.getConfig().get(key));
+    /** Recheck saved plans against the live recipient and the trust settings actually used by the probe. */
+    public static void requireDraftSettings(IdentityProviderModel target, IdentityProviderModel draft, Plan plan) {
+        if (plan.certificateOperation() != null) {
+            SamlConfigurationPolicy.requireStaticCertificateVerification(target);
+            SamlConfigurationPolicy.requireStaticCertificateVerification(draft);
+        }
+        for (String key : plan.endpoints()) requireEndpointChangeAllowed(target, key, draft.getConfig().get(key));
     }
-    private static void requireEndpointOrigin(IdentityProviderModel target,String key,String replacement) {
+    private static String validatedEndpoint(IdentityProviderModel target, String key, String value, OutboundNetworkPolicy network) {
+        String normalized = network.validateHttpsEndpoint(value).uri().toASCIIString();
+        // Preserve an owner-configured backchannel destination verbatim, including its path and query.
+        return backchannelLogout(target, key) ? value : normalized;
+    }
+    private static boolean backchannelLogout(IdentityProviderModel target, String key) {
+        return SAMLIdentityProviderConfig.SINGLE_LOGOUT_SERVICE_URL.equals(key)
+                && SamlConfigurationPolicy.backchannelLogoutOwnerManaged(target);
+    }
+    private static void requireEndpointChangeAllowed(IdentityProviderModel target, String key, String replacement) {
+        if (backchannelLogout(target, key) && !Objects.equals(target.getConfig().get(key), replacement))
+            throw ProtocolValidationException.code("backchannel_logout_url_owner_managed",
+                    "Ask a realm owner to change the SAML backchannel logout URL in Keycloak.");
         if(!"oidc".equals(target.getProviderId()))return;
         if(!OIDC_ENDPOINTS.contains(key)||!endpointOrigin(target.getConfig()==null?null:target.getConfig().get(key)).equals(endpointOrigin(replacement)))
             throw recipientChanged();

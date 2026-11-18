@@ -734,7 +734,7 @@ PUT /profiles/settings/mapping-fields
                   </th>
                   <td>
                     <ul className="guide-enum-values">
-                      <li><code>OIDC_CLAIM</code>: claim name.</li>
+                      <li><code>OIDC_CLAIM</code> accepts a literal URI claim name, a nested path such as <code>profile.email</code>, or <code>profile\.email</code> for one key containing a dot.</li>
                       <li><code>SAML_ATTRIBUTE_NAME</code>: attribute Name.</li>
                       <li><code>SAML_ATTRIBUTE_FRIENDLY_NAME</code>: attribute FriendlyName.</li>
                     </ul>

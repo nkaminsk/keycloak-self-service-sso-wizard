@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.junit.AfterClass;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -52,6 +53,8 @@ public class ServiceAccountIssuanceE2EIT {
     @AfterClass public static void stop() {
         if (container != null) container.stop();
     }
+
+    @Before public void authenticate() { admin = rest.adminToken(); }
 
     @Test public void scopedMachineCanIssueListDiscoverAndRevokeWithoutNativeProviderAdministration() {
         Issuer issuer = issuer(true, true);

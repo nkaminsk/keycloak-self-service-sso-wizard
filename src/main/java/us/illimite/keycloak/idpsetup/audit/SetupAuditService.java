@@ -67,7 +67,7 @@ public final class SetupAuditService {
         row.setOrganizationId(optionalBounded(event.organizationId(), 255));
         row.setSetupLinkId(optionalBounded(event.setupLinkId(), 36));
         row.setTargetProviderId(optionalBounded(event.targetProviderId(), 36));
-        row.setActorId(optionalBounded(event.actorId(), 36));
+        row.setActorId(optionalBounded(event.actorId(), 255));
         row.setEventType(Objects.requireNonNull(event.eventType(), "eventType").name());
         row.setOutcome(Objects.requireNonNull(event.outcome(), "outcome").name());
         row.setErrorCategory(optionalBounded(event.errorCategory(), 64));

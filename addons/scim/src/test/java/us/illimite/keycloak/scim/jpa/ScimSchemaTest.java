@@ -35,6 +35,20 @@ public class ScimSchemaTest {
    assertEquals(name+" has no unmapped columns",columns.keySet(),mapped);
   }
  }
+ @Test public void teardownIndexSupportsTheActiveGroupFirstBatch()throws Exception{
+  var indexes=changelog().getElementsByTagName("createIndex");
+  for(int i=0;i<indexes.getLength();i++){
+   var index=(Element)indexes.item(i);
+   if(!"IDX_PROV_RES_TEARDOWN".equals(index.getAttribute("indexName")))continue;
+   assertEquals("IDP_PROVISION_RESOURCE",index.getAttribute("tableName"));
+   var fields=index.getElementsByTagName("column");
+   var names=new ArrayList<String>();
+   for(int j=0;j<fields.getLength();j++)names.add(((Element)fields.item(j)).getAttribute("name"));
+   assertEquals(List.of("REALM_ID","CONNECTION_ID","ACTIVE","DELETED","KIND","ID"),names);
+   return;
+  }
+  fail("missing teardown index");
+ }
  @Test public void aRealmWideConnectionIsStoredWithoutAnOrganization()throws Exception{
   assertFalse("empty organization means a realm-wide connection",notNull(columns(changelog(),"IDP_PROVISION_CONNECTION").get("ORG_ID")));
  }

@@ -38,12 +38,7 @@ public final class SetupProbeFlow {
     public static AuthenticationFlowModel ensureFlow(KeycloakSession session, RealmModel realm) {
         AuthenticationFlowModel existing = realm.getFlowByAlias(FLOW_ALIAS);
         if (existing != null) {
-            var executions = realm.getAuthenticationExecutionsStream(existing.getId()).toList();
-            if (!"basic-flow".equals(existing.getProviderId()) || !existing.isTopLevel() || existing.isBuiltIn()
-                    || executions.size() != 1
-                    || !SetupProbeAuthenticatorFactory.PROVIDER_ID.equals(executions.get(0).getAuthenticator())
-                    || executions.get(0).isAuthenticatorFlow()
-                    || executions.get(0).getRequirement() != AuthenticationExecutionModel.Requirement.REQUIRED) {
+            if (!isProbeOnly(realm, existing)) {
                 throw new IllegalStateException("Dedicated setup probe flow conflict");
             }
             return existing;
@@ -67,5 +62,16 @@ public final class SetupProbeFlow {
         realm.addAuthenticatorExecution(execution);
 
         return flow;
+    }
+
+    /** Read current native executions without creating or repairing a flow during broker admission. */
+    public static boolean isProbeOnly(RealmModel realm, AuthenticationFlowModel flow) {
+        if (!"basic-flow".equals(flow.getProviderId()) || !flow.isTopLevel() || flow.isBuiltIn()) return false;
+        var executions = realm.getAuthenticationExecutionsStream(flow.getId()).limit(2).toList();
+        if (executions.size() != 1) return false;
+        var execution = executions.get(0);
+        return SetupProbeAuthenticatorFactory.PROVIDER_ID.equals(execution.getAuthenticator())
+                && !execution.isAuthenticatorFlow()
+                && execution.getRequirement() == AuthenticationExecutionModel.Requirement.REQUIRED;
     }
 }

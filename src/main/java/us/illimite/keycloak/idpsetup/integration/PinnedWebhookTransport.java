@@ -78,10 +78,10 @@ public final class PinnedWebhookTransport {
             } finally {request.cancel(true);}
         }
     }
-    private int postPinned(Socket raw,URI target,String eventId,String json,String signature) throws IOException {
-        ResolvedEndpoint endpoint = policy.validateHttpsEndpoint(target.toASCIIString());
+    private int postPinned(Socket raw,URI destination,String eventId,String json,String signature) throws IOException {
+        ResolvedEndpoint endpoint = policy.validateHttpsEndpoint(destination.toASCIIString());
         if(Thread.currentThread().isInterrupted()||raw.isClosed())throw new IOException("Webhook request cancelled");
-        if (!target.equals(endpoint.uri())) throw new IllegalArgumentException("Unnormalized webhook target");
+        URI target = endpoint.uri();
         int port = target.getPort() < 0 ? ("https".equals(target.getScheme()) ? 443 : 80) : target.getPort();
         InetAddress address = endpoint.addresses().iterator().next();
         try {

@@ -187,7 +187,7 @@ public class IdentityProviderSetupLinkEntity {
     public String getTestConfigurationDigest() { return testConfigurationDigest; }
     public void setTestConfigurationDigest(String value) { testConfigurationDigest = value; }
 
-    @Column(name = "CREATED_BY_USER_ID", length = 36)
+    @Column(name = "CREATED_BY_USER_ID", length = 255)
     private String createdByUserId;
 
     @Column(name = "CREATED_AT", nullable = false)

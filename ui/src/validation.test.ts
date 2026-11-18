@@ -10,6 +10,13 @@ import { isStrictProbeConfirmed, validateActivateStep, validateIdentityProviderS
 import type { ProbeResult, SetupContext } from "./api";
 
 describe("recipient field validation", () => {
+  it("accepts escaped literal dots only for OIDC mapping paths", () => {
+    const field = (providerType: "saml" | "oidc", attributeName: string) => validateMappingStep({ ...emptyWizardData,
+      providerType, mappers: [{ userAttribute: "email", attributeName }] });
+    expect(field("oidc", "profile\\.email")).toEqual({});
+    expect(field("oidc", "profile\\email")).toHaveProperty("mapper-0");
+    expect(field("saml", "profile\\.email")).toHaveProperty("mapper-0");
+  });
   it.each(["oidc", "saml"] as const)("preserves a literal fixed %s source through validation and submission", providerType => {
     const rules = [{ id: "email", label: "Email", target: "email", required: true, sourceEditable: false,
       defaultSourceByProtocol: {

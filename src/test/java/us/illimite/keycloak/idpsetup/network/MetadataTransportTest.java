@@ -194,6 +194,9 @@ public class MetadataTransportTest {
         try {var policy=new OutboundNetworkPolicy(Set.of("idp.invalid","wrong.invalid"),List.of(),true,host->new InetAddress[]{InetAddress.getByName("127.0.0.1")});
             var client=new MetadataTransport(policy,clientTls.getSocketFactory());String base="https://idp.invalid:"+server.getAddress().getPort();
             assertEquals("ok",client.fetch(base+"/good",64));
+            var webhook = new us.illimite.keycloak.idpsetup.integration.PinnedWebhookTransport(policy, clientTls.getSocketFactory());
+            var destination = java.net.URI.create("HTTPS://IDP.INVALID:" + server.getAddress().getPort() + "/old/../good");
+            assertEquals(200, webhook.post(destination, "event", "{}", "fixture-key".getBytes(StandardCharsets.UTF_8)));
             assertThrows(IdentityProviderSetupException.class,()->transport(policy).fetch(base+"/good",64));
             assertThrows(IdentityProviderSetupException.class,()->client.fetch(base.replace("idp.invalid","wrong.invalid")+"/good",64));
             assertEquals("invalid_scheme",assertThrows(IdentityProviderSetupException.class,()->client.fetch(base+"/downgrade",64)).getError());

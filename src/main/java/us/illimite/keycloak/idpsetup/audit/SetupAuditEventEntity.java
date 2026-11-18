@@ -15,7 +15,7 @@ public class SetupAuditEventEntity {
     @Column(name = "ORGANIZATION_ID", length = 255) private String organizationId;
     @Column(name = "SETUP_LINK_ID", length = 36) private String setupLinkId;
     @Column(name = "TARGET_PROVIDER_ID", length = 36) private String targetProviderId;
-    @Column(name = "ACTOR_ID", length = 36) private String actorId;
+    @Column(name = "ACTOR_ID", length = 255) private String actorId;
     @Column(name = "EVENT_TYPE", length = 48, nullable = false) private String eventType;
     @Column(name = "OUTCOME", length = 16, nullable = false) private String outcome;
     @Column(name = "ERROR_CATEGORY", length = 64) private String errorCategory;

@@ -105,7 +105,7 @@ public final class KeycloakScopedScimBackend implements ScopedScimBackend {
     }
     public ScimProjection create(String kind,ScimProjection model){authorize(kind,true);try{
         ProvisioningService.Resource result;
-        if(kind.equals("USER")){result=lifecycle.createUser(scope,model.string("projection_externalId"),profile(model));if(!model.active())result=lifecycle.setActive(scope,result.id(),false,result.version());}
+        if(kind.equals("USER"))result=lifecycle.createUser(scope,model.string("projection_externalId"),profile(model),(Boolean)model.values.get("projection_active"));
         else result=lifecycle.createGroup(scope,model.string("projection_externalId"),model.string("displayName"),memberIds(model));
         return get(kind,result.id());
     }catch(ProvisioningException e){throw translate(e);}}

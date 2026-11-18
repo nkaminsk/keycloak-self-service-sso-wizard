@@ -96,7 +96,7 @@ test('guide teaches the minimal API without an administrator login', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
-test('organization ID alone creates a scoped link through the API', async ({ f }) => {
+test('organization ID alone creates a scoped link through the API', { tag: '@server' }, async ({ f }) => {
   const link = await f.call(f.links, { method: 'POST', status: 201, token: f.delegatedToken,
     data: { organizationId: f.org.id } });
   expect(link.organizationId).toBe(f.org.id);

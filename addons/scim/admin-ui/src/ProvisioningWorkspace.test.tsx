@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AdminApi } from "./api";
+import { AdminApiError, type AdminApi } from "./api";
 import { ProvisioningWorkspace } from "./ProvisioningWorkspace";
 
 afterEach(cleanup);
@@ -55,6 +55,55 @@ it("creates realm-wide connections only for a realm-wide identity provider", asy
   expect(createConnection.mock.calls[0][1]).toMatchObject({ targetProviderInternalId: "p1" });
   expect(createConnection.mock.calls[0][1]).not.toHaveProperty("organizationId");
   expect(api.listProviders).toHaveBeenCalledWith(undefined, 0, expect.any(Number));
+});
+
+it("can abandon a draft after issuing its discovery credential", async () => {
+ let state = connection("directory", "DRAFT");
+ const credential = { id: "discovery", expiresAt: 1800000000, revoked: false };
+ let issued = false;
+ const changeConnection = vi.fn(async () => state = connection("directory", "DISABLED", 2));
+ const api = { listConnections: async () => [state], listProviders: async () => [],
+   listCredentials: async () => issued ? [credential] : [],
+   issueCredential: async () => { issued = true; return { ...credential, secret: "draft-secret" }; },
+   changeConnection } as unknown as AdminApi;
+ const user = userEvent.setup();
+ render(<ProvisioningWorkspace api={api} organizationId="org" />);
+ await user.click(await screen.findByRole("button", { name: "Manage connection directory" }));
+ await user.click(screen.getByRole("button", { name: "Issue credential" }));
+ expect(await screen.findByText("draft-secret")).toBeVisible();
+ await user.click(screen.getByRole("button", { name: "I have saved the secret" }));
+ await user.click(screen.getByRole("button", { name: "Disable" }));
+ expect(await screen.findByText("Connection disabled.")).toBeVisible();
+ expect(changeConnection).toHaveBeenCalledExactlyOnceWith("org", "directory", "disable", 1);
+ expect(screen.getByText(/discovery · Retired/)).toBeVisible();
+ expect(screen.queryByRole("button", { name: "Activate" })).not.toBeInTheDocument();
+});
+
+it("continues cleanup with the returned version and can resume after the owner rate limit", async () => {
+ let state = connection("directory", "ACTIVE");
+ const complete = deferred<ReturnType<typeof connection>>();
+ const changeConnection = vi.fn()
+   .mockImplementationOnce(async () => state = connection("directory", "DISABLING", 2))
+   .mockRejectedValueOnce(new AdminApiError("rate limit", 429))
+   .mockImplementationOnce(() => complete.promise);
+ const api = { listConnections: async () => [state], listProviders: async () => [],
+   listCredentials: async () => [{ id: "discovery", expiresAt: 1800000000, revoked: false }],
+   changeConnection } as unknown as AdminApi;
+ const user = userEvent.setup();
+ render(<ProvisioningWorkspace api={api} organizationId="org" />);
+ await user.click(await screen.findByRole("button", { name: "Manage connection directory" }));
+ await user.click(screen.getByRole("button", { name: "Disable" }));
+ expect(await screen.findByRole("alert")).toHaveTextContent(/Wait 60 seconds, then retry/);
+ expect(changeConnection.mock.calls).toEqual([["org", "directory", "disable", 1], ["org", "directory", "disable", 2]]);
+ expect(screen.getByRole("button", { name: "Issue credential" })).toBeDisabled();
+ expect(screen.getByText(/discovery · Retired/)).toBeVisible();
+ expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+ expect(screen.queryByText("Connection disabled.")).not.toBeInTheDocument();
+ await user.click(screen.getByRole("button", { name: "Resume disable" }));
+ expect(changeConnection.mock.lastCall).toEqual(["org", "directory", "disable", 2]);
+ await act(async () => complete.resolve(state = connection("directory", "DISABLED", 3)));
+ expect(await screen.findByText("Connection disabled.")).toBeVisible();
+ expect(screen.getByText(/discovery · Retired/)).toBeVisible();
 });
 
 it("shows a disabled connection as terminal with no activation or credential actions", async () => {

@@ -8,9 +8,12 @@ import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftR
 
 public class SetupMappingSelectionTest {
     private static SetupPolicy policy(boolean editable) {
+        return policy(editable, "work_email");
+    }
+    private static SetupPolicy policy(boolean editable, String source) {
         SetupPolicy base = SetupPolicy.generic();
         var rule = new SetupPolicy.MappingRule("email", "Work email", "email", true, editable,
-                Map.of(SetupPolicy.Protocol.oidc, new SetupPolicy.MappingSource(SetupPolicy.SourceKind.OIDC_CLAIM, "work_email")));
+                Map.of(SetupPolicy.Protocol.oidc, new SetupPolicy.MappingSource(SetupPolicy.SourceKind.OIDC_CLAIM, source)));
         return new SetupPolicy(1, Set.of(SetupPolicy.Protocol.oidc), Set.of("generic-oidc"),
                 base.allowedOidcAuthMethods(), 600, 3600, true, true, List.of(rule), base.branding(),
                 base.completion(), Set.of(), base.domains());
@@ -66,6 +69,19 @@ public class SetupMappingSelectionTest {
                         List.of(mapper("roles", "team_role")), Set.of(), false));
         assertEquals(List.of(), SetupMappingSelection.validate(SetupPolicy.generic(), SetupPolicy.Protocol.oidc,
                 List.of(mapper("username", "preferred_username")), Set.of(), false));
+    }
+    @Test public void olderUriDraftIsEditableAndRequiresTheCorrectNativePathToPassActivation() {
+        String uri = "https://claims.example/user/email";
+        var policy = policy(false, uri);
+        var nativeMapper = new IdentityProviderMapperModel();
+        nativeMapper.setIdentityProviderMapper(org.keycloak.broker.oidc.mappers.UserAttributeMapper.PROVIDER_ID);
+        nativeMapper.setConfig(Map.of("claim", uri, "user.attribute", "email"));
+        var stored = List.of(nativeMapper);
+        assertEquals(uri, SetupMappingSelection.readDraftMappers(policy, SetupPolicy.Protocol.oidc, stored, Set.of(), true)
+                .get(0).getAttributeName());
+        assertThrows(IllegalArgumentException.class, () -> SetupMappingSelection.fromNative(policy, SetupPolicy.Protocol.oidc, stored, Set.of()));
+        nativeMapper.setConfig(Map.of("claim", "https://claims\\.example/user/email", "user.attribute", "email"));
+        assertEquals(uri, SetupMappingSelection.fromNative(policy, SetupPolicy.Protocol.oidc, stored, Set.of()).get(0).source().name());
     }
     @Test public void genericMappingsRejectRepeatedDestinationsForEitherProtocol() {
         for (var protocol : SetupPolicy.Protocol.values()) {

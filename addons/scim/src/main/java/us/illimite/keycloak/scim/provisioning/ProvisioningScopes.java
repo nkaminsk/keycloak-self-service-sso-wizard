@@ -24,7 +24,8 @@ public final class ProvisioningScopes {
 
     /** A known, non-empty set with at least one user scope (without one, a directory cannot provision anyone). */
     public static Set<String> validate(Collection<String> requested) {
-        if (requested == null || requested.isEmpty() || requested.size() > ALL.size() || !ALL.containsAll(requested))
+        if (requested == null || requested.isEmpty() || requested.size() > ALL.size()
+                || requested.stream().anyMatch(scope -> scope == null || !ALL.contains(scope)))
             throw new ProvisioningException("invalid_scopes");
         Set<String> scopes = Set.copyOf(requested);
         if (!allowsKind(scopes, "USER")) throw new ProvisioningException("users_scope_required");

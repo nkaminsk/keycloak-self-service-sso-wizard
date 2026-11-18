@@ -18,6 +18,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.keycloak.broker.saml.SAMLIdentityProviderConfig;
+import org.keycloak.models.IdentityProviderModel;
+import org.keycloak.utils.StringUtil;
+
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest;
 
@@ -25,6 +29,24 @@ import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftR
 public final class SamlConfigurationPolicy implements ProtocolConfigurationPolicy {
 
     public static final String REQUEST_SIGNING_REQUIRED_CONFIG_KEY = "kc.setup.saml.signing.required";
+
+    /** Match the native broker's key locator when deciding whether a probe can test static certificates. */
+    public static boolean verifiesWithStaticCertificates(IdentityProviderModel provider) {
+        if (!"saml".equals(provider.getProviderId())) return false;
+        var config = new SAMLIdentityProviderConfig(provider);
+        return config.isValidateSignature()
+                && !(config.isUseMetadataDescriptorUrl() && StringUtil.isNotBlank(config.getMetadataDescriptorUrl()));
+    }
+
+    public static void requireStaticCertificateVerification(IdentityProviderModel provider) {
+        if (!verifiesWithStaticCertificates(provider))
+            throw ProtocolValidationException.code("static_certificate_verification_required",
+                    "Certificate changes require SAML signature validation with locally configured signing certificates.");
+    }
+
+    public static boolean backchannelLogoutOwnerManaged(IdentityProviderModel provider) {
+        return "saml".equals(provider.getProviderId()) && new SAMLIdentityProviderConfig(provider).isBackchannelSupported();
+    }
 
     private static final Set<String> NAME_ID_FORMATS = Set.of(
             "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",

@@ -109,7 +109,7 @@ describe("connection provisioning status", () => {
       listConnections: vi.fn().mockResolvedValue({
         items: [{ id: "c1", alias: "acme-sso", displayName: "Acme SSO", providerType: "oidc", organizationIds: ["a"],
           shared: false, updateAllowed: true, enabled: true, linkOrganizationsAllowed: false,
-          provisioningState: "ACTIVE", provisioningTokenExpiresAt: 1_800_000_000 }],
+          provisioningState: "ACTIVE", provisioningTokenExpiresAt: 1_800_000_000, provisioningConnectionId: "directory" }],
         total: 1, first: 0, max: 20,
       }),
       disableProvisioning: vi.fn().mockResolvedValue(undefined),
@@ -122,7 +122,7 @@ describe("connection provisioning status", () => {
     rerender(<OrganizationConnectionsWorkspace {...props} provisioningAvailable />);
     await user.click(screen.getByRole("button", { name: "Disable provisioning" }));
     expect(api.disableProvisioning).toHaveBeenCalledTimes(1);
-    expect(api.disableProvisioning).toHaveBeenCalledWith("c1");
+    expect(api.disableProvisioning).toHaveBeenCalledWith("c1", "directory");
   });
 });
 

@@ -12,19 +12,21 @@ import static us.illimite.keycloak.scim.provisioning.JpaProvisioningStore.organi
 /** Metadata access is always constrained by the current realm and owner scope (an organization, or realm-wide). */
 public final class JpaManagementStore implements ProvisioningConnectionManager.Store {
     private final EntityManager em;
-    private final java.util.function.Consumer<ProvisioningScope> deactivate;
+    private final java.util.function.Predicate<ProvisioningScope> deactivate;
     private final java.util.function.Consumer<ProvisioningScope> lockOrganization;
     private final java.util.function.Predicate<ProvisioningConnectionEntity> binding;
     public JpaManagementStore(EntityManager em){this(em,scope->{throw new ManagementException("deactivation_unavailable");});}
-    public JpaManagementStore(EntityManager em,java.util.function.Consumer<ProvisioningScope> deactivate){
+    public JpaManagementStore(EntityManager em,java.util.function.Predicate<ProvisioningScope> deactivate){
         this(em,deactivate,scope->{},row->true);
     }
-    public JpaManagementStore(EntityManager em,java.util.function.Consumer<ProvisioningScope> deactivate,
+    public JpaManagementStore(EntityManager em,java.util.function.Predicate<ProvisioningScope> deactivate,
             java.util.function.Consumer<ProvisioningScope> lockOrganization,java.util.function.Predicate<ProvisioningConnectionEntity> binding) {
         this.em=Objects.requireNonNull(em);this.deactivate=Objects.requireNonNull(deactivate);this.lockOrganization=Objects.requireNonNull(lockOrganization);this.binding=Objects.requireNonNull(binding);
     }
     public boolean bindingPresent(ProvisioningConnectionEntity row){return binding.test(row);}
-    public void deactivateAccess(ProvisioningScope scope){deactivate.accept(scope);}
+    public boolean hasActiveResources(ProvisioningScope scope){return !new JpaProvisioningStore(em).activeResources(scope,1).isEmpty();}
+    public boolean deactivateAccess(ProvisioningScope scope){return deactivate.test(scope);}
+    public void advanceRevision(ProvisioningConnectionEntity row){em.lock(row,LockModeType.PESSIMISTIC_FORCE_INCREMENT);}
     public ProvisioningConnectionEntity find(ManagementScope scope,String id,boolean lock) {
         if (lock) {
             var connection = new ProvisioningScope(scope.realmId(), scope.organizationId(), id);
@@ -73,12 +75,22 @@ public final class JpaManagementStore implements ProvisioningConnectionManager.S
     /** Called for current reads only after the native provider lock has been acquired. */
     public static TypedQuery<ProvisioningConnectionEntity> reservations(EntityManager em, String realmId,
             String providerId, String exceptConnection) {
+        return reservations(em, realmId, providerId, exceptConnection, null);
+    }
+    public static TypedQuery<ProvisioningConnectionEntity> reservationForDisable(EntityManager em, String realmId,
+            String providerId, String expectedConnection) {
+        return reservations(em, realmId, providerId, null, expectedConnection);
+    }
+    private static TypedQuery<ProvisioningConnectionEntity> reservations(EntityManager em, String realmId,
+            String providerId, String exceptConnection, String expectedConnection) {
         var query = em.createQuery("select c from ProvisioningConnectionEntity c where c.realmId=:realm"
                         + " and c.targetProviderId=:provider and c.state <> 'DISABLED'"
                         + (exceptConnection == null ? "" : " and c.id <> :except")
+                        + (expectedConnection == null ? "" : " and c.id = :expected")
                         + " order by c.organizationId, c.id", ProvisioningConnectionEntity.class)
                 .setParameter("realm", realmId).setParameter("provider", providerId);
         if (exceptConnection != null) query.setParameter("except", exceptConnection);
+        if (expectedConnection != null) query.setParameter("expected", expectedConnection);
         return query;
     }
     @Override public void retireCredentials(ProvisioningScope scope, long now) {

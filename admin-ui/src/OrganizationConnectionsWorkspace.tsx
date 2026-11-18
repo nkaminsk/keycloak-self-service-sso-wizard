@@ -294,14 +294,14 @@ export function OrganizationConnectionsWorkspace({
                             <small>{provisioning.status}</small>
                             {provisioningAvailable && provisioning.disableAction && <Button variant="link" isDanger isDisabled={disabling} onClick={() => {
                               setDisabling(true);
-                              api.disableProvisioning(connection.id)
-                                .then(() => {
-                                  setNotice("Provisioning disabled.");
+                              api.disableProvisioning(connection.id, connection.provisioningConnectionId)
+                                .then(() => setNotice("Provisioning disabled."))
+                                .catch(reason => setNotice(safeAdminError(reason, "Provisioning cleanup could not finish. Review its current status and retry.")))
+                                .finally(() => {
                                   setConnectionResult(previous => previous?.api === api && previous.context === connectionContext ? undefined : previous);
                                   setRevision(value => value + 1);
-                                })
-                                .catch(() => setNotice("Provisioning could not be disabled."))
-                                .finally(() => setDisabling(false));
+                                  setDisabling(false);
+                                });
                             }}>{provisioning.disableAction}</Button>}
                           </div>}
                         </Td>

@@ -33,7 +33,7 @@
             <column name="ALLOWED_PROVIDER_TYPES" type="TEXT"/>
             <column name="ALLOWED_DOMAINS" type="TEXT"/>
             <column name="PENDING_IDP_ALIAS" type="VARCHAR(255)"/>
-            <column name="CREATED_BY_USER_ID" type="VARCHAR(36)"/>
+            <column name="CREATED_BY_USER_ID" type="${idpUnicodeVarchar}(255)"/>
             <column name="CREATED_AT" type="INT"><constraints nullable="false"/></column>
             <column name="EXPIRES_AT" type="INT"><constraints nullable="false"/></column>
             <column name="USED_AT" type="INT"/>
@@ -88,7 +88,7 @@
             <column name="ORGANIZATION_ID" type="VARCHAR(255)"/>
             <column name="SETUP_LINK_ID" type="VARCHAR(36)"/>
             <column name="TARGET_PROVIDER_ID" type="VARCHAR(36)"/>
-            <column name="ACTOR_ID" type="VARCHAR(36)"/>
+            <column name="ACTOR_ID" type="${idpUnicodeVarchar}(255)"/>
             <column name="EVENT_TYPE" type="VARCHAR(48)"><constraints nullable="false"/></column>
             <column name="OUTCOME" type="VARCHAR(16)"><constraints nullable="false"/></column>
             <column name="ERROR_CATEGORY" type="VARCHAR(64)"/>

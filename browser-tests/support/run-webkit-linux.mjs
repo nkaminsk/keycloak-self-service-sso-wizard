@@ -11,7 +11,7 @@ import { webkit } from '@playwright/test';
 import assert from 'node:assert/strict';
 
 const require = createRequire(import.meta.url);
-const version = '1.64.1';
+const version = '1.65.1';
 const image = `mcr.microsoft.com/playwright:v${version}-noble`;
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const name = `idp-webkit-linux-${randomUUID().slice(0, 12)}`;
@@ -32,7 +32,7 @@ function run(command, args, { inherit = false, env = process.env, timeout = 600_
       child.stdout.on('data', data => { stdout += data; });
       child.stderr.on('data', data => { stderr += data; });
     }
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeout);
+    const timer = timeout == null ? undefined : setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeout);
     child.once('error', error => { clearTimeout(timer); if (activeChild === child) activeChild = undefined; reject(error); });
     child.once('close', (code, signal) => {
       clearTimeout(timer); if (activeChild === child) activeChild = undefined;
@@ -142,7 +142,8 @@ try {
     console.log(`[Linux WebKit] Running the existing host test suite; cookie assertions are unchanged.`);
     const cli = path.resolve(path.dirname(require.resolve('playwright/package.json')), require('playwright/package.json').bin.playwright);
     const result = await run(process.execPath, [cli, 'test', ...testArgs], {
-      inherit: true, timeout: 3_600_000, env: { ...process.env, IDP_WEBKIT_WS_ENDPOINT: endpoint },
+      // Playwright owns test and fixture timeouts so it can run teardown and write its report.
+      inherit: true, timeout: null, env: { ...process.env, IDP_WEBKIT_WS_ENDPOINT: endpoint },
     });
     process.exitCode = interrupted ? process.exitCode : result.code;
   }

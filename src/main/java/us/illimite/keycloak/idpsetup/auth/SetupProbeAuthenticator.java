@@ -64,6 +64,7 @@ import us.illimite.keycloak.idpsetup.probe.ProbeActivityRecorder;
 import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupService;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 import us.illimite.keycloak.idpsetup.profile.SetupMappingSelection;
+import us.illimite.keycloak.idpsetup.profile.MappingSourceNames;
 import us.illimite.keycloak.idpsetup.profile.RequiredClaimEvaluator;
 import us.illimite.keycloak.idpsetup.profile.SetupProfileService;
 
@@ -228,8 +229,9 @@ public class SetupProbeAuthenticator implements Authenticator {
             Map<String, Object> claims = new HashMap<>();
             for (var selection : selections) {
                 if (selection.source().kind() != SetupPolicy.SourceKind.OIDC_CLAIM) continue;
-                Object value = AbstractClaimMapper.getClaimValue(brokerContext, selection.source().name());
-                if (value == null) value = standardVerifiedIdClaim(brokerContext, selection.source().name());
+                String path = MappingSourceNames.nativeOidcClaim(selection.source().name());
+                Object value = AbstractClaimMapper.getClaimValue(brokerContext, path);
+                if (value == null) value = standardVerifiedIdClaim(brokerContext, path);
                 if (value != null) claims.put(selection.source().name(), value);
             }
             return RequiredClaimEvaluator.evaluate(selections, claims, null);

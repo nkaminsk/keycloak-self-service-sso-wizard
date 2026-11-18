@@ -1,4 +1,4 @@
-/* Copyright 2026 illimité. Licensed under the Apache License, Version 2.0. */
+/* Copyright 2026 illimitÃ©. Licensed under the Apache License, Version 2.0. */
 package us.illimite.keycloak.idpsetup.representations;
 
 import java.util.List;
@@ -14,6 +14,7 @@ public record IdentityProviderConnectionSummary(
         boolean updateAllowed,
         boolean enabled,
         boolean linkOrganizationsAllowed,
+        String provisioningConnectionId,
         String provisioningState,
         Long provisioningTokenExpiresAt) {
 
@@ -22,6 +23,6 @@ public record IdentityProviderConnectionSummary(
             List<String> organizationIds, boolean shared, boolean updateAllowed, boolean enabled,
             boolean linkOrganizationsAllowed) {
         this(id, alias, displayName, providerType, organizationIds, shared, updateAllowed, enabled,
-                linkOrganizationsAllowed, null, null);
+                linkOrganizationsAllowed, null, null, null);
     }
 }

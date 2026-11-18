@@ -73,10 +73,30 @@ public class CredentialDeltaTest {
     }
 
     @Test
+    public void rotationRequiresTheLiveAndTestedProvidersToVerifyWithStaticCertificates() {
+        var request = new CredentialRotationRequest();
+        request.setSigningCertificates(List.of(SamlConfigurationPolicyTest.CERTIFICATE));
+        var staticTarget = target("saml", Map.of("validateSignature", "true"));
+        for (Map<String, String> settings : List.of(Map.<String, String>of(),
+                Map.of("validateSignature", "false"),
+                Map.of("validateSignature", "true", "useMetadataDescriptorUrl", "true",
+                        "metadataDescriptorUrl", "https://idp.example/metadata"))) {
+            var unsupported = target("saml", settings);
+            unsupported.getConfig().put("signingCertificate", SamlConfigurationPolicyTest.CERTIFICATE);
+            assertThrows(ProtocolValidationException.class, () -> CredentialDelta.forTarget(unsupported, request));
+            assertThrows(ProtocolValidationException.class, () -> CredentialDelta.fromOwnedDraft(staticTarget, unsupported));
+            var staticDraft = target("saml", Map.of("validateSignature", "true",
+                    "signingCertificate", SamlConfigurationPolicyTest.CERTIFICATE));
+            assertThrows(ProtocolValidationException.class, () -> CredentialDelta.fromOwnedDraft(unsupported, staticDraft));
+        }
+    }
+
+    @Test
     public void samlDeltaChangesOnlyVerificationCertificates() {
         CredentialRotationRequest request = new CredentialRotationRequest();
         request.setSigningCertificates(List.of(SamlConfigurationPolicyTest.CERTIFICATE));
         IdentityProviderModel target = target("saml", Map.of(
+                "validateSignature", "true",
                 "idpEntityId", "https://idp.example/saml",
                 "singleSignOnServiceUrl", "https://idp.example/sso",
                 "signingCertificate", "old"));
@@ -124,6 +144,7 @@ public class CredentialDeltaTest {
     @Test
     public void samlMetadataRotationRequiresExactStructuralMatch() {
         IdentityProviderModel target = target("saml", Map.of(
+                "validateSignature", "true",
                 "idpEntityId", "https://idp.example/saml",
                 "singleSignOnServiceUrl", "https://idp.example/sso",
                 "singleLogoutServiceUrl", "https://idp.example/slo",
@@ -144,6 +165,7 @@ public class CredentialDeltaTest {
     public void samlCertificateRotationPreservesNativeResponseBindingIncludingUnsetDefault() {
         for (String binding : List.of("unset", "false", "true")) {
             Map<String, String> original = new HashMap<>(Map.of(
+                    "validateSignature", "true",
                     "idpEntityId", "https://idp.example/saml",
                     "singleSignOnServiceUrl", "https://idp.example/sso",
                     "singleLogoutServiceUrl", "https://idp.example/slo",

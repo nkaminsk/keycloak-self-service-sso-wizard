@@ -20,10 +20,10 @@ export async function currentReleaseImage() {
 }
 
 export async function releaseStack({ cluster = false, exchangeLimit = 10000, sessionLimit = 10000,
-  tracingImage, outbox = false } = {}) {
+  outbox = false } = {}) {
   const project = `idp-release-${randomUUID().slice(0, 12)}`;
   const ports = [await freePort(), await freePort()];
-  const image = tracingImage || (await currentReleaseImage()).image;
+  const { image, jarSha256 } = await currentReleaseImage();
   let selected = 1;
   const counts = [0, 0];
   const backups = new Map();
@@ -50,7 +50,7 @@ export async function releaseStack({ cluster = false, exchangeLimit = 10000, ses
   await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
   const origin = `http://localhost:${proxy.address().port}`;
   const compose = (...args) => exec('docker', ['compose', '-f', 'compose.release.yml',
-    ...(tracingImage ? ['-f', 'compose.tracing.yml'] : []),
+    ...(process.env.IDP_BROWSER_SUBNET ? ['-f', 'compose.subnet.yml'] : []),
     ...(outbox ? ['-f', 'compose.outbox.yml'] : []), '-p', project, ...args], {
     cwd, timeout: 600_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env,
       IDP_RELEASE_IMAGE: image, IDP_RELEASE_ORIGIN: origin,
@@ -81,7 +81,7 @@ export async function releaseStack({ cluster = false, exchangeLimit = 10000, ses
   const stop = async () => {
     try { await saveLogs(); } finally {
       try {
-        await compose('--profile', 'second-node', '--profile', 'telemetry', 'down', '-v', '--remove-orphans');
+        await compose('--profile', 'second-node', 'down', '-v', '--remove-orphans');
         const remaining = await exec('docker', ['ps', '-aq', '--filter', `label=com.docker.compose.project=${project}`]);
         if (remaining.stdout.trim()) throw new Error(`Fixture cleanup left containers in ${project}`);
       }
@@ -89,8 +89,10 @@ export async function releaseStack({ cluster = false, exchangeLimit = 10000, ses
     }
   };
   try {
-    if (tracingImage) await compose('--profile', 'telemetry', 'up', '-d', 'collector');
     await startNode(1);
+    const running = await compose('exec', '-T', 'node1', 'sha256sum', '/opt/keycloak/providers/keycloak-self-service-sso-wizard.jar');
+    if (running.stdout.trim().split(/\s+/)[0] !== jarSha256) throw new Error('Running provider differs from the release JAR');
+    console.log(`Running provider JAR SHA256 ${jarSha256}`);
     if (outbox) await compose('up', '-d', 'receiver1');
     if (cluster) { await startNode(2); await waitView([1, 2], 2); }
     if (outbox && cluster) await compose('--profile', 'second-node', 'up', '-d', 'receiver2');

@@ -1,12 +1,19 @@
 import { defineConfig } from '@playwright/test';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const reportFile = process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
+  ? resolve(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE)
+  : fileURLToPath(new URL('test-results/results.json', import.meta.url));
 
 export default defineConfig({
   testDir: './specs', fullyParallel: false, workers: 1, retries: 0,
   timeout: 120_000, expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }]],
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: reportFile }],
+    ['./support/summarize-results.mjs', { reportFile }]],
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox', use: { browserName: 'firefox' } },
-    { name: 'webkit', use: { browserName: 'webkit',
+    { name: 'firefox', grepInvert: /@server\b/, use: { browserName: 'firefox' } },
+    { name: 'webkit', grepInvert: /@server\b/, use: { browserName: 'webkit',
       ...(process.env.IDP_WEBKIT_WS_ENDPOINT ? { connectOptions: {
         wsEndpoint: process.env.IDP_WEBKIT_WS_ENDPOINT, exposeNetwork: '<loopback>',
       } } : {}),

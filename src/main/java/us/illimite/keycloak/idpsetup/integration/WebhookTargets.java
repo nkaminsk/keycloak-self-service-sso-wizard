@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 
 /** Exact operator-approved origins. Management callers must also enforce owner authorization. */
 public final class WebhookTargets {
@@ -41,9 +42,9 @@ public final class WebhookTargets {
         if (!"https".equals(scheme) && !(developmentMode && "http".equals(scheme))) {
             throw new IllegalArgumentException("Webhook HTTPS required");
         }
-        String origin = origin(target);
-        if (!approvedOrigins.contains(origin)) throw new IllegalArgumentException("Webhook origin not approved");
-        return target;
+        URI destination = OutboundNetworkPolicy.normalizeEndpoint(target.toASCIIString(), developmentMode);
+        if (!approvedOrigins.contains(origin(destination))) throw new IllegalArgumentException("Webhook origin not approved");
+        return destination;
     }
 
     public static String origin(URI target) {

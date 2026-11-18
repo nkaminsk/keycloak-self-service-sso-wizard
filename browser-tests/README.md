@@ -27,6 +27,12 @@ Coverage includes realm/organization authorization, shared connections, invitati
 
 The default project list also includes WebKit. Native Windows WebKit has known automation differences; `npm run test:webkit:linux` provides an isolated Linux browser when qualifying that engine. Chromium/Firefox are the routine CI targets. Browser results do not establish real Safari or external-provider certification.
 
+Server-only cases carry the `@server` tag and run once per applicable deployment or database, alongside Chromium. Tests that interact with a browser also run in the other configured engines.
+
+The default reporter requires every selected test to pass on its first run. Skips, expected failures and retries fail verification. To check archived JSON reports together, run `node support/summarize-results.mjs <report1.json> <report2.json>` from this directory.
+
+For a whole-suite deadline, pass Playwright's `--global-timeout` in milliseconds to `npm run test:webkit:linux --`. Playwright enforces the deadline and runs fixture teardown.
+
 ## Fixture options
 
 - `IDP_BROWSER_PREBUILT_IMAGE`: reuse a specifically built image. The running provider JAR hash is logged.

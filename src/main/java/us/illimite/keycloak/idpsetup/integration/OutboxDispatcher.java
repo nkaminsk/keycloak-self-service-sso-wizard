@@ -5,6 +5,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
+import us.illimite.keycloak.idpsetup.network.NetworkPolicyException;
 
 /** Claims and acknowledges in fresh transactions; delivery runs after the claim commits. */
 public final class OutboxDispatcher {
@@ -38,7 +39,7 @@ public final class OutboxDispatcher {
             long completedAt=realClock?Instant.now().getEpochSecond():now;
             if(status>=200&&status<300) store.ack(lease,completedAt);
             else store.fail(lease,completedAt,status);
-        } catch(IOException|IllegalArgumentException error) {
+        } catch(IOException|IllegalArgumentException|NetworkPolicyException error) {
             store.fail(lease,realClock?Instant.now().getEpochSecond():now,status);
         }
         return true;

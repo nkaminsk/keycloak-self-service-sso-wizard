@@ -77,6 +77,27 @@ public class ProvisioningCoreTest {
         assertThrows(ProvisioningException.class,()->service.createUser(scope,"external",profile));
         assertTrue(store.bindings.isEmpty());
     }
+    @Test public void userRetryChecksOnlySuppliedConnectorManagedProfileFields() {
+        var created=service.createUser(scope,"external",profile);
+        assertEquals(created,service.createUser(scope,"external",new ProvisioningService.UserProfile("alice",null,null,null)));
+        assertEquals("conflict",assertThrows(ProvisioningException.class,()->service.createUser(scope,"external",
+                new ProvisioningService.UserProfile("alice",null,"Different",null))).getMessage());
+        assertEquals(created,service.getUser(scope,created.id()));
+    }
+    @Test public void retryOfAdoptionUsesThePinnedSubjectEvenWhenTheNativeProfileDiffers() {
+        brokerPinned();
+        var earlier=new Native.User();earlier.username="native-login";earlier.broker="provider:subject-1";
+        nativeUsers.users.put("existing",earlier);
+        var adopted=service.createUser(scope,"subject-1",profile);
+        assertEquals(adopted,service.createUser(scope,"subject-1",profile));
+        assertEquals("native-login",earlier.username);
+    }
+    @Test public void userRetryUsesKeycloaksStoredIdentifierSpelling() {
+        var created=service.createUser(scope,"source-id",new ProvisioningService.UserProfile("kim","kim@example.com",null,null));
+        assertEquals(created,service.createUser(scope,"source-id",new ProvisioningService.UserProfile("Kim","Kim@example.com",null,null)));
+        assertEquals("conflict",assertThrows(ProvisioningException.class,()->service.createUser(scope,"source-id",
+                new ProvisioningService.UserProfile("k\u0131m",null,null,null))).getMessage());
+    }
     @Test public void crossTenantAndNativeIdsCannotResolve() {
         var created=service.createUser(scope,"external",profile);
         assertThrows(ProvisioningException.class,()->service.getUser(scope,created.nativeId()));
@@ -263,11 +284,68 @@ public class ProvisioningCoreTest {
     @Test public void groupLifecycleKeepsOpaqueIdAndRejectsStaleVersion() {
         var user=service.createUser(scope,"u",profile);
         var group=service.createGroup(scope,"g","staff",Set.of(user.id()));
-        assertEquals(group.id(),service.createGroup(scope,"g","staff",Set.of(user.id())).id());
+        assertEquals(group,service.createGroup(scope,"g","staff",Set.of(user.id())));
         assertThrows(ProvisioningException.class,()->service.updateGroup(scope,group.id(),"new",Set.of(),999));
         var current=service.getGroup(scope,group.id());service.deleteGroup(scope,current.id(),current.version());
         assertThrows(ProvisioningException.class,()->service.getGroup(scope,current.id()));
         assertTrue(nativeUsers.users.containsKey(user.nativeId()));
+    }
+    @Test public void duplicateGroupCreateCannotRenameOrReplaceMembers() {
+        store.connection.scopes="post:users post:groups";
+        var alice=service.createUser(scope,"alice",profile);
+        var bob=service.createUser(scope,"bob",new ProvisioningService.UserProfile("bob",null,null,null));
+        var group=service.createGroup(scope,"staff","Staff",Set.of(alice.id()));
+
+        assertEquals("conflict",assertThrows(ProvisioningException.class,
+                ()->service.createGroup(scope,"staff","Engineering",Set.of(alice.id()))).getMessage());
+        assertEquals("conflict",assertThrows(ProvisioningException.class,
+                ()->service.createGroup(scope,"staff","Staff",Set.of(bob.id()))).getMessage());
+        assertEquals("Staff",nativeUsers.groupName(scope,group.nativeId()));
+        assertEquals(Set.of(alice.nativeId()),nativeUsers.groupMembers(scope,group.nativeId()));
+        assertEquals(group,service.getGroup(scope,group.id()));
+    }
+    @Test public void createOnlyCanInitializeAndRetryANewInactiveUser() {
+        store.connection.scopes="post:users";
+        var result=service.createUser(scope,"external",profile,false);
+        assertFalse(result.active());
+        assertTrue(nativeUsers.users.get(result.nativeId()).organizations.isEmpty());
+        assertEquals(result,service.createUser(scope,"external",profile,false));
+        assertEquals("conflict",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"external",profile,true)).getMessage());
+        assertEquals(result,service.getUser(scope,result.id()));
+    }
+    @Test public void inactiveAdoptionRequiresUserUpdateAuthorityBeforeAddingAMembership() {
+        brokerPinned();
+        var earlier=new Native.User();earlier.username="alice";earlier.broker="provider:subject";
+        nativeUsers.users.put("earlier",earlier);
+        store.connection.scopes="post:users patch:groups";
+        assertEquals("update_scope_required",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"subject",profile,false)).getMessage());
+        assertTrue(earlier.enabled);
+        assertTrue(earlier.organizations.isEmpty());
+        assertTrue(store.bindings.isEmpty());
+        store.connection.scopes="post:users patch:users";
+        assertFalse(service.createUser(scope,"subject",profile,false).active());
+        assertFalse(earlier.enabled);
+    }
+    @Test public void restoringDeletedResourcesRequiresUpdateScopeForThatResourceType() {
+        var user=service.createUser(scope,"external",profile);
+        var group=service.createGroup(scope,"staff","Staff",Set.of());
+        service.deleteUser(scope,user.id(),user.version());
+        service.deleteGroup(scope,group.id(),group.version());
+        store.connection.scopes="post:users post:groups patch:groups";
+        assertEquals("update_scope_required",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"external",profile)).getMessage());
+        assertTrue(store.bindings.get(user.id()).deleted);
+        assertTrue(nativeUsers.users.get(user.nativeId()).organizations.isEmpty());
+        store.connection.scopes="post:users post:groups put:users";
+        assertEquals("update_scope_required",assertThrows(ProvisioningException.class,
+                ()->service.createGroup(scope,"staff","Staff",Set.of())).getMessage());
+        assertTrue(store.bindings.get(group.id()).deleted);
+        assertEquals(user.id(),service.createUser(scope,"external",profile).id());
+        store.connection.scopes="post:users post:groups patch:groups";
+        assertEquals(group.id(),service.createGroup(scope,"staff","Staff",Set.of(user.id())).id());
+        assertEquals(Set.of(user.nativeId()),nativeUsers.groupMembers(scope,group.nativeId()));
     }
     @Test public void frozenFeatureFlagsRejectDirectLifecycleWrites() {
         store.connection.scopes="get:groups post:groups";
@@ -280,32 +358,43 @@ public class ProvisioningCoreTest {
         var group=service.createGroup(scope,"group","staff",Set.of(created.id()));
         var user=nativeUsers.users.get(created.nativeId());user.organizations.add("foreign");user.privileged=true;
         store.bindings.get(created.id()).connectorCreated=false;
-        service.deactivateConnectionAccess(scope);
+        store.connection.state="DISABLING";service.deactivateConnectionAccess(scope);
         assertEquals(Set.of("foreign"),user.organizations);assertTrue(user.groups.isEmpty());
         assertTrue(user.enabled);assertTrue(user.privileged);assertEquals("alice",user.username);
         assertFalse(store.bindings.get(created.id()).active);assertEquals(1,nativeUsers.users.size());
-        assertTrue(store.bindings.get(group.id()).active); // Keep empty owned group for safe future sync.
+        assertFalse(store.bindings.get(group.id()).active);assertTrue(nativeUsers.groupNames.containsKey(group.nativeId()));
     }
     @Test public void connectionDisablePreflightsAllOwnershipBeforeRemovingAnyAccess() {
         var first=service.createUser(scope,"first",profile);
         var second=service.createUser(scope,"second",new ProvisioningService.UserProfile("bob",null,null,null));
         nativeUsers.users.get(second.nativeId()).groups.add("foreign-group");
+        store.connection.state="DISABLING";
         assertEquals("membership_conflict",assertThrows(ProvisioningException.class,()->service.deactivateConnectionAccess(scope)).getMessage());
         assertEquals(Set.of("org"),nativeUsers.users.get(first.nativeId()).organizations);
         assertTrue(store.bindings.get(first.id()).active);assertTrue(store.bindings.get(second.id()).active);
     }
-    @Test public void connectionDisableRejectsOversizeBeforeNativeChangesAndCanRetryAfterScopedRemoval() {
-        for(int i=0;i<1001;i++)service.createUser(scope,"external-"+i,new ProvisioningService.UserProfile("u"+i,null,null,null));
-        assertEquals("deactivation_work_limit",assertThrows(ProvisioningException.class,()->service.deactivateConnectionAccess(scope)).getMessage());
-        assertTrue(nativeUsers.users.values().stream().allMatch(u->u.organizations.equals(Set.of("org"))));
-        var first=store.bindings.values().iterator().next();service.setActive(scope,first.id,false,first.version);
-        service.deactivateConnectionAccess(scope);
+    @Test public void denseDirectoryResumesWithinItsNativeMembershipBudget() {
+        var users=new LinkedHashSet<String>();
+        for(int i=0;i<101;i++)users.add(service.createUser(scope,"u"+i,new ProvisioningService.UserProfile("u"+i,null,null,null)).id());
+        for(int i=0;i<100;i++)service.createGroup(scope,"g"+i,"Staff "+i,users);
+        store.connection.state="DISABLING";
+        int before=10100;
+        for(int step=0;step<200;step++){
+            boolean done=service.deactivateConnectionAccess(scope);
+            int remaining=nativeUsers.users.values().stream().mapToInt(user->user.groups.size()).sum();
+            assertTrue(before-remaining<=ProvisioningService.DEACTIVATION_BATCH);
+            before=remaining;
+            if(done)break;
+        }
+        assertEquals(0,before);
+        assertTrue(store.bindings.values().stream().noneMatch(row->row.active));
         assertTrue(nativeUsers.users.values().stream().allMatch(u->u.organizations.isEmpty()));
     }
     @Test public void connectionDisableRejectsForeignMembersInClaimedGroupAndManagedMembership() {
         var user=service.createUser(scope,"u",profile);var group=service.createGroup(scope,"g","staff",Set.of(user.id()));
         String foreign=nativeUsers.create(new ProvisioningService.UserProfile("foreign",null,null,null));
         nativeUsers.users.get(foreign).groups.add(group.nativeId());
+        store.connection.state="DISABLING";
         assertThrows(ProvisioningException.class,()->service.deactivateConnectionAccess(scope));
         assertEquals(Set.of(group.nativeId()),nativeUsers.users.get(user.nativeId()).groups);
         nativeUsers.users.get(foreign).groups.clear();nativeUsers.users.get(user.nativeId()).managed=true;
@@ -436,7 +525,7 @@ public class ProvisioningCoreTest {
         var realm=realmWide();
         var created=service.createUser(realm,"subject-1",profile);
         service.createGroup(realm,"g","staff",Set.of(created.id()));
-        service.deactivateConnectionAccess(realm);
+        store.connection.state="DISABLING";service.deactivateConnectionAccess(realm);
         var user=nativeUsers.users.get(created.nativeId());
         assertTrue(user.groups.isEmpty());assertTrue(user.enabled);
         assertFalse(store.bindings.get(created.id()).active);
@@ -464,12 +553,99 @@ public class ProvisioningCoreTest {
         assertTrue(store.bindings.get(adopted.id()).deleted);
         assertEquals(Set.of("org"),earlier.organizations);
     }
+    @Test public void deletedAdoptedUserCanReturnOnlyWithOriginalIdentityAndMembership() {
+        var earlier=earlierMember();
+        var adopted=service.createUser(scope,"subject-1",profile);
+        service.deleteUser(scope,adopted.id(),adopted.version());
+        assertEquals("native_account_disabled",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"subject-1",profile)).getMessage());
+        earlier.enabled=true;
+        earlier.broker="provider:different";
+        assertThrows(ProvisioningException.class,()->service.createUser(scope,"subject-1",profile));
+        earlier.broker="provider:subject-1";
+        earlier.organizations.clear();
+        assertThrows(ProvisioningException.class,()->service.createUser(scope,"subject-1",profile));
+        earlier.organizations.add("org");
+        var restored=service.createUser(scope,"subject-1",new ProvisioningService.UserProfile("changed",null,null,null));
+        assertEquals(adopted.id(),restored.id());assertEquals("earlier",restored.nativeId());
+        assertTrue(restored.active());assertEquals("alice",earlier.username);assertTrue(earlier.managed);
+        assertFalse(store.bindings.get(restored.id()).membershipOwned);
+        assertEquals(Set.of("org"),earlier.organizations);
+    }
+    @Test public void restoredAdoptedUserChecksOnlyItsOwnGroupsInBoundedQueries() {
+        var earlier=earlierMember();
+        var adopted=service.createUser(scope,"subject-1",profile);
+        for(int i=0;i<1002;i++)service.registerCreatedGroup(scope,"g"+i,null);
+        service.deleteUser(scope,adopted.id(),adopted.version());
+        earlier.enabled=true;
+        store.groupScans=0;store.groupLookups.clear();
+        var restored=service.createUser(scope,"subject-1",profile);
+        assertEquals(adopted.id(),restored.id());
+        assertEquals(0,store.groupScans);assertTrue(store.groupLookups.isEmpty());
+
+        service.deleteUser(scope,restored.id(),restored.version());
+        earlier.enabled=true;
+        for(int i=0;i<1001;i++)earlier.groups.add("g"+i);
+        store.groupScans=0;store.groupLookups.clear();
+        assertEquals(restored.id(),service.createUser(scope,"subject-1",profile).id());
+        assertEquals(0,store.groupScans);
+        var checked=new HashSet<String>();
+        for(var lookup:store.groupLookups){
+            assertFalse(lookup.isEmpty());assertTrue(lookup.size()<=1000);checked.addAll(lookup);
+        }
+        assertEquals(earlier.groups,checked);
+    }
+    @Test public void deactivationRequiresTheAdoptedAccountsOriginalBrokerLink() {
+        var member=earlierMember();
+        var adopted=service.createUser(scope,"subject-1",profile);
+        for(String current:Arrays.asList("provider:Subject-1","other-provider:subject-1",null)) {
+            member.broker=current;
+            assertEquals("membership_conflict",assertThrows(ProvisioningException.class,
+                    ()->service.setActive(scope,adopted.id(),false,adopted.version())).getMessage());
+            assertTrue(member.enabled);
+            assertEquals(Set.of("org"),member.organizations);
+            assertEquals(adopted,service.getUser(scope,adopted.id()));
+        }
+    }
+    @Test public void pinnedProfileChangeRequiresTheOriginalBrokerSubject() {
+        brokerPinned();
+        var created=service.createUser(scope,"subject-1",profile);
+        var user=nativeUsers.users.get(created.nativeId());
+        user.broker="provider:subject-2";
+        var renamed=new ProvisioningService.UserProfile("renamed",null,null,null);
+        assertEquals("profile_not_owned",assertThrows(ProvisioningException.class,
+                ()->service.updateProfile(scope,created.id(),renamed,created.version())).getMessage());
+        assertEquals("alice",user.username);
+        assertEquals(created,service.getUser(scope,created.id()));
+    }
+
+    @Test public void deactivationOfReboundCreatedAccountOnlyDetachesOwnedAccess() {
+        brokerPinned();
+        var created=service.createUser(scope,"subject-1",profile);
+        var user=nativeUsers.users.get(created.nativeId());
+        user.broker="provider:subject-2";
+        assertFalse(service.setActive(scope,created.id(),false,created.version()).active());
+        assertTrue(user.enabled);
+        assertTrue(user.organizations.isEmpty());
+    }
+
+    @Test public void reprovisionRequiresTheOriginalBrokerSubjectAfterAdministratorEnable() {
+        brokerPinned();
+        var created=service.createUser(scope,"subject-1",profile);
+        service.deleteUser(scope,created.id(),created.version());
+        var user=nativeUsers.users.get(created.nativeId());
+        user.enabled=true;user.broker="provider:subject-2";
+        assertEquals("reprovision_conflict",assertThrows(ProvisioningException.class,
+                ()->service.createUser(scope,"subject-1",profile)).getMessage());
+        assertTrue(store.bindings.get(created.id()).deleted);
+        assertTrue(user.organizations.isEmpty());
+    }
     @Test public void connectionDisableLeavesAdoptedMembershipAndRemovesOwnedGroups() {
         var earlier=earlierMember();
         var adopted=service.createUser(scope,"subject-1",profile);
         var created=service.createUser(scope,"subject-2",new ProvisioningService.UserProfile("bob",null,null,null));
         service.createGroup(scope,"g","staff",Set.of(adopted.id(),created.id()));
-        service.deactivateConnectionAccess(scope);
+        store.connection.state="DISABLING";service.deactivateConnectionAccess(scope);
         assertEquals(Set.of("org"),earlier.organizations);assertTrue(earlier.groups.isEmpty());assertTrue(earlier.enabled);
         assertTrue(nativeUsers.users.get(created.nativeId()).organizations.isEmpty());
         assertFalse(store.bindings.get(adopted.id()).active);assertFalse(store.bindings.get(created.id()).active);
@@ -525,7 +701,17 @@ public class ProvisioningCoreTest {
             return row != null && scope.realmId().equals(row.realmId) && scope.connectionId().equals(row.connectionId) ? row : null;
         }
         public long otherUserBindings(ProvisioningScope scope,String userId) {return bindings.values().stream().filter(b->b.nativeId.equals(userId)&&!b.connectionId.equals(scope.connectionId())).count();}
-        public List<ProvisionedResourceEntity> resources(ProvisioningScope scope,String kind) {return bindings.values().stream().filter(b->b.kind.equals(kind)).toList();}
+        int groupScans;
+        final List<Set<String>> groupLookups=new ArrayList<>();
+        public List<ProvisionedResourceEntity> resources(ProvisioningScope scope,String kind) {
+            if("GROUP".equals(kind))groupScans++;
+            return bindings.values().stream().filter(b->b.kind.equals(kind)).toList();
+        }
+        public List<ProvisionedResourceEntity> resourcesByNativeIds(ProvisioningScope scope,String kind,Set<String> ids) {
+            if("GROUP".equals(kind))groupLookups.add(Set.copyOf(ids));
+            return bindings.values().stream().filter(b->scope.connectionId().equals(b.connectionId)
+                &&scope.realmId().equals(b.realmId)&&kind.equals(b.kind)&&ids.contains(b.nativeId)).toList();
+        }
         public List<CredentialUsage> credentialUsage(ProvisioningScope scope,int max) {
             return credentials.values().stream().filter(c -> scope.realmId().equals(c.realmId)
                     && scope.connectionId().equals(c.connectionId)).limit(max)
@@ -538,29 +724,47 @@ public class ProvisioningCoreTest {
         public void lockOrganization(ProvisioningScope scope) {}
         public boolean bindingPresent(ProvisioningConnectionEntity connection){return bindingsPresent;}
         final Map<String,User> users=new LinkedHashMap<>();
-        static final class User {boolean enabled=true,managed,privileged; String username,broker; Set<String> organizations=new HashSet<>(),groups=new HashSet<>();}
+        static final class User {boolean enabled=true,managed,privileged; String username,email,firstName,lastName,broker; Set<String> organizations=new HashSet<>(),groups=new HashSet<>();}
+        final Map<String,String> groupNames=new HashMap<>();
         public void requireOrganization(ProvisioningScope scope) {}
-        public String create(ProvisioningService.UserProfile profile) {if(users.values().stream().anyMatch(u->u.username.equals(profile.username())))throw new ProvisioningException("conflict"); User u=new User();u.username=profile.username();String id=UUID.randomUUID().toString();users.put(id,u);return id;}
+        public String create(ProvisioningService.UserProfile profile) {if(users.values().stream().anyMatch(u->u.username.equals(profile.username())))throw new ProvisioningException("conflict");String id=UUID.randomUUID().toString();users.put(id,new User());update(id,profile);return id;}
         public UserState lockUser(ProvisioningScope scope,String id) {User u=users.get(id);if(u==null)throw new ProvisioningException("not_found"); return new UserState(u.enabled,true,u.privileged,u.managed,Set.copyOf(u.organizations),Set.copyOf(u.groups));}
         // Realm-wide scopes have no membership step, exactly like the native adapter.
         public void addMember(ProvisioningScope scope,String id) {if(!scope.realmWide())users.get(id).organizations.add(scope.organizationId());}
         public void removeMember(ProvisioningScope scope,String id) {if(scope.realmWide())return;if(users.get(id).managed)throw new AssertionError("native managed removal deletes user");users.get(id).organizations.remove(scope.organizationId());}
         public void leaveGroup(ProvisioningScope scope,String userId,String groupId) {users.get(userId).groups.remove(groupId);}
-        public void update(String id,ProvisioningService.UserProfile profile) {users.get(id).username=profile.username();}
+        public void update(String id,ProvisioningService.UserProfile profile) {User u=users.get(id);u.username=profile.username();u.email=profile.email();u.firstName=profile.firstName();u.lastName=profile.lastName();}
         public void linkBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject) {users.get(userId).broker=providerId+":"+subject;}
-        public boolean usernameMatches(String id,String username) {return users.get(id).username.equals(username);}
+        public ProvisioningService.UserProfile userProfile(String id) {User u=users.get(id);return new ProvisioningService.UserProfile(u.username,u.email,u.firstName,u.lastName);}
         boolean exclusive=true;
-        public boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String id,String providerId) {return exclusive;}
+        public boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String id,String providerId,String subject) {
+            return exclusive&&(subject==null||hasExclusiveBrokerSubject(scope,id,providerId,subject));
+        }
         public void disableAccount(String id) {users.get(id).enabled=false;}
+        public boolean hasExclusiveBrokerSubject(ProvisioningScope scope,String id,String providerId,String subject) {
+            return id.equals(brokerLinkedUser(scope,providerId,subject));
+        }
         public String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject) {
             return users.entrySet().stream().filter(e->(providerId+":"+subject).equals(e.getValue().broker)).map(Map.Entry::getKey).findFirst().orElse(null);
         }
+        public boolean teardownUserPresent(ProvisioningScope scope,String id,boolean owned,boolean checkGroups){
+            var user=users.get(id);if(user==null)return false;
+            if((!scope.realmWide()&&owned&&(!user.organizations.contains(scope.organizationId())||user.managed))||(checkGroups&&!user.groups.isEmpty()))
+                throw new ProvisioningException("membership_conflict");
+            return true;
+        }
+        public boolean teardownGroupPresent(ProvisioningScope scope,String id){return groupNames.containsKey(id);}
+        public Set<String> groupMemberPage(ProvisioningScope scope,String id,int max){
+            return groupMembers(scope,id).stream().limit(max).collect(java.util.stream.Collectors.toSet());
+        }
         public void requireOwnedOrganizationGroup(ProvisioningScope scope,String groupId) {}
-        public String createGroup(ProvisioningScope scope,String name){return UUID.randomUUID().toString();}
-        public void renameGroup(ProvisioningScope scope,String id,String name){}
+        public String createGroup(ProvisioningScope scope,String name){String id=UUID.randomUUID().toString();groupNames.put(id,name);return id;}
+        public String groupName(ProvisioningScope scope,String id){return groupNames.get(id);}
+        public void recreateGroup(ProvisioningScope scope,String id,String name){groupNames.put(id,name);}
+        public void renameGroup(ProvisioningScope scope,String id,String name){groupNames.put(id,name);}
         public Set<String> groupMembers(ProvisioningScope scope,String id){Set<String> result=new HashSet<>();users.forEach((key,value)->{if(value.groups.contains(id))result.add(key);});return result;}
         public void joinGroup(ProvisioningScope scope,String userId,String groupId){users.get(userId).groups.add(groupId);}
-        public void removeGroup(ProvisioningScope scope,String id){}
+        public void removeGroup(ProvisioningScope scope,String id){groupNames.remove(id);}
         public void rollbackOnly() {}
     }
 }

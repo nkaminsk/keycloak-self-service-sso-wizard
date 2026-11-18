@@ -40,7 +40,7 @@ public class ProvisioningAdmissionTest {
     public static class OrganizationRow { @jakarta.persistence.Id public String id; public String realmId; public boolean enabled=true; }
     @Test public void disabledConnectionStillOccupiesRetainedSlot() {
         database(em->{
-            var manager=new us.illimite.keycloak.scim.management.ProvisioningConnectionManager(new us.illimite.keycloak.scim.management.JpaManagementStore(em,s->{}));
+            var manager=new us.illimite.keycloak.scim.management.ProvisioningConnectionManager(new us.illimite.keycloak.scim.management.JpaManagementStore(em));
             var owner=us.illimite.keycloak.scim.management.ManagementScope.owner("realm","org",true);
             for(int i=1;i<10;i++){var created=manager.create(owner,"org",null,false,true,false);manager.disable(owner,created.id(),0);}
             assertEquals("provisioning_connection_limit",assertThrows(us.illimite.keycloak.scim.management.ManagementException.class,()->manager.create(owner,"org",null,false,true,false)).code());
@@ -50,7 +50,7 @@ public class ProvisioningAdmissionTest {
         database(em -> {
             var first = service(em).issue(scope(), 2000);
             var second = service(em).issue(scope(), 2000);
-            var rows = new us.illimite.keycloak.scim.management.JpaManagementStore(em, ignored -> {});
+            var rows = new us.illimite.keycloak.scim.management.JpaManagementStore(em);
             var manager = new us.illimite.keycloak.scim.management.ProvisioningConnectionManager(rows);
             var owner = us.illimite.keycloak.scim.management.ManagementScope.owner("realm", "org", true);
             var current = manager.get(owner, "connection");

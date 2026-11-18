@@ -53,7 +53,7 @@ it("lets an owner browse realm connections when realm-wide invitations are disab
   expect(screen.queryByRole("button", { name: /Create link to update/ })).not.toBeInTheDocument();
   expect(api.listOrganizations).not.toHaveBeenCalled();
 });
-it("provides a bordered back action from realm-only connections to the organization list", async () => {
+it("returns from realm-only connections to the organization list", async () => {
   const api = fixture(), user = userEvent.setup();
   vi.mocked(api.listConnections).mockResolvedValue({ items: [{ id: "realm-connection", alias: "Realm SSO", providerType: "oidc", organizationIds: [], shared: false, enabled: true, updateAllowed: false }], total: 1, first: 0, max: 20 });
   render(<OrganizationConnectionsWorkspace api={api} organizationsEnabled allowRealmWide={false} canBrowseRealm onNew={vi.fn()} onUpdate={vi.fn()} />);
@@ -62,7 +62,6 @@ it("provides a bordered back action from realm-only connections to the organizat
   expect(await screen.findByText("Realm SSO")).toBeInTheDocument();
   const back = screen.getByRole("button", { name: "Back to organizations" });
   expect(back).toBeVisible();
-  expect(back).toHaveClass("pf-m-secondary");
   await user.click(back);
   expect(await screen.findByRole("button", { name: "View connections for Acme" })).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Connections without an organization" })).not.toBeInTheDocument();

@@ -67,6 +67,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
 
 - The token can read and change only accounts and groups it created or adopted, in its organization or, for a
   realm-wide connection, in its realm.
+- Retrying an equivalent `POST /Users` or `POST /Groups` with the same `externalId` preserves the resource ID and version. To change a
+  live resource, use an authorized `PUT` or `PATCH`. Conflicting creates return HTTP 409. Reprovisioning a deleted
+  resource also requires update permission for that resource type. A create-only connection may create an inactive
+  user. Adopting an existing user as inactive requires user update permission.
 - **Organization connections:** provisioned users join the organization; groups are organization groups.
 - **Realm-wide connections:** there is no membership step. Groups are top-level realm groups the connection creates;
   a name already used by another top-level group is a SCIM conflict, and the token can never rename, adopt, join or
@@ -79,6 +83,8 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   this connection created. Anything else is a SCIM conflict; there is no matching by username or email. An adopted
   person keeps the organization membership they already had: they can join the connection's groups, and leaving
   (deactivation or delete) removes those groups and disables the account without removing that membership.
+- An adopted account remains eligible for disable only while its provider link still has the original upstream subject.
+  A role granted through an organization group or its ancestors also protects a member’s profile from directory edits.
 - Deactivating or deleting a person disables the account when this connection exclusively owns it. To restore a
   disabled account, a Keycloak administrator must enable it in the Users console before the directory retries
   activation or reprovisioning. A retry against a disabled account returns SCIM 409. Restoration also requires the

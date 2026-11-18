@@ -147,10 +147,10 @@ public class RealmWideScopeTest {
         var everyone=f.group("everyone","everyone",GroupModel.Type.REALM,null,false);
         f.defaultGroups.add(everyone);f.userGroups.add(everyone);
         assertFalse(f.access().lockUser(organization,"user").privileged());
-        assertTrue(f.access().exclusivelyOwnedIdentity(organization,"user",null));
+        assertTrue(f.access().exclusivelyOwnedIdentity(organization,"user",null,null));
         f.userGroups.add(f.group("other","other",GroupModel.Type.REALM,null,false));
         assertTrue("other realm groups remain outside provisioning",f.access().lockUser(organization,"user").privileged());
-        assertFalse(f.access().exclusivelyOwnedIdentity(organization,"user",null));
+        assertFalse(f.access().exclusivelyOwnedIdentity(organization,"user",null,null));
     }
 
     @Test public void realmWideBrokerLinkRequiresAProviderWithoutOrganizations() {
@@ -162,7 +162,38 @@ public class RealmWideScopeTest {
         f.provider.setOrganizationIds(Set.of());
         f.access().linkBrokerSubject(f.scope,"user","provider","subject-1");
         assertTrue(f.linked);
-        assertTrue(f.access().exclusivelyOwnedIdentity(f.scope,"user","provider"));
+        assertTrue(f.access().exclusivelyOwnedIdentity(f.scope,"user","provider",null));
+    }
+
+    @Test public void organizationDirectoryChecksDirectAndInheritedAuthorityForAccountManagement() {
+        var f=new Fixture();f.organizationMode=true;
+        var scope=new ProvisioningScope("realm","org","connection");
+        f.accountRoles.add(f.defaultRole);
+        var department=f.group("department","department",GroupModel.Type.ORGANIZATION,"root",false);
+        f.directoryGroups.add(department);
+        assertFalse(f.access().lockUser(scope,"user").privileged());
+        assertEquals(Set.of("department"),f.access().lockUser(scope,"user").organizationGroupIds());
+
+        f.directoryGroups.set(0,f.group("department","department",GroupModel.Type.ORGANIZATION,"root",true));
+        assertTrue("directory group carries a role",f.access().lockUser(scope,"user").privileged());
+        f.groups.put("division",f.group("division","division",GroupModel.Type.ORGANIZATION,"root",true));
+        f.directoryGroups.set(0,f.group("department","department",GroupModel.Type.ORGANIZATION,"division",false));
+        assertTrue("directory group inherits a role",f.access().lockUser(scope,"user").privileged());
+    }
+
+    @Test public void membershipInRoleBearingOrganizationRootMakesTheAccountPrivileged() {
+        var f=new Fixture();f.organizationMode=true;
+        var scope=new ProvisioningScope("realm","org","connection");
+        f.groups.put("root",f.group("root","root",GroupModel.Type.ORGANIZATION,null,true));
+        assertTrue(f.access().lockUser(scope,"user").privileged());
+    }
+
+    @Test public void organizationGroupVisibleOnTheUserAlsoCountsTowardAuthority() {
+        var f=new Fixture();f.organizationMode=true;
+        var scope=new ProvisioningScope("realm","org","connection");
+        f.userGroups.add(f.group("department","department",GroupModel.Type.ORGANIZATION,"root",true));
+        assertTrue(f.access().lockUser(scope,"user").privileged());
+        assertTrue(f.access().lockUser(f.scope,"user").privileged());
     }
 
     static void database(Consumer<EntityManager> work) {
@@ -187,18 +218,21 @@ public class RealmWideScopeTest {
         boolean linked;
         final List<GroupModel> userGroups=new ArrayList<>();
         final List<GroupModel> defaultGroups=new ArrayList<>();
+        final List<GroupModel> directoryGroups=new ArrayList<>();
+        final List<RoleModel> accountRoles=new ArrayList<>();
+        final RoleModel defaultRole=proxy(RoleModel.class,(method,args)->"getId".equals(method)?"default-role":null);
         boolean organizationMode;
         final List<GroupModel> topLevel=new ArrayList<>();
         final Map<String,GroupModel> groups=new HashMap<>();
         final IdentityProviderModel provider=new IdentityProviderModel();
         final RealmModel realm=proxy(RealmModel.class,(name,args)->switch(name){
-            case "getId"->"realm";case "getDefaultGroupsStream"->defaultGroups.stream();default->null;
+            case "getId"->"realm";case "getDefaultGroupsStream"->defaultGroups.stream();case "getDefaultRole"->defaultRole;default->null;
         });
         final OrganizationModel organization=proxy(OrganizationModel.class,(name,args)->switch(name){case "getId"->"org";case "isEnabled"->true;default->null;});
         final Permissions permissions=proxy(Permissions.class,(name,args)->false);
         final UserModel user=proxy(UserModel.class,(name,args)->switch(name){
             case "getId"->"user";case "getUsername"->"alice";case "isEnabled"->true;
-            case "getRoleMappingsStream"->Stream.empty();case "getGroupsStream"->userGroups.stream();
+            case "getRoleMappingsStream"->accountRoles.stream();case "getGroupsStream"->userGroups.stream();
             case "credentialManager"->proxy(SubjectCredentialManager.class,(n,a)->"getStoredCredentialsStream".equals(n)?Stream.empty():null);
             default->null;
         });
@@ -208,8 +242,8 @@ public class RealmWideScopeTest {
         final OrganizationProvider organizations=proxy(OrganizationProvider.class,(name,args)->{
             if(organizationMode)return switch(name){
                 case "isEnabled"->true;case "getById"->organization;case "getByMember"->Stream.of(organization);
-                case "getOrganizationGroup"->group("root","root",GroupModel.Type.ORGANIZATION,null,false);
-                case "getOrganizationGroupsByMember"->Stream.empty();default->null;
+                case "getOrganizationGroup"->groups.get("root");
+                case "getOrganizationGroupsByMember"->directoryGroups.stream();default->null;
             };
             if(!"isEnabled".equals(name))organizationLookups++;
             return null;
@@ -239,7 +273,10 @@ public class RealmWideScopeTest {
             case "users"->users;case "groups"->groupProvider;case "identityProviders"->providers;
             default->null;
         });
-        Fixture(){provider.setInternalId("provider");provider.setAlias("acme");provider.setEnabled(true);provider.setOrganizationIds(Set.of());}
+        Fixture(){
+            provider.setInternalId("provider");provider.setAlias("acme");provider.setEnabled(true);provider.setOrganizationIds(Set.of());
+            groups.put("root",group("root","root",GroupModel.Type.ORGANIZATION,null,false));
+        }
         KeycloakProvisioningNativeAccess access(){return new KeycloakProvisioningNativeAccess(session,new Events(this));}
         GroupModel group(String id,String name,GroupModel.Type type,String parentId,boolean roles){
             return proxy(GroupModel.class,(method,args)->switch(method){

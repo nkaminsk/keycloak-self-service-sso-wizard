@@ -90,6 +90,7 @@ public record CredentialDelta(Map<String, String> replacements) {
         if ("oidc".equals(target.getProviderId())) {
             request.setClientSecret(draft.getConfig().get("clientSecret"));
         } else if ("saml".equals(target.getProviderId())) {
+            SamlConfigurationPolicy.requireStaticCertificateVerification(draft);
             String certificates = draft.getConfig().get("signingCertificate");
             request.setSigningCertificates(certificates == null ? List.of() : List.of(certificates.split(",")));
         }
@@ -108,6 +109,7 @@ public record CredentialDelta(Map<String, String> replacements) {
             IdentityProviderModel target,
             CredentialRotationRequest request,
             OutboundNetworkPolicy networkPolicy) {
+        SamlConfigurationPolicy.requireStaticCertificateVerification(target);
         if (hasText(request.getClientSecret())) {
             throw ProtocolValidationException.invalid("clientSecret");
         }

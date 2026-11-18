@@ -354,6 +354,8 @@ public class IdentityProviderSetupService {
         // An update link lets its holder replace this connection's trust material, so it needs the same native
         // authority as editing the identity provider unless the connection was established by a setup link.
         requireUpdateAuthority(target, actor);
+        if (link.getPurpose() == SetupLinkPurpose.ROTATE_CREDENTIALS && "saml".equals(target.getProviderId()))
+            SamlConfigurationPolicy.requireStaticCertificateVerification(target);
         OrganizationModel organization = organizations.size() == 1 ? organizations.get(0) : null;
         String targetOrganizationId = organization == null ? null : organization.getId();
 
@@ -857,7 +859,7 @@ public class IdentityProviderSetupService {
 
         IdentityProviderModel draft = resolvePendingProvider(link);
         if (draft != null) {
-            requireMaintenanceEndpointOrigins(link, draft);
+            requireUpdateDraftSettings(link, draft);
             context.setDraftCreated(true);
             context.setDraftProviderType(draft.getProviderId());
             ProbeScope scope = currentProbeScope(link, draft);
@@ -1770,13 +1772,15 @@ public class IdentityProviderSetupService {
             catch (IllegalArgumentException e) { throw error(Status.CONFLICT, "Draft OIDC authentication method is invalid"); }
             ProtocolConfigurationPolicy.requireLiteralOidcSecret(idp.getConfig().get("clientSecret"));
         }
-        requireMaintenanceEndpointOrigins(link, idp);
+        requireUpdateDraftSettings(link, idp);
         return idp;
     }
 
-    private void requireMaintenanceEndpointOrigins(IdentityProviderSetupLink link, IdentityProviderModel draft) {
+    private void requireUpdateDraftSettings(IdentityProviderSetupLink link, IdentityProviderModel draft) {
         if (link.getPurpose() == SetupLinkPurpose.MAINTAIN)
-            MaintenanceDelta.requireEndpointOrigins(requireTargetProvider(link), draft, readMaintenancePlan(link));
+            MaintenanceDelta.requireDraftSettings(requireTargetProvider(link), draft, readMaintenancePlan(link));
+        else if (link.getPurpose() == SetupLinkPurpose.ROTATE_CREDENTIALS && "saml".equals(draft.getProviderId()))
+            SamlConfigurationPolicy.requireStaticCertificateVerification(draft);
     }
 
     void requireOidcAuthentication(SetupPolicy policy, Map<String, String> config, Status failureStatus) {
@@ -2021,9 +2025,9 @@ public class IdentityProviderSetupService {
             try { OidcConfigurationPolicy.authMethod(config.get("clientAuthMethod")); clientSecretRotationSupported = true; }
             catch (us.illimite.keycloak.idpsetup.protocol.ProtocolValidationException ignored) { }
         }
-        boolean certificateChangesSupported = "saml".equals(target.getProviderId()) && Boolean.parseBoolean(config.get("validateSignature"));
+        boolean certificateChangesSupported = SamlConfigurationPolicy.verifiesWithStaticCertificates(target);
         return new TargetInspection(target.getProviderId(), target.getDisplayName(), target.isEnabled(), status, drift,
-                clientSecretRotationSupported, certificateChangesSupported,
+                clientSecretRotationSupported, certificateChangesSupported, SamlConfigurationPolicy.backchannelLogoutOwnerManaged(target),
                 Map.of("clientSecret", config.get("clientSecret") != null && !config.get("clientSecret").isBlank(),
                         "signingCertificate", configured != null && !configured.isBlank()), List.copyOf(certificates),
                 Map.copyOf(endpoints), List.copyOf(mappings), policy == null ? Set.of() : policy.maintenanceCapabilities());

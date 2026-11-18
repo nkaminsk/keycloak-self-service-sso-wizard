@@ -38,7 +38,8 @@ export function MaintenanceStep({ context, target, data, update, correcting, rep
     {allowed.has("ENDPOINTS") && <section className="sso-form-section" aria-label="Endpoint changes"><h3>Endpoints</h3>
       <p>Only selected URLs change. Use HTTP or HTTPS; server policy limits allowed destinations.</p>
       {target.providerType === "oidc" && <p>Keep each URL’s scheme, host and port. Only its path or query can change here. Ask the realm owner to add endpoints or change servers.</p>}
-      {endpointsFor(target.providerType).map(key => <FormGroup key={key} label={endpointLabels[key]} fieldId={`maintenance-${key}`}>
+      {target.backchannelLogoutOwnerManaged && <p>A realm administrator manages the SAML backchannel logout URL in Keycloak.</p>}
+      {endpointsFor(target).map(key => <FormGroup key={key} label={endpointLabels[key]} fieldId={`maintenance-${key}`}>
         <label><input type="checkbox" data-testid={`maintenance-${key}-select`} checked={selected(key)} onChange={event =>
           update({ selectedEndpoints: event.target.checked ? [...data.selectedEndpoints, key] : data.selectedEndpoints.filter(item => item !== key) })} /> Change {endpointLabels[key]}</label>
         <input id={`maintenance-${key}`} data-testid={`maintenance-${key}`} placeholder={endpointExamples[key]} aria-invalid={Boolean(errors[key])} aria-describedby={errors[key] ? `maintenance-${key}-error` : undefined} type="url" disabled={!selected(key)}

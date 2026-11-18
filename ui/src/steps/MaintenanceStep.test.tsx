@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SetupContext, TargetInspection } from "../api";
-import { emptyMaintenance } from "../maintenance";
+import { emptyMaintenance, selectedMaintenance } from "../maintenance";
 import { MaintenanceStep } from "./MaintenanceStep";
 
 let root: Root;
@@ -29,6 +29,18 @@ async function show(target: TargetInspection, certificateOperation: "" | "ADD" |
   return [...container.querySelectorAll<HTMLOptionElement>('#maintenance-certificate-operation option')]
     .filter(option => !option.disabled).map(option => option.value);
 }
+
+it("keeps backchannel logout owner-managed when editing or recovering SAML maintenance", async () => {
+  const target = { ...base, backchannelLogoutOwnerManaged: true };
+  const data = selectedMaintenance(target, { endpoints: { singleSignOnServiceUrl: "https://idp.example/sso",
+    singleLogoutServiceUrl: "https://idp.example/logout" } });
+  await act(async () => root.render(<MaintenanceStep context={{ ...context, maintenanceCapabilities: ["ENDPOINTS"] }}
+    target={target} data={data} update={vi.fn()} correcting replaceCredential={false} errors={{}} />));
+  expect(container.querySelector("#maintenance-singleSignOnServiceUrl")).not.toBeNull();
+  expect(container.querySelector("#maintenance-singleLogoutServiceUrl")).toBeNull();
+  expect(container.textContent).toContain("backchannel logout");
+  expect(data.selectedEndpoints).toEqual(["singleSignOnServiceUrl"]);
+});
 
 describe("certificate operation choices", () => {
   it("hides ADD at five old certificates but keeps REPLACE and RETIRE", async () => {

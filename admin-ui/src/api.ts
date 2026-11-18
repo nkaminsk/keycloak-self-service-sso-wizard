@@ -252,6 +252,7 @@ export function safeAdminError(error: unknown, fallback: string): string {
     notification_history_limit: "The retained realm notification history limit has been reached. Retired destinations wait for unreferenced retention cleanup. Keep the current destination or ask the operator to review capacity.",
   };
   const message = error.status === 429 ? "Too many requests. Wait 60 seconds, then retry."
+    : error.status === 400 && error.code === "static_certificate_verification_required" ? "This SAML provider must verify signatures with locally configured certificates. Check its signing key source in Keycloak."
     : error.status === 400 && error.code === "required_mapping_unavailable" ? `Required mapping field${requiredField ? ` "${requiredField}"` : ""} must exist in Keycloak User profile and be approved under realm Settings → Approved custom fields.`
     : error.status === 400 && error.code === "shared_domain_policy_unsupported" ? "Multiple organizations require a profile without DNS verification and no domain overrides. Choose compatible rules or one organization."
     : error.status === 400 && error.code === "shared_activation_policy_unsupported" ? "This activation policy does not support shared connections. Choose one organization or ask the realm owner to change the policy."

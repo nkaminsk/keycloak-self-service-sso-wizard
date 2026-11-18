@@ -6,9 +6,9 @@ export const endpointLabels: Record<MaintenanceEndpoint, string> = {
   jwksUrl: "JWKS URL", logoutUrl: "Logout URL", singleSignOnServiceUrl: "Single sign-on URL",
   singleLogoutServiceUrl: "Single logout URL",
 };
-export const endpointsFor = (type: "oidc" | "saml"): MaintenanceEndpoint[] => type === "oidc"
+export const endpointsFor = (target: TargetInspection): MaintenanceEndpoint[] => target.providerType === "oidc"
   ? ["authorizationUrl", "tokenUrl", "userInfoUrl", "jwksUrl", "logoutUrl"]
-  : ["singleSignOnServiceUrl", "singleLogoutServiceUrl"];
+  : target.backchannelLogoutOwnerManaged ? ["singleSignOnServiceUrl"] : ["singleSignOnServiceUrl", "singleLogoutServiceUrl"];
 
 export type MaintenanceData = {
   displayNameSelected: boolean; displayName: string;
@@ -40,7 +40,7 @@ export function emptyMaintenance(target: TargetInspection): MaintenanceData {
 export function selectedMaintenance(target: TargetInspection, prior: MaintenanceRequest, clientSecretSelected = false): MaintenanceData {
   return { ...emptyMaintenance(target), displayNameSelected: prior.displayName !== undefined,
     displayName: prior.displayName ?? target.displayName,
-    endpoints: { ...target.endpoints, ...prior.endpoints }, selectedEndpoints: Object.keys(prior.endpoints ?? {}) as MaintenanceEndpoint[],
+    endpoints: { ...target.endpoints, ...prior.endpoints }, selectedEndpoints: endpointsFor(target).filter(key => prior.endpoints?.[key] !== undefined),
     mappers: prior.mappers?.length ? [...target.mappers.filter(mapper => !prior.mappers?.some(selected => selected.userAttribute === mapper.userAttribute)), ...prior.mappers] : target.mappers,
     selectedMapperTargets: prior.mappers?.map(mapper => mapper.userAttribute) ?? [],
     clientSecretSelected, clientSecret: "", certificateOperation: prior.certificateOperation ?? "",

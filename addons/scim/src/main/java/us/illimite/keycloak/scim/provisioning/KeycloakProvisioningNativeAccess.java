@@ -72,28 +72,30 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
             // Plain realm groups are reported for the service's ownership checks; groups that carry roles are authority.
             Set<String> groups=new HashSet<>();Set<String> orgGroups=new HashSet<>();boolean privileged=authority;
             for(GroupModel group:user.getGroupsStream().toList()) {
-                if(group.getType()==GroupModel.Type.ORGANIZATION){orgGroups.add(group.getId());continue;}
-                if(grantsAuthority(group))privileged=true;
-                else if(defaults.contains(group.getId()))continue;
-                groups.add(group.getId());
+                boolean groupAuthority=grantsAuthority(group);
+                if(groupAuthority)privileged=true;
+                if(group.getType()==GroupModel.Type.ORGANIZATION)orgGroups.add(group.getId());
+                else if(groupAuthority||!defaults.contains(group.getId()))groups.add(group.getId());
             }
             Set<String> orgIds=organizationsEnabled()?organizations.getByMember(user).map(OrganizationModel::getId).collect(Collectors.toSet()):orgGroups;
             return new UserState(row.isEnabled(),local,privileged,false,Set.copyOf(orgIds),Set.copyOf(groups));
         }
-        boolean privileged=authority||user.getGroupsStream().anyMatch(group->foreignRealmGroup(group,defaults));
         Set<String> orgIds=organizations.getByMember(user).map(OrganizationModel::getId).collect(Collectors.toSet());
-        String root=organizations.getOrganizationGroup(org).getId();
-        Set<String> groups=organizations.getOrganizationGroupsByMember(org,user).map(GroupModel::getId).filter(group->!root.equals(group)).collect(Collectors.toSet());
+        var root=organizations.getOrganizationGroup(org);
+        var directoryGroups=organizations.getOrganizationGroupsByMember(org,user).toList();
+        boolean privileged=authority||user.getGroupsStream().anyMatch(group->outsideOrganizationProvisioning(group,defaults))
+            ||(orgIds.contains(org.getId())&&grantsAuthority(root))||directoryGroups.stream().anyMatch(this::grantsAuthority);
+        Set<String> groups=directoryGroups.stream().map(GroupModel::getId).filter(group->!root.getId().equals(group)).collect(Collectors.toSet());
         return new UserState(row.isEnabled(),local,privileged,organizations.isManagedMember(org,user),Set.copyOf(orgIds),Set.copyOf(groups));
     }
     private boolean organizationsEnabled(){return organizations!=null&&organizations.isEnabled();}
     private Set<String> defaultGroupIds(){return realm.getDefaultGroupsStream().map(GroupModel::getId).collect(Collectors.toSet());}
     /**
-     * A realm group outside organization provisioning. Keycloak joins every new account to the realm's default groups,
-     * so a default group that grants no authority is nobody's ownership claim.
+     * Keycloak joins every new account to the realm's default groups. Role-free defaults remain eligible alongside
+     * ordinary organization groups.
      */
-    private boolean foreignRealmGroup(GroupModel group,Set<String> defaults) {
-        return group.getType()!=GroupModel.Type.ORGANIZATION&&(!defaults.contains(group.getId())||grantsAuthority(group));
+    private boolean outsideOrganizationProvisioning(GroupModel group,Set<String> defaults) {
+        return (group.getType()!=GroupModel.Type.ORGANIZATION&&!defaults.contains(group.getId()))||grantsAuthority(group);
     }
     /** An admin group, or any group in the ancestry carrying role mappings, grants authority beyond provisioning. */
     private boolean grantsAuthority(GroupModel group) {
@@ -135,14 +137,18 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         var nativeProfile=session.getProvider(UserProfileProvider.class).create(UserProfileContext.SCIM,attributes(profile),user(id));
         nativeProfile.validate();nativeProfile.update(false);
     }
-    @Override public boolean usernameMatches(String id,String username) {return Objects.equals(user(id).getUsername(),username);}
-    @Override public boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String id,String ownedProviderId) {
+    @Override public ProvisioningService.UserProfile userProfile(String id) {
+        var user=user(id);
+        return new ProvisioningService.UserProfile(user.getUsername(),user.getEmail(),user.getFirstName(),user.getLastName());
+    }
+    @Override public boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String id,String ownedProviderId,String requiredSubject) {
         var user=user(id);var defaultRole=realm.getDefaultRole();
         if(user.credentialManager().getStoredCredentialsStream().findAny().isPresent())return false;
         // Additional roles or realm groups are independent ownership; keep the global profile/account intact.
         if(user.getRoleMappingsStream().anyMatch(role->defaultRole==null||!defaultRole.getId().equals(role.getId())))return false;
         // Realm-wide connections own realm groups; the lifecycle service checks that each one is connection-created.
-        if(!scope.realmWide()){Set<String> defaults=defaultGroupIds();if(user.getGroupsStream().anyMatch(group->foreignRealmGroup(group,defaults)))return false;}
+        if(!scope.realmWide()){Set<String> defaults=defaultGroupIds();if(user.getGroupsStream().anyMatch(group->outsideOrganizationProvisioning(group,defaults)))return false;}
+        if(requiredSubject!=null)return hasExclusiveBrokerSubject(scope,id,ownedProviderId,requiredSubject);
         var identities=session.users().getFederatedIdentitiesStream(realm,user).toList();
         if(identities.isEmpty())return true;
         if(ownedProviderId==null||identities.size()!=1)return false;
@@ -173,14 +179,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         var org=organization(scope);var group=session.groups().getGroupById(realm,groupId);
         if(group==null||group.getType()!=GroupModel.Type.ORGANIZATION||group.getOrganization()==null
             ||!org.getId().equals(group.getOrganization().getId())||group.getId().equals(organizations.getOrganizationGroup(org).getId())
-            ||session.getContext().getPermissions().isAdminGroup(group)||group.getRoleMappingsStream().findAny().isPresent())throw new ProvisioningException("not_found");
-        // Keycloak inherits application roles from every ancestor, including groups moved by a native admin.
-        Set<String> ancestors=new HashSet<>();
-        for(GroupModel current=group;current!=null;current=current.getParent()) {
-            if(ancestors.size()>=256||!ancestors.add(current.getId())
-                    ||session.getContext().getPermissions().isAdminGroup(current)
-                    ||current.getRoleMappingsStream().findAny().isPresent())throw new ProvisioningException("not_found");
-        }
+            ||grantsAuthority(group))throw new ProvisioningException("not_found");
     }
     /** Top-level realm group names are unique; a SCIM request never takes over an existing group by name. */
     private void requireFreeRealmGroupName(String name,String ownId) {
@@ -208,6 +207,10 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         if(scope.realmWide())requireFreeRealmGroupName(name,id);
         session.groups().getGroupById(realm,id).setName(name);
     }
+    @Override public String groupName(ProvisioningScope scope,String id) {
+        requireOwnedOrganizationGroup(scope,id);
+        return session.groups().getGroupById(realm,id).getName();
+    }
     @Override public Set<String> groupMembers(ProvisioningScope scope,String id) {
         requireOwnedOrganizationGroup(scope,id);
         var members=session.users().getGroupMembersStream(realm,session.groups().getGroupById(realm,id),0,1001).map(UserModel::getId).collect(Collectors.toSet());
@@ -232,6 +235,9 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
     }
     private UserModel user(String id) {var user=session.users().getUserById(realm,id);if(user==null)throw new ProvisioningException("not_found");return user;}
     @Override public void disableAccount(String userId) {user(userId).setEnabled(false);}
+    @Override public boolean hasExclusiveBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject) {
+        return ProvisioningOwnership.hasExclusiveBrokerSubject(em,scope,userId,providerId,subject);
+    }
     @Override public String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject) {
         if(providerId==null||subject==null)return null;
         var provider=session.identityProviders().getById(providerId);if(provider==null)return null;

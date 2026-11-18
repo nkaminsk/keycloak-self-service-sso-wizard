@@ -189,6 +189,7 @@ it("uses the frozen realm configuration routes and compare-and-set notification 
 });
 it.each([
   ["organization_required", 400, /requires an organization.*domain verification.*choose/i],
+  ["static_certificate_verification_required", 400, /verify signatures.*configured certificates/i],
   ["notification_history_limit", 409, /retained.*notification.*cleanup/i],
   [undefined, 429, /wait 60 seconds/i],
 ])("gives safe actionable configuration/quota guidance for %s", (code, status, message) => {

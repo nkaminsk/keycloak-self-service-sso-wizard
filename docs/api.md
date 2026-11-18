@@ -46,6 +46,8 @@ For updates, omit `organizationId` and `organizationIds`: the link inherits ever
 
 Credential-only links inherit the default profile's lifetime and sign-in test requirements. If that default covers a different protocol, the link uses credential rotation rules for the target connection. An explicitly selected profile must support the target protocol.
 
+SAML certificate changes require a provider that verifies signatures against its configured certificates. If the provider obtains signing keys from a metadata descriptor, manage rotation through that descriptor. A successful `ROTATE_CREDENTIALS` sign-in verifies that one of the submitted certificates works. To prove a new key before adding it alongside an old one, use `MAINTAIN` with `CERTIFICATE_ADD`. For a provider with backchannel logout enabled, change the logout URL in the native Keycloak console.
+
 Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
 ## Optional settings

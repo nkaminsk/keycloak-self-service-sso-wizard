@@ -11,6 +11,25 @@ import us.illimite.keycloak.idpsetup.representations.*;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 
 public class MaintenanceMapperPreservationTest {
+    @Test public void inspectionIdentifiesOwnerManagedLogoutOnlyForSamlBackchannelTargets() throws Exception {
+        var context = proxy(KeycloakContext.class, (p,m,a) -> null);
+        var session = proxy(KeycloakSession.class, (p,m,a) -> "getContext".equals(m.getName()) ? context : null);
+        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+        var inspect = IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",
+                IdentityProviderModel.class, boolean.class, SetupPolicy.class);
+        inspect.setAccessible(true);
+        for (String protocol : List.of("saml", "oidc")) {
+            for (boolean enabled : List.of(true, false)) {
+                var target = new IdentityProviderModel();
+                target.setProviderId(protocol);
+                target.setConfig(Map.of("backchannelSupported", Boolean.toString(enabled)));
+                var json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect.invoke(service,target,false,null));
+                assertTrue(json.path("backchannelLogoutOwnerManaged").isBoolean());
+                assertEquals("saml".equals(protocol) && enabled, json.path("backchannelLogoutOwnerManaged").booleanValue());
+            }
+        }
+    }
+
     @Test public void inspectionIncludesHttpOnlyInExplicitDevelopmentMode() throws Exception {
         var inspect=IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",IdentityProviderModel.class,boolean.class,SetupPolicy.class);inspect.setAccessible(true);
         for(boolean development:List.of(false,true)) {
@@ -48,10 +67,11 @@ public class MaintenanceMapperPreservationTest {
             assertEquals(method.startsWith("client_secret_"),json.path("clientSecretRotationSupported").asBoolean());
             assertFalse(json.path("certificateChangesSupported").asBoolean());assertFalse(json.toString().contains("private-value"));
         }
-        for(boolean validate:List.of(true,false)) {
-            var target=new IdentityProviderModel();target.setProviderId("saml");target.setConfig(Map.of("validateSignature",String.valueOf(validate)));
+        for(boolean validate:List.of(true,false)) for(boolean useDescriptor:List.of(true,false)) for(String url:List.of("", "https://idp.example/metadata")) {
+            var target=new IdentityProviderModel();target.setProviderId("saml");target.setConfig(Map.of(
+                    "validateSignature",String.valueOf(validate),"useMetadataDescriptorUrl",String.valueOf(useDescriptor),"metadataDescriptorUrl",url));
             var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect.invoke(service,target,false,null));
-            assertEquals(validate,json.path("certificateChangesSupported").asBoolean());
+            assertEquals(validate && !(useDescriptor && !url.isBlank()),json.path("certificateChangesSupported").asBoolean());
             assertFalse(json.path("clientSecretRotationSupported").asBoolean());
         }
     }

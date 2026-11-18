@@ -58,6 +58,16 @@ public class DelegatedUpdateAuthorityTest {
     }
 
     @Test
+    public void rotationInvitationRequiresStaticSamlVerificationButMaintenanceCanChangeOtherFields() {
+        target.getConfig().put("useMetadataDescriptorUrl", "true");
+        target.setMetadataDescriptorUrl("https://idp.corp.example/metadata");
+        assertThrows(IdentityProviderSetupException.class,
+                () -> configureUpdate(SetupLinkPurpose.ROTATE_CREDENTIALS, identityProviderAdministrator));
+        assertEquals("corp-saml-id",
+                configureUpdate(SetupLinkPurpose.MAINTAIN, identityProviderAdministrator).getTargetProviderInternalId());
+    }
+
+    @Test
     public void nativeIdentityProviderAdministratorMayUpdateNativeConnection() {
         var link = configureUpdate(SetupLinkPurpose.ROTATE_CREDENTIALS, identityProviderAdministrator);
         assertEquals("corp-saml", link.getTargetProviderAliasSnapshot());

@@ -55,4 +55,18 @@ public final class ProvisioningOwnership {
         return !em.createQuery("select n.id from "+entity+" n where n.realmId=:realm and n.id=:id",String.class)
             .setParameter("realm",realm).setParameter("id",id).setLockMode(LockModeType.PESSIMISTIC_READ).setMaxResults(1).getResultList().isEmpty();
     }
+
+    public static boolean hasExclusiveBrokerSubject(EntityManager em, ProvisioningScope scope, String userId,
+            String providerId, String subject) {
+        if (providerId == null || subject == null) return false;
+        // Read current scalar values under lock. Database collations can fold case in opaque broker identifiers.
+        var links = em.createQuery("select p.alias, f.identityProvider, f.userId from IdentityProviderEntity p, "
+                        + "FederatedIdentityEntity f where p.realmId=:realm and p.internalId=:provider "
+                        + "and f.realmId=:realm and f.user.id=:user", Object[].class)
+                .setParameter("realm", scope.realmId()).setParameter("provider", providerId)
+                .setParameter("user", userId).setLockMode(LockModeType.PESSIMISTIC_READ).setMaxResults(2).getResultList();
+        if (links.size() != 1) return false;
+        var link = links.get(0);
+        return link[0] != null && link[0].equals(link[1]) && subject.equals(link[2]);
+    }
 }

@@ -21,6 +21,7 @@ export type MaintenanceEndpoint = "authorizationUrl" | "tokenUrl" | "userInfoUrl
 export type TargetInspection = { providerType: "oidc" | "saml"; displayName: string; enabled: boolean;
   status: string; drift: boolean; credentialPresent: Record<string, boolean>;
   clientSecretRotationSupported: boolean; certificateChangesSupported: boolean;
+  backchannelLogoutOwnerManaged?: boolean;
   certificates: { fingerprint: string; notBefore: number; notAfter: number; status: string }[];
   endpoints: Partial<Record<MaintenanceEndpoint, string>>; mappers: DraftMapper[];
   maintenanceCapabilities: MaintenanceCapability[] };

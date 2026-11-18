@@ -16,9 +16,10 @@ public interface ProvisioningNativeAccess {
     void leaveGroup(ProvisioningScope scope,String userId,String groupId);
     void update(String id,ProvisioningService.UserProfile profile);
     void linkBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject);
-    boolean usernameMatches(String userId,String username);
-    boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String userId,String ownedProviderId);
+    ProvisioningService.UserProfile userProfile(String userId);
+    boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String userId,String ownedProviderId,String requiredSubject);
     void requireOwnedOrganizationGroup(ProvisioningScope scope,String groupId);
+    String groupName(ProvisioningScope scope,String groupId);
     default String createGroup(ProvisioningScope scope,String name){throw new ProvisioningException("groups_unsupported");}
     default void recreateGroup(ProvisioningScope scope,String id,String name){throw new ProvisioningException("groups_unsupported");}
     default void renameGroup(ProvisioningScope scope,String id,String name){throw new ProvisioningException("groups_unsupported");}
@@ -29,5 +30,7 @@ public interface ProvisioningNativeAccess {
     default void disableAccount(String userId){throw new ProvisioningException("disable_unsupported");}
     /** The account already linked to this provider with exactly this subject, or null. */
     default String brokerLinkedUser(ProvisioningScope scope,String providerId,String subject){return null;}
+    /** Checks the persisted link while the caller holds the native user lock. */
+    boolean hasExclusiveBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject);
     void rollbackOnly();
 }

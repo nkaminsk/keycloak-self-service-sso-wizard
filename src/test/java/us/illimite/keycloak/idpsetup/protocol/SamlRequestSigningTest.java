@@ -114,7 +114,8 @@ public class SamlRequestSigningTest {
     public void credentialRotationPreservesNativeSigningPolicyAndAlgorithm() {
         for (String signed : List.of("true", "false", "unset")) {
             Map<String, String> original = new HashMap<>(Map.of("idpEntityId", "https://idp.example/saml",
-                    "singleSignOnServiceUrl", "https://idp.example/saml/sso", "signatureAlgorithm", "RSA_SHA512"));
+                    "singleSignOnServiceUrl", "https://idp.example/saml/sso", "signatureAlgorithm", "RSA_SHA512",
+                    "validateSignature", "true"));
             if (!"unset".equals(signed)) original.put("wantAuthnRequestsSigned", signed);
             IdentityProviderModel target = new IdentityProviderModel();
             target.setProviderId("saml");

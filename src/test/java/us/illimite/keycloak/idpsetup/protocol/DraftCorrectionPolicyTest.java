@@ -13,6 +13,7 @@ import org.junit.Test;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftView;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
+import us.illimite.keycloak.idpsetup.representations.SetupLinkPurpose;
 
 public class DraftCorrectionPolicyTest {
     private final OidcConfigurationPolicy policy = new OidcConfigurationPolicy(new OutboundNetworkPolicy(
@@ -221,7 +222,7 @@ public class DraftCorrectionPolicyTest {
 
     private static SamlConfigurationRequest samlReadbackWithoutCredential(Map<String, String> existing) {
         Map<String, String> readback = IdentityProviderSetupDraftView.from("saml", "Draft", existing, 1,
-                IdentityProviderSetupStatus.DRAFT_CREATED).getConfiguration();
+                IdentityProviderSetupStatus.DRAFT_CREATED, SetupLinkPurpose.CREATE).getConfiguration();
         SamlConfigurationRequest request = new SamlConfigurationRequest();
         request.setEntityId(readback.get("idpEntityId"));
         request.setSingleSignOnServiceUrl(readback.get("singleSignOnServiceUrl"));

@@ -20,7 +20,7 @@ public class ScopedScimProviderTest {
         ScimProjection model=new ScimProjection("u");int writes;
         Memory(){model.put("userName","alice");model.put("projection_active",true);}
         public ScimProjection get(String kind,String id){return id.equals("u")?model:null;}
-        public List<ScimProjection> query(String kind,SearchOptions options,ScopedScimProvider<?> provider){return List.of(model);}
+        public Page query(String kind,SearchOptions options,ScopedScimProvider<?> provider){return new Page(ScopedScimBackend.offset(options)>0 || ScopedScimBackend.limit(options)==0?List.of():List.of(model),1);}
         public ScimProjection create(String kind,ScimProjection value){writes++;return model=value;}
         public ScimProjection update(String kind,ScimProjection value){writes++;return model=value;}
         public void delete(String kind,ScimProjection value){writes++;}

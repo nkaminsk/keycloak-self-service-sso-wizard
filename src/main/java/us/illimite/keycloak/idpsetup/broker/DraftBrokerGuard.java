@@ -13,7 +13,6 @@ import us.illimite.keycloak.idpsetup.client.SetupTestClient;
 import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;
-import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
 
 /** Admission before native broker user lookup/linking, independent of first-broker-login execution. */
 final class DraftBrokerGuard {
@@ -46,8 +45,7 @@ final class DraftBrokerGuard {
         int now = Time.currentTime();
         if (link == null || !Objects.equals(realm.getId(), link.getRealmId())
                 || link.getExpiresAt() <= now || link.getSessionExpiresAt() == null || link.getSessionExpiresAt() <= now
-                || (link.getStatus() != IdentityProviderSetupStatus.TEST_STARTED
-                    && link.getStatus() != IdentityProviderSetupStatus.TEST_SUCCEEDED)) throw denied();
+                || link.getStatus() == null || !link.getStatus().acceptsProbe()) throw denied();
         IdentityProviderModel current = session.identityProviders().getByAlias(configured.getAlias());
         var flow = realm.getFlowByAlias(SetupProbeFlow.FLOW_ALIAS);
         if (current == null || flow == null || !current.isEnabled() || !Boolean.TRUE.equals(current.isHideOnLogin())

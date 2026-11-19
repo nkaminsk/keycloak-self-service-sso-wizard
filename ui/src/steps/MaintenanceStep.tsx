@@ -37,12 +37,14 @@ export function MaintenanceStep({ context, target, data, update, correcting, rep
       {errors.displayName && <p id="maintenance-display-name-error" role="alert">{errors.displayName}</p>}
     </FormGroup>}
     {allowed.has("ENDPOINTS") && <section className="sso-form-section" aria-label="Endpoint changes"><h3>Endpoints</h3>
-      <p>Only selected URLs change. Use HTTP or HTTPS; server policy limits allowed destinations.</p>
+      <p>Enter the complete replacement URL for each selected endpoint. Current URLs are shown with their query strings hidden.</p>
       {target.providerType === "oidc" && <p>Keep each URL’s scheme, host and port. Only its path or query can change here. Ask the realm owner to add endpoints or change servers.</p>}
       {target.backchannelLogoutOwnerManaged && <p>A realm administrator manages the SAML backchannel logout URL in Keycloak.</p>}
       {endpointsFor(target).map(key => <FormGroup key={key} label={endpointLabels[key]} fieldId={`maintenance-${key}`}>
         <label><input type="checkbox" data-testid={`maintenance-${key}-select`} checked={selected(key)} onChange={event =>
           update({ selectedEndpoints: event.target.checked ? [...data.selectedEndpoints, key] : data.selectedEndpoints.filter(item => item !== key) })} /> Change {endpointLabels[key]}</label>
+        {target.endpoints[key] && <p>Current URL: <code>{target.endpoints[key]}</code></p>}
+        {selected(key) && data.keepEndpoints.includes(key) && <p>Leave blank to keep the complete saved draft URL.</p>}
         <input id={`maintenance-${key}`} data-testid={`maintenance-${key}`} placeholder={endpointExamples[key]} aria-invalid={Boolean(errors[key])} aria-describedby={errors[key] ? `maintenance-${key}-error` : undefined} type="url" disabled={!selected(key)}
           value={data.endpoints[key] ?? ""} onChange={event => update({ endpoints: { ...data.endpoints, [key]: event.target.value } })} />
         {errors[key] && <p id={`maintenance-${key}-error`} role="alert">{errors[key]}</p>}

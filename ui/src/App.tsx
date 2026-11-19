@@ -103,8 +103,21 @@ export const App = () => {
   const [maintenanceData, setMaintenanceData] = useState<MaintenanceData>();
   const [needsDraftReload, setNeedsDraftReload] = useState(false);
   const errorSummary = useRef<HTMLDivElement>(null);
+  const stageBody = useRef<HTMLDivElement>(null);
+  const stage = done ? "complete" : stepIndex;
+  const previousStage = useRef(stage);
   const attemptedStep = useRef<number>();
   const focusErrors = useRef(false);
+
+  useEffect(() => {
+    if (stage === previousStage.current) return;
+    previousStage.current = stage;
+    const heading = stageBody.current?.querySelector<HTMLElement>("h1, h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }, [stage]);
 
   useEffect(() => {
     if (stepError) errorSummary.current?.focus();
@@ -414,18 +427,9 @@ export const App = () => {
         try { setDraftView(await client.getDraft()); } catch { /* draft creation still succeeded */ }
       }
       setRedirectUri(draft.redirectUri);
-      setTestReauthUrl(draft.testReauthUrl);
-      let url = draft.testUrl;
-      try {
-        const started = await client.startTest();
-        url = started.testUrl ?? url;
-        setTestReauthUrl(started.testReauthUrl ?? draft.testReauthUrl);
-      } catch {
-        // The draft's test URL remains usable when the explicit start transition races a retry.
-      }
-      setTestUrl(url);
       setFieldErrors({});
       setStepIndex(TEST_STEP);
+      await startSavedTest();
     } catch (error: unknown) {
       setStepError(describeError(error));
     } finally {
@@ -438,6 +442,7 @@ export const App = () => {
     setStepError(undefined);
     try {
       const started = await client.startTest();
+      if (!started.testUrl) throw new Error("Missing first sign-in URL");
       setTestUrl(started.testUrl);
       setTestReauthUrl(started.testReauthUrl);
       setTestStartupFailed(false);
@@ -548,7 +553,7 @@ export const App = () => {
       }
       let configured = data;
       if (!isRotation && !correcting && metadataMode === "automatic" && metadataSource === "url") {
-        if (!metadataUrl.trim()) { setFieldErrors({ metadataUrl: "Enter the provider’s HTTPS metadata URL." }); return; }
+        if (!metadataUrl.trim()) { focusErrors.current = true; setFieldErrors({ metadataUrl: "Enter the provider’s HTTPS metadata URL." }); return; }
         setBusy(true);
         try {
           const imported = await client.importMetadata(data.providerType, metadataUrl.trim());
@@ -676,8 +681,8 @@ export const App = () => {
 
   // Opens a test login in a popup and waits for its server-side verdict. The login never creates a user.
   const runProbe = async (run: 1 | 2) => {
-    let url = run === 1 ? testUrl : testReauthUrl;
-    if (!url) return;
+    let url = testReauthUrl;
+    if (run === 2 && !url) return;
     // Reserve the tab during the click gesture, before awaiting the first-test reset.
     const popup = window.open("about:blank", "_blank");
     if (!popup) {
@@ -700,11 +705,12 @@ export const App = () => {
       if (run === 1) {
         const started = await client.startTest();
         if (probeAttempt.current !== attemptId) return;
-        url = started.testUrl ?? url;
+        url = started.testUrl;
         setTestUrl(url);
         setTestReauthUrl(started.testReauthUrl);
       }
       if (probeAttempt.current !== attemptId) return;
+      if (!url) throw new Error("Missing sign-in URL");
       popup.location.replace(url);
       const result = await pollProbe(run, attemptId, popup, run === 1 ? undefined : previous);
       receivedResponse = result !== undefined;
@@ -804,7 +810,7 @@ export const App = () => {
                 variant={(!probe1 && !probe2) || restartTests ? "primary" : "secondary"}
                 onClick={() => runProbe(1)}
                 isLoading={probing === 1}
-                isDisabled={probing !== 0 || !testUrl}
+                isDisabled={busy || probing !== 0 || testStartupFailed || !(testUrl || context.startTestUrl)}
                 data-testid="run-probe-1"
               >
                 {probe1 || probe2 ? "Sign in again (restart check)" : "Run test login"}
@@ -882,7 +888,7 @@ export const App = () => {
     const supportUrl = context.completion?.supportUrl ? safeActionUrl(context.completion.supportUrl) : undefined;
     return (
       <AppFrame organization={organization} branding={context.branding} apiBase={env.apiBase}>
-        <div className="sso-state">
+        <div className="sso-state" ref={stageBody}>
         <Card isLarge className="sso-state-card">
           <CardBody>
             <div className="sso-eyebrow">{organization}</div>
@@ -976,7 +982,7 @@ export const App = () => {
               )}
               {needsDraftReload && <StackItem><Button variant="secondary" isDisabled={busy} onClick={() => void reloadDraft()}>
                 Reload current draft</Button></StackItem>}
-              <StackItem isFilled className="sso-stage-body">{renderStep()}</StackItem>
+              <StackItem isFilled><div className="sso-stage-body" ref={stageBody}>{renderStep()}</div></StackItem>
               {correcting && stepIndex === IDP_STEP && (isRotation || isMaintenance || data.providerType !== "oidc") && <StackItem><label><input type="checkbox" checked={replaceCredential}
                 onChange={event => changeCredentialSelection(event.target.checked)} /> {isMaintenance ? "Replace the saved credential or certificate selection" : "Replace the existing credential"}</label>
                 <p>Leave unchecked to keep the saved credential. Stored credentials are never shown.</p></StackItem>}

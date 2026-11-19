@@ -51,7 +51,11 @@ public class IdentityProviderSetupContextRepresentation {
     private boolean draftCreated;
     /** The provider type of the draft, if one exists. */
     private String draftProviderType;
-    /** Test URL for the pending draft provider, if a draft exists. Used for the first probe login. */
+    /** Session endpoint for the POST that starts or restarts testing. */
+    private String startTestUrl;
+    public String getStartTestUrl() { return startTestUrl; }
+    public void setStartTestUrl(String url) { startTestUrl = url; }
+    /** First sign-in URL once testing has started. */
     private String testUrl;
     /**
      * Test URL that forces re-authentication at the identity provider. Used for the second probe login so that a

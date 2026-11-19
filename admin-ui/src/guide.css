@@ -173,7 +173,7 @@
 }
 
 .guide-screenshot { margin: 20px 0 28px; }
-.guide-screenshot img { display: block; width: 100%; height: auto; border: 1px solid var(--sso-line, #d9dcd8); border-radius: 6px; }
+.guide-screenshot img { display: block; width: auto; max-width: 100%; height: auto; border: 1px solid var(--sso-line, #d9dcd8); border-radius: 6px; }
 .guide-screenshot figcaption { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .guide-screenshot > a { display: block; }
 

@@ -71,13 +71,23 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   live resource, use an authorized `PUT` or `PATCH`. Conflicting creates return HTTP 409. Reprovisioning a deleted
   resource also requires update permission for that resource type. A create-only connection may create an inactive
   user. Adopting an existing user as inactive requires user update permission.
+- `GET /Users`, `GET /Groups` and their `.search` operations return resources ordered by their stable SCIM IDs.
+  `startIndex` starts at 1 and each page contains up to 100 resources. `totalResults` counts all visible matches
+  for the filter, including when `count=0` or the requested page is past the end. A directory can span more than
+  1,000 matching resources. A group can contain up to 1,000 members. Request a smaller group page if its combined
+  memberships exceed 10,000.
+  Supported local JPA configurations apply visibility checks and pagination in the database. When a custom
+  provider or database requires Keycloak model checks, the extension scans filtered candidates in batches to
+  compute the exact total. A selective filter reduces that work.
 - **Organization connections:** provisioned users join the organization; groups are organization groups.
 - **Realm-wide connections:** there is no membership step. Groups are top-level realm groups the connection creates;
   a name already used by another top-level group is a SCIM conflict, and the token can never rename, adopt, join or
   delete a group it did not create. A person who also belongs to an organization, holds an extra role, or sits in a
   group the connection did not create is not exclusively owned (no profile edits, no disable).
-- Keycloak puts every new account in the realm's default groups. A default group that grants no roles does not count
-  against ownership; one that grants roles makes provisioned accounts privileged and out of the token's reach.
+- Keycloak assigns each new account to the realm’s default groups. When a default group or one of its ancestors
+  grants a role, creating a new account returns HTTP 409 with a provisioning-policy message. The request leaves
+  no native account or SCIM record. A realm administrator can review the group’s role mappings or remove it from
+  the realm defaults before the directory retries. Role-free defaults allow ordinary provisioning.
 - A person who signed in through the connection before the first sync is **adopted** when their only identity-provider
   link is this connection with the same `externalId`, they belong to no other organization, and they sit only in groups
   this connection created. Anything else is a SCIM conflict; there is no matching by username or email. An adopted

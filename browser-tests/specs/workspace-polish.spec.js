@@ -14,7 +14,7 @@ const test = productTest.extend({
 async function home(page, f) {
   await page.goto(`${f.base}/realms/master/idp-setup/admin`);
   await login(page, 'admin', 'browser-fixture-only');
-  await expect(page.getByRole('grid', { name: 'Setup links', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous links page', exact: true })).toBeVisible();
 }
 
 async function expectMenuInViewport(page, scope = page) {
@@ -35,7 +35,8 @@ test('initial realm chooser keeps its menu in mobile bounds and dismisses Escape
   await f.call(path, { method: 'PUT', status: 204, data: { ...realm, displayName } });
   await page.setViewportSize({ width: 390, height: 700 });
   await home(page, f);
-  await page.getByRole('button', { name: 'Create link', exact: true }).click();
+  const createLink = page.getByRole('button', { name: 'Create link', exact: true });
+  await createLink.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Create setup link', exact: true });
   const chooser = dialog.getByRole('combobox', { name: 'Realm', exact: true });
   await dialog.getByRole('button', { name: 'Show realm choices', exact: true }).click();
@@ -50,7 +51,15 @@ test('initial realm chooser keeps its menu in mobile bounds and dismisses Escape
   await expect(chooser).toBeFocused();
   await expect(dialog.getByRole('listbox')).toHaveCount(0);
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(createLink).toBeFocused();
+  await createLink.press('Enter');
+  await chooser.fill(f.realm);
+  await dialog.getByRole('option').filter({ hasText: displayName }).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(createLink).toBeFocused();
 });
 
 test('top realm menu retains selected context and keyboard focus within mobile viewport bounds', async ({ page, f }) => {

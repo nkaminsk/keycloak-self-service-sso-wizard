@@ -134,6 +134,90 @@ test('native creation rejects groups without Users and retains valid scopes', { 
  expect(await connection(f)).toMatchObject({ usersAllowed: true, groupsAllowed: true, state: 'DRAFT' });
 });
 
+test('native role-bearing default group returns an actionable create conflict', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const row = await activate(f, await connection(f));
+ const { secret } = await credential(f, row);
+ const previous = await createUser(f, row, secret);
+ const admin = nativeBase(f);
+ const name = 'Directory onboarding';
+ await f.call(`${admin}/groups`, { method: 'POST', status: 201, data: { name } });
+ const [group] = await f.call(`${admin}/groups?search=${encodeURIComponent(name)}&exact=true`);
+ const role = await f.call(`${admin}/roles/offline_access`);
+ await f.call(`${admin}/groups/${group.id}/role-mappings/realm`, { method: 'POST', status: 204, data: [role] });
+ await f.call(`${admin}/default-groups/${group.id}`, { method: 'PUT', status: 204 });
+ const body = userBody(`employee-${randomUUID()}`);
+ const blocked = await scim(f, row, secret, '/Users', { method: 'POST', data: body });
+ expect(blocked.status).toBe(409);
+ expect(blocked.body.detail).toMatch(/realm default group.*roles/i);
+ expect(await nativeUser(f, body.userName)).toBeUndefined();
+ expect(await stack.sql(`SELECT COUNT(*) FROM IDP_PROVISION_RESOURCE WHERE CONNECTION_ID=${literal(row.id)}`)).toBe('1');
+ const retried = await scim(f, row, secret, '/Users', { method: 'POST', data: previous.body });
+ expect(retried.status).toBe(201);
+ expect(retried.body.id).toBe(previous.result.body.id);
+ await f.call(`${admin}/users/${previous.native.id}/groups/${group.id}`, { method: 'PUT', status: 204 });
+ expect((await scim(f, row, secret, `/Users/${previous.result.body.id}`)).status).toBe(404);
+ expect((await scim(f, row, secret, '/Users', { method: 'POST', data: previous.body })).status).toBe(403);
+ await f.call(`${admin}/default-groups/${group.id}`, { method: 'DELETE', status: 204 });
+ expect((await scim(f, row, secret, '/Users', { method: 'POST', data: body })).status).toBe(201);
+});
+
+test('native directory pages more than a thousand visible users and populated groups', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const row = await activate(f, await connection(f)); const { secret } = await credential(f, row);
+ const realm = literal((await f.call(nativeBase(f))).id);
+ const org = literal(f.org.id); const conn = literal(row.id);
+ const prefix = literal(randomUUID().slice(0, 8));
+ const mysql = stack.database === 'mysql';
+ const sequence = mysql
+  ? 'WITH RECURSIVE tens(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM tens WHERE i<100) SELECT tens.i*10+ones.i+1 AS i FROM tens JOIN tens ones ON ones.i<10 WHERE tens.i*10+ones.i<1005'
+  : 'SELECT generate_series(1,1005) AS i';
+ const label = `lpad(cast(i as ${mysql ? 'char' : 'text'}),4,'0')`;
+ // Seed local records in one transaction. Refresh the planner statistics just as a growing directory would.
+ await stack.sql(`BEGIN;
+  CREATE TEMPORARY TABLE directory_fixture AS SELECT i, ${label} AS label,
+   concat(${prefix},'-u-',${label}) AS uid,concat(${prefix},'-g-',${label}) AS gid FROM (${sequence}) numbers;
+  INSERT INTO USER_ENTITY (ID,USERNAME,REALM_ID,ENABLED,EMAIL_VERIFIED,NOT_BEFORE)
+   SELECT uid,concat('employee-',label),${realm},true,false,0 FROM directory_fixture;
+  INSERT INTO KEYCLOAK_GROUP (ID,NAME,REALM_ID,PARENT_GROUP,TYPE,ORG_ID)
+   SELECT gid,concat('Team ',label),${realm},o.GROUP_ID,1,${org} FROM directory_fixture,ORG o WHERE o.ID=${org};
+  INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
+   SELECT uid,o.GROUP_ID,'UNMANAGED' FROM directory_fixture,ORG o WHERE o.ID=${org} AND i<>502;
+  INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
+   SELECT uid,gid,'UNMANAGED' FROM directory_fixture;
+  INSERT INTO IDP_PROVISION_RESOURCE (ID,REALM_ID,CONNECTION_ID,KIND,NATIVE_ID,EXTERNAL_ID,EXTERNAL_ID_HASH,CREATED_BY_CONNECTOR,MEMBERSHIP_OWNED)
+   SELECT concat(uid,'-scim'),${realm},${conn},'USER',uid,label,uid,true,true FROM directory_fixture;
+  INSERT INTO IDP_PROVISION_RESOURCE (ID,REALM_ID,CONNECTION_ID,KIND,NATIVE_ID,EXTERNAL_ID,EXTERNAL_ID_HASH,CREATED_BY_CONNECTOR,MEMBERSHIP_OWNED)
+   SELECT concat(gid,'-scim'),${realm},${conn},'GROUP',gid,label,gid,true,false FROM directory_fixture;
+  COMMIT;
+  ${['USER_ENTITY','KEYCLOAK_GROUP','USER_GROUP_MEMBERSHIP','IDP_PROVISION_RESOURCE'].map(table => `ANALYZE ${mysql ? 'TABLE ' : ''}${table};`).join(' ')}`);
+ for (const [collection, filter] of [['Users','userName sw "employee-"'], ['Groups','displayName sw "Team "']]) {
+  for (const [start, count, expected] of [[1,2,['0001','0002']],[501,2,['0501','0503']],[1003,5,['1004','1005']],[1010,5,[]],[1,0,[]]]) {
+   const result = await test.step(`${collection} startIndex=${start} count=${count}`, () =>
+    scim(f,row,secret,`/${collection}?${new URLSearchParams({ filter, startIndex: start, count })}`));
+   expect(result.status).toBe(200);
+   expect(result.body).toMatchObject({ totalResults: 1004, startIndex: start, itemsPerPage: expected.length });
+   expect(result.body.Resources.map(resource => resource.externalId)).toEqual(expected);
+   if (collection === 'Groups') for (const group of result.body.Resources)
+    expect(group.members.map(member => member.value)).toEqual([group.id.replace('-g-', '-u-')]);
+  }
+ }
+ const lastGroup = `concat(${prefix},'-g-1005')`;
+ await stack.sql(`UPDATE KEYCLOAK_GROUP SET PARENT_GROUP=concat(${prefix},'-g-1004') WHERE ID=${lastGroup}`);
+ const last = new URLSearchParams({ filter: 'displayName eq "Team 1005"', count: '1' });
+ const nested = await scim(f,row,secret,`/Groups?${last}`);
+ expect(nested.status).toBe(200);expect(nested.body.totalResults).toBe(1);
+ expect(nested.body.Resources[0].members).toHaveLength(1);
+ // A native administrator can enlarge a group beyond the directory's per-group member limit.
+ await stack.sql(`INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
+  SELECT ID,${lastGroup},'UNMANAGED' FROM USER_ENTITY WHERE REALM_ID=${realm} AND USERNAME BETWEEN 'employee-0001' AND 'employee-1001'`);
+ expect((await scim(f,row,secret,'/Groups?count=0')).status).toBe(400);
+ const first = new URLSearchParams({ filter: 'displayName eq "Team 0001"', count: '1' });
+ const narrow = await scim(f,row,secret,`/Groups?${first}`);
+ expect(narrow.status).toBe(200);expect(narrow.body.totalResults).toBe(1);
+
+});
+
 test('native disabled organizations deny provisioning while retaining ownership and global accounts', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const row = await activate(f, await connection(f)); const revealed = await credential(f, row);
@@ -413,7 +497,17 @@ test('native owner SPA independently issues and rotates one-time secrets and dis
  expect((await scim(f, row, original)).status).toBe(401); expect((await scim(f, row, rotated)).status).toBe(200);
  await workspace.getByRole('button', { name: 'Activate', exact: true }).click(); await expect(workspace.getByText('Connection activated.', { exact: true })).toBeVisible();
  const created = await createUser(f, row, rotated);
- await workspace.getByRole('button', { name: 'Disable', exact: true }).click(); await expect(workspace.getByText('Connection disabled.', { exact: true })).toBeVisible();
+ const disable = workspace.getByRole('button', { name: 'Disable', exact: true });
+ await disable.click();
+ const retirement = page.getByRole('dialog', { name: 'Disable provisioning?', exact: true });
+ await expect(retirement).toContainText(row.id);
+ await expect(retirement).toContainText(f.org.name);
+ await expect(retirement).toContainText('No identity provider');
+ await retirement.getByRole('button', { name: 'Cancel', exact: true }).click();
+ expect((await scim(f, row, rotated)).status).toBe(200);
+ await disable.click();
+ await retirement.getByRole('button', { name: 'Disable permanently', exact: true }).click();
+ await expect(workspace.getByText('Connection disabled.', { exact: true })).toBeVisible();
  expect((await scim(f, row, rotated)).status).toBe(401); expect(await f.call(`${nativeBase(f)}/users/${created.native.id}`)).toMatchObject({ id: created.native.id, enabled: true });
  await page.screenshot({ path: test.info().outputPath('03-scim-disabled.png'), fullPage: true });
 });

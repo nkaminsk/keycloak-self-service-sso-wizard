@@ -9,21 +9,28 @@ import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 import us.illimite.keycloak.idpsetup.protocol.MaintenanceDelta;
 import us.illimite.keycloak.idpsetup.representations.*;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
+import us.illimite.keycloak.idpsetup.security.SetupLinkActor;
 
 public class MaintenanceMapperPreservationTest {
-    @Test public void inspectionIdentifiesOwnerManagedLogoutOnlyForSamlBackchannelTargets() throws Exception {
+    private static TargetInspection inspect(IdentityProviderModel target, boolean development) {
+        var storage = proxy(IdentityProviderStorageProvider.class, (p,m,a) -> "getById".equals(m.getName()) ? target : null);
         var context = proxy(KeycloakContext.class, (p,m,a) -> null);
-        var session = proxy(KeycloakSession.class, (p,m,a) -> "getContext".equals(m.getName()) ? context : null);
-        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
-        var inspect = IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",
-                IdentityProviderModel.class, boolean.class, SetupPolicy.class);
-        inspect.setAccessible(true);
+        var session = proxy(KeycloakSession.class, (p,m,a) -> switch (m.getName()) {
+            case "getContext" -> context;
+            case "getProvider" -> storage;
+            default -> null;
+        });
+        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false, Set.of(), List.of(), development));
+        return service.inspectTarget("live", null, new SetupLinkActor("owner", true, org -> true));
+    }
+
+    @Test public void inspectionIdentifiesOwnerManagedLogoutOnlyForSamlBackchannelTargets() throws Exception {
         for (String protocol : List.of("saml", "oidc")) {
             for (boolean enabled : List.of(true, false)) {
                 var target = new IdentityProviderModel();
                 target.setProviderId(protocol);
                 target.setConfig(Map.of("backchannelSupported", Boolean.toString(enabled)));
-                var json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect.invoke(service,target,false,null));
+                var json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect(target, false));
                 assertTrue(json.path("backchannelLogoutOwnerManaged").isBoolean());
                 assertEquals("saml".equals(protocol) && enabled, json.path("backchannelLogoutOwnerManaged").booleanValue());
             }
@@ -31,38 +38,26 @@ public class MaintenanceMapperPreservationTest {
     }
 
     @Test public void inspectionIncludesHttpOnlyInExplicitDevelopmentMode() throws Exception {
-        var inspect=IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",IdentityProviderModel.class,boolean.class,SetupPolicy.class);inspect.setAccessible(true);
         for(boolean development:List.of(false,true)) {
-            var context=proxy(KeycloakContext.class,(p,m,a)->null);
-            var session=proxy(KeycloakSession.class,(p,m,a)->"getContext".equals(m.getName())?context:null);
-            var service=new IdentityProviderSetupService(session,new DeploymentPolicy(false,Set.of(),List.of(),development));
             var target=new IdentityProviderModel();target.setProviderId("oidc");target.setConfig(Map.of(
                     "authorizationUrl","http://localhost:8080/authorize","tokenUrl","https://idp.example/token"));
-            var result=(TargetInspection)inspect.invoke(service,target,false,null);
+            var result=inspect(target, development);
             assertEquals("https://idp.example/token",result.endpoints().get("tokenUrl"));
             assertEquals(development,result.endpoints().containsKey("authorizationUrl"));
             if(development)assertEquals("http://localhost:8080/authorize",result.endpoints().get("authorizationUrl"));
         }
     }
     @Test public void inspectionHidesUnsafeEndpointValuesInEitherDeploymentMode() throws Exception {
-        var inspect=IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",IdentityProviderModel.class,boolean.class,SetupPolicy.class);inspect.setAccessible(true);
         for(boolean development:List.of(false,true)) for(String value:List.of("https://user:password@idp.example/token","http://user:password@localhost/token",
                 "https://idp.example/token#fragment","http://localhost/token#fragment","file:///etc/passwd","not a URL","/relative")) {
-            var context=proxy(KeycloakContext.class,(p,m,a)->null);
-            var session=proxy(KeycloakSession.class,(p,m,a)->"getContext".equals(m.getName())?context:null);
-            var service=new IdentityProviderSetupService(session,new DeploymentPolicy(false,Set.of(),List.of(),development));
             var target=new IdentityProviderModel();target.setProviderId("oidc");target.setConfig(Map.of("tokenUrl",value));
-            assertTrue(((TargetInspection)inspect.invoke(service,target,false,null)).endpoints().isEmpty());
+            assertTrue(inspect(target, development).endpoints().isEmpty());
         }
     }
     @Test public void inspectionExposesEligibilityWithoutFrozenPolicyOrCredentials() throws Exception {
-        var context=proxy(KeycloakContext.class,(p,m,a)->null);
-        var session=proxy(KeycloakSession.class,(p,m,a)->"getContext".equals(m.getName())?context:null);
-        var service=new IdentityProviderSetupService(session,new DeploymentPolicy(false));
-        var inspect=IdentityProviderSetupService.class.getDeclaredMethod("targetInspection",IdentityProviderModel.class,boolean.class,SetupPolicy.class);inspect.setAccessible(true);
         for(String method:List.of("client_secret_post","client_secret_basic","client_secret_jwt","private_key_jwt","unsupported")) {
             var target=new IdentityProviderModel();target.setProviderId("oidc");target.setConfig(Map.of("clientAuthMethod",method,"clientSecret","private-value"));
-            var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect.invoke(service,target,false,null));
+            var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect(target, false));
             assertTrue(json.has("clientSecretRotationSupported"));assertTrue(json.has("certificateChangesSupported"));
             assertEquals(method.startsWith("client_secret_"),json.path("clientSecretRotationSupported").asBoolean());
             assertFalse(json.path("certificateChangesSupported").asBoolean());assertFalse(json.toString().contains("private-value"));
@@ -70,7 +65,7 @@ public class MaintenanceMapperPreservationTest {
         for(boolean validate:List.of(true,false)) for(boolean useDescriptor:List.of(true,false)) for(String url:List.of("", "https://idp.example/metadata")) {
             var target=new IdentityProviderModel();target.setProviderId("saml");target.setConfig(Map.of(
                     "validateSignature",String.valueOf(validate),"useMetadataDescriptorUrl",String.valueOf(useDescriptor),"metadataDescriptorUrl",url));
-            var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect.invoke(service,target,false,null));
+            var json=new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(inspect(target, false));
             assertEquals(validate && !(useDescriptor && !url.isBlank()),json.path("certificateChangesSupported").asBoolean());
             assertFalse(json.path("clientSecretRotationSupported").asBoolean());
         }

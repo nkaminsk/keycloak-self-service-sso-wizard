@@ -11,6 +11,8 @@ public interface ProvisioningNativeAccess {
     void requireOrganization(ProvisioningScope scope);
     String create(ProvisioningService.UserProfile profile);
     UserState lockUser(ProvisioningScope scope,String id);
+    /** Inspect a known local account using the model provider's live permissions and memberships. */
+    UserState readLocalUser(ProvisioningScope scope,String id,boolean enabled);
     void addMember(ProvisioningScope scope,String id);
     void removeMember(ProvisioningScope scope,String id);
     void leaveGroup(ProvisioningScope scope,String userId,String groupId);

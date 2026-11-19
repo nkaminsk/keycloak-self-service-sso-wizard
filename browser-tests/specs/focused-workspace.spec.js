@@ -5,7 +5,7 @@ async function home(page, f) {
   await page.goto(`${f.base}/realms/master/idp-setup/admin`);
   await login(page, 'admin', 'browser-fixture-only');
   await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeVisible();
-  await expect(page.getByRole('grid', { name: 'Setup links', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous links page', exact: true })).toBeVisible();
 }
 function workspaceRequest(response, path) {
   return new URL(response.url()).pathname.endsWith(`/workspace/${path}`);
@@ -56,6 +56,8 @@ test('focused home pages global links and filters on the server without realm fa
   await page.getByRole('dialog', { name: 'Revoke setup link?', exact: true }).getByRole('button', { name: 'Revoke', exact: true }).click();
   expect((await revoked).status()).toBe(204);
   await expect(page.getByText('No matching setup links.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('grid', { name: 'Setup links', exact: true })).toHaveCount(0);
+  await expect(page.getByText('0 links', { exact: true })).toBeVisible();
   const history = await f.call(`${f.links}?status=REVOKED`);
   expect(history.items.map(item => item.id)).toEqual([shared.id]);
 });

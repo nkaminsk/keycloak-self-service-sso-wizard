@@ -74,6 +74,31 @@ test('new and existing connection modes keep the dialog controls in place', asyn
   }
 });
 
+test('a phone reader can see the sign-in verdict and open the complete screenshot from the shipped guide', async ({ page, f }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const protocol of ['oidc', 'saml']) {
+    await page.goto(`${f.admin}?guide=1#${protocol}-setup`);
+    const verdict = page.getByRole('img', { name: /two sign-ins returned the same user ID/i });
+    await verdict.scrollIntoViewIfNeeded();
+    await verdict.evaluate(image => image.decode());
+    const full = verdict.locator('xpath=ancestor::a').first();
+    const fullUrl = await full.getAttribute('href');
+    const size = await verdict.evaluate(image => ({
+      source: image.currentSrc, display: image.getBoundingClientRect().width, intrinsic: image.naturalWidth,
+    }));
+    expect(size.source).not.toBe(fullUrl);
+    expect(size.display).toBeGreaterThan(size.intrinsic * 0.70);
+    const image = await page.request.get(fullUrl);
+    expect(image.ok()).toBe(true);
+    expect(image.headers()['content-type']).toMatch(/^image\/png/);
+  }
+  await page.goto(`${f.admin}?guide=1#create-a-link`);
+  const receipt = page.getByRole('img', { name: 'The returning recipient sees a provisioning receipt' });
+  await receipt.scrollIntoViewIfNeeded();
+  await receipt.evaluate(image => image.decode());
+  await expect(page.getByRole('heading', { name: 'Offer SCIM for one directory' })).toBeVisible();
+});
+
 test('guide teaches the minimal API without an administrator login', async ({ page, f }) => {
   await page.goto(`${f.admin}?guide=1#start`);
   await expect(page.getByRole('heading', { name: 'Start here', exact: true })).toBeVisible();
@@ -203,7 +228,11 @@ test('owner errors preserve values and expose invalid sources after a protocol i
 
 test('recipient malformed input is explained before any draft mutation and corrects in place', async ({ page, f }) => {
   await openLink(page, await f.issue('oidc'));
-  await page.getByTestId('next').click(); await page.getByTestId('next').click();
+  await page.getByTestId('next').press('Enter');
+  await expect(page.getByRole('heading', { name: 'Create application', exact: true })).toBeFocused();
+  await expect(page.getByTestId('next')).toBeEnabled();
+  await page.getByTestId('next').press('Enter');
+  await expect(page.getByRole('heading', { name: 'Configure connection', exact: true })).toBeFocused();
   const mutations = [];
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/session/draft')) mutations.push(request.url());
@@ -211,6 +240,9 @@ test('recipient malformed input is explained before any draft mutation and corre
   await page.getByTestId('metadata-mode-manual').click();
   await page.getByTestId('authorization-url').fill('https:///idp.example/auth');
   await page.getByTestId('next').click();
+  await expect(page.locator('.sso-error-summary')).toBeFocused();
+  await expect(page.locator('.sso-error-summary')).not.toContainText('discovery document');
+  await expect(page.getByText(/switch to Automatic/)).toBeVisible();
   await expect(page.getByTestId('authorization-url')).toHaveAttribute('aria-invalid', 'true');
   await page.locator('.sso-error-summary a[href="#authorization-url"]').click();
   await expect(page.getByTestId('authorization-url')).toBeFocused();

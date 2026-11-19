@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -70,10 +71,12 @@ import us.illimite.keycloak.idpsetup.profile.EffectiveSetupPolicy;
 import us.illimite.keycloak.idpsetup.profile.SetupMappingSelection;
 import us.illimite.keycloak.idpsetup.profile.MappingSourceNames;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
+import us.illimite.keycloak.idpsetup.profile.SetupPolicy.MaintenanceCapability;
 import us.illimite.keycloak.idpsetup.profile.SetupProfileService;
 import us.illimite.keycloak.idpsetup.jpa.NativeIdentityProviderRepository;
 import us.illimite.keycloak.idpsetup.protocol.CredentialDelta;
 import us.illimite.keycloak.idpsetup.protocol.MaintenanceDelta;
+import us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest;
 import us.illimite.keycloak.idpsetup.protocol.CertificateSetPolicy;
 import us.illimite.keycloak.idpsetup.security.TargetFingerprint;
 import us.illimite.keycloak.idpsetup.representations.TargetInspection;
@@ -848,7 +851,7 @@ public class IdentityProviderSetupService {
         context.setBranding(policy.branding());
         context.setMappingRules(link.isSecurityUpdate() ? policy.mappings() : policy.allMappings());
         context.setDefaultMappingTargets(policy.mappings().stream().map(SetupPolicy.MappingRule::target).toList());
-        context.setMaintenanceCapabilities(policy.maintenanceCapabilities());
+        context.setMaintenanceCapabilities(maintenanceCapabilities(link, policy));
         context.setAllowDraftCorrections(policy.allowDraftCorrections());
         context.setAllowedOidcAuthMethods(policy.allowedOidcAuthMethods());
         context.setCompletion(policy.completion().supportUrl() == null && policy.completion().returnUrl() == null
@@ -867,11 +870,14 @@ public class IdentityProviderSetupService {
             context.setDraftProviderType(draft.getProviderId());
             ProbeScope scope = currentProbeScope(link, draft);
             if (scope != null) {
-                IdentityProviderSetupProbeResult probe = new ProbeStore(session).read(scope);
-                context.setRequiredClaimsPassed(probe.getRequiredClaimsPassed());
-                context.setRequiredClaimDiagnostics(probe.getRequiredClaimDiagnostics());
-                context.setTestUrl(buildTestUrl(draft.getAlias(), new ProbeAttemptService(session).issue(scope, 1)));
-                context.setTestReauthUrl(buildTestUrl(draft.getAlias(), new ProbeAttemptService(session).issue(scope, 2)));
+                context.setStartTestUrl(buildStartTestUrl());
+                if (link.getStatus().acceptsProbe()) {
+                    IdentityProviderSetupProbeResult probe = new ProbeStore(session).read(scope);
+                    context.setRequiredClaimsPassed(probe.getRequiredClaimsPassed());
+                    context.setRequiredClaimDiagnostics(probe.getRequiredClaimDiagnostics());
+                    context.setTestUrl(buildTestUrl(draft.getAlias(), new ProbeAttemptService(session).issue(scope, 1)));
+                    context.setTestReauthUrl(buildTestUrl(draft.getAlias(), new ProbeAttemptService(session).issue(scope, 2)));
+                }
             }
             context.setRedirectUri(buildBrokerRedirectUri(draft.getAlias()));
         }
@@ -1013,12 +1019,9 @@ public class IdentityProviderSetupService {
         link.setPendingProviderInternalId(idp.getInternalId());
         link.setTestConfigurationDigest(configurationDigest(idp));
         store().update(link);
-        ProbeScope scope = currentProbeScope(link, idp);
         IdentityProviderSetupDraftResponse response = new IdentityProviderSetupDraftResponse();
         response.setAliasDisplayName(Optional.ofNullable(link.getConnectionDisplayName()).orElse("Identity provider"));
-        response.setTestAvailable(true);
-        response.setTestUrl(buildTestUrl(alias, new ProbeAttemptService(session).issue(scope, 1)));
-        response.setTestReauthUrl(buildTestUrl(alias, new ProbeAttemptService(session).issue(scope, 2)));
+        response.setStartTestUrl(buildStartTestUrl());
         response.setRedirectUri(buildBrokerRedirectUri(alias));
         response.setStatus(IdentityProviderSetupStatus.DRAFT_CREATED);
         response.setDraftRevision(link.getDraftRevision());
@@ -1074,18 +1077,18 @@ public class IdentityProviderSetupService {
                 throw error(Status.BAD_REQUEST, "Use typed maintenance fields");
             var submitted = request.getMaintenance();
             if (submitted == null) throw error(Status.BAD_REQUEST, "Maintenance fields required");
-            var effectiveRequest = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest(submitted);
+            var effectiveRequest = new MaintenanceRequest(submitted);
+            var prior = readMaintenancePlan(link);
             if ("KEEP".equals(correction.getCredentialAction())) {
                 if (effectiveRequest.getClientSecret() != null || effectiveRequest.getSigningCertificates() != null || effectiveRequest.getCertificateOperation() != null)
                     throw error(Status.BAD_REQUEST, "KEEP cannot submit credentials");
-                var prior = readMaintenancePlan(link);
                 if (prior.clientSecret()) effectiveRequest.setClientSecret(draft.getConfig().get("clientSecret"));
                 if (prior.certificateOperation() != null) {
                     effectiveRequest.setCertificateOperation(prior.certificateOperation());
                     effectiveRequest.setSigningCertificates(List.of(draft.getConfig().get("signingCertificate").split(",")));
                 }
             }
-            maintenanceDelta = MaintenanceDelta.prepare(target, effectiveRequest, policy);
+            maintenanceDelta = MaintenanceDelta.correct(target, effectiveRequest, policy, draft, prior);
             validateManagedMappers(target, policy, maintenanceDelta.plan());
             nextConfig = cloneTargetConfigForDraft(target);
             nextConfig.putAll(maintenanceDelta.probeReplacements());
@@ -1172,7 +1175,7 @@ public class IdentityProviderSetupService {
 
     private IdentityProviderSetupDraftView draftView(IdentityProviderSetupLink link, IdentityProviderModel draft) {
         IdentityProviderSetupDraftView view = IdentityProviderSetupDraftView.from(draft.getProviderId(), draft.getDisplayName(), draft.getConfig(),
-                link.getDraftRevision(), link.getStatus());
+                link.getDraftRevision(), link.getStatus(), link.getPurpose());
         if (!link.isSecurityUpdate()) {
             SetupPolicy policy = frozenPolicy(link);
             try {
@@ -1187,21 +1190,28 @@ public class IdentityProviderSetupService {
         }
         if (link.getPurpose() == SetupLinkPurpose.MAINTAIN) {
             var plan = readMaintenancePlan(link);
-            view.setMaintenanceClientSecretSelected(plan.clientSecret());
-            var maintenance = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest();
-            if (plan.displayName()) maintenance.setDisplayName(draft.getDisplayName());
-            var endpoints = new us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest.Endpoints();
-            if (plan.endpoints().contains("authorizationUrl")) endpoints.setAuthorizationUrl(draft.getConfig().get("authorizationUrl"));
-            if (plan.endpoints().contains("tokenUrl")) endpoints.setTokenUrl(draft.getConfig().get("tokenUrl"));
-            if (plan.endpoints().contains("userInfoUrl")) endpoints.setUserInfoUrl(draft.getConfig().get("userInfoUrl"));
-            if (plan.endpoints().contains("jwksUrl")) endpoints.setJwksUrl(draft.getConfig().get("jwksUrl"));
-            if (plan.endpoints().contains("logoutUrl")) endpoints.setLogoutUrl(draft.getConfig().get("logoutUrl"));
-            if (plan.endpoints().contains("singleSignOnServiceUrl")) endpoints.setSingleSignOnServiceUrl(draft.getConfig().get("singleSignOnServiceUrl"));
-            if (plan.endpoints().contains("singleLogoutServiceUrl")) endpoints.setSingleLogoutServiceUrl(draft.getConfig().get("singleLogoutServiceUrl"));
-            if (!plan.endpoints().isEmpty()) maintenance.setEndpoints(endpoints);
-            maintenance.setCertificateOperation(plan.certificateOperation());
-            if (plan.certificateOperation() != null) maintenance.setSigningCertificates(List.of(draft.getConfig().get("signingCertificate").split(",")));
-            var selections = targetInspection(draft, false, frozenPolicy(link)).mappers().stream()
+            var policy = frozenPolicy(link);
+            var capabilities = policy.maintenanceCapabilities();
+            view.setMaintenanceClientSecretSelected(plan.clientSecret() && capabilities.contains(MaintenanceCapability.CREDENTIAL_ROTATION));
+            var maintenance = new MaintenanceRequest();
+            if (plan.displayName() && capabilities.contains(MaintenanceCapability.DISPLAY_NAME))
+                maintenance.setDisplayName(draft.getDisplayName());
+            var inspection = targetInspection(draft, false, capabilities, policy);
+            Map<String,String> selected = new HashMap<>();
+            Set<String> keep = new HashSet<>();
+            inspection.endpoints().forEach((key, preview) -> {
+                if (plan.endpoints().contains(key)) {
+                    if (draft.getConfig().get(key).contains("?")) keep.add(key);
+                    else selected.put(key, preview);
+                }
+            });
+            if (!selected.isEmpty()) maintenance.setEndpoints(MaintenanceRequest.Endpoints.from(selected));
+            if (!keep.isEmpty()) maintenance.setKeepEndpoints(keep);
+            if (plan.certificateOperation() != null && capabilities.stream().anyMatch(cap -> cap.name().equals("CERTIFICATE_" + plan.certificateOperation()))) {
+                maintenance.setCertificateOperation(plan.certificateOperation());
+                maintenance.setSigningCertificates(List.of(draft.getConfig().get("signingCertificate").split(",")));
+            }
+            var selections = inspection.mappers().stream()
                     .filter(m -> plan.mapperNames().contains(m.getName())).toList();
             if (!selections.isEmpty()) maintenance.setMappers(selections);
             view.setMaintenance(maintenance);
@@ -1960,7 +1970,7 @@ public class IdentityProviderSetupService {
             throw error(Status.NOT_FOUND, "Target connection unavailable");
         if (owners.isEmpty()) actor.requirePlatformAdmin();
         else requireOrganizations(owners).forEach(actor::requireManage);
-        return targetInspection(target, false, null);
+        return targetInspection(target, false, Set.of(MaintenanceCapability.ENDPOINTS), null);
     }
 
     public TargetInspection inspectTargetForLink(String linkId) {
@@ -1974,10 +1984,17 @@ public class IdentityProviderSetupService {
         if (target == null || isDraft(target)
                 || !link.getOrganizationIds().equals(connectionOrganizations(target)))
             throw error(Status.CONFLICT, "Target connection unavailable");
-        return targetInspection(target, !Objects.equals(link.getTargetProviderFingerprint(), targetFingerprint(target)), frozenPolicy(link));
+        SetupPolicy policy = frozenPolicy(link);
+        boolean drift = !Objects.equals(link.getTargetProviderFingerprint(), targetFingerprint(target));
+        return targetInspection(target, drift, maintenanceCapabilities(link, policy), policy);
     }
 
-    private TargetInspection targetInspection(IdentityProviderModel target, boolean drift, SetupPolicy policy) {
+    private static Set<MaintenanceCapability> maintenanceCapabilities(IdentityProviderSetupLink link, SetupPolicy policy) {
+        return link.getPurpose() == SetupLinkPurpose.MAINTAIN ? policy.maintenanceCapabilities() : Set.of();
+    }
+
+    private TargetInspection targetInspection(IdentityProviderModel target, boolean drift,
+            Set<MaintenanceCapability> capabilities, SetupPolicy policy) {
         Map<String,String> config = target.getConfig();
         List<TargetInspection.Certificate> certificates = new ArrayList<>();
         String status = drift ? "DRIFT" : !target.isEnabled() ? "DISABLED" : "READY";
@@ -1996,17 +2013,18 @@ public class IdentityProviderSetupService {
             } catch (RuntimeException e) { if ("READY".equals(status)) status = "INVALID_CERTIFICATE"; }
         } else if ("saml".equals(target.getProviderId()) && "READY".equals(status)) status = "MISSING_CERTIFICATE";
         Map<String,String> endpoints = new java.util.TreeMap<>();
-        var fields = "oidc".equals(target.getProviderId()) ? MaintenanceDelta.OIDC_ENDPOINTS : MaintenanceDelta.SAML_ENDPOINTS;
+        Set<String> fields = capabilities.contains(MaintenanceCapability.ENDPOINTS)
+                ? MaintenanceDelta.editableEndpoints(target) : Set.of();
         for (String key : fields) if (config.get(key) != null) {
             try {
                 URI uri = URI.create(config.get(key));
                 if (("https".equalsIgnoreCase(uri.getScheme()) || deploymentPolicy.developmentMode() && "http".equalsIgnoreCase(uri.getScheme()))
                         && uri.getHost() != null && uri.getUserInfo() == null && uri.getFragment() == null)
-                    endpoints.put(key, uri.toASCIIString());
+                    endpoints.put(key, uri.toASCIIString().split("\\?", 2)[0]);
             } catch (IllegalArgumentException ignored) { }
         }
         List<IdentityProviderSetupDraftRequest.SetupMapper> mappings = new ArrayList<>();
-        if (policy != null && policy.maintenanceCapabilities().contains(SetupPolicy.MaintenanceCapability.PROFILE_MAPPINGS)) {
+        if (policy != null && capabilities.contains(MaintenanceCapability.PROFILE_MAPPINGS)) {
             for (var mapper : targetProviders().getMappersByAliasStream(target.getAlias()).toList()) {
                 var rule = policy.mappings().stream().filter(r -> r.id().equals(mapper.getName()) && !"username".equalsIgnoreCase(r.target())).findFirst().orElse(null);
                 if (rule == null) continue;
@@ -2037,7 +2055,7 @@ public class IdentityProviderSetupService {
                 clientSecretRotationSupported, certificateChangesSupported, SamlConfigurationPolicy.backchannelLogoutOwnerManaged(target),
                 Map.of("clientSecret", config.get("clientSecret") != null && !config.get("clientSecret").isBlank(),
                         "signingCertificate", configured != null && !configured.isBlank()), List.copyOf(certificates),
-                Map.copyOf(endpoints), List.copyOf(mappings), policy == null ? Set.of() : policy.maintenanceCapabilities());
+                Map.copyOf(endpoints), List.copyOf(mappings), policy == null ? Set.of() : capabilities);
     }
 
     private Map<String, String> cloneTargetConfigForDraft(IdentityProviderModel target) {
@@ -2319,6 +2337,12 @@ public class IdentityProviderSetupService {
         return KeycloakUriBuilder.fromUri(baseUri)
                 .path("realms/{realm}/broker/{alias}/endpoint")
                 .build(realm.getName(), alias).toString();
+    }
+
+    private String buildStartTestUrl() {
+        URI base = getBaseUriOrNull();
+        return base == null ? null : KeycloakUriBuilder.fromUri(base).path("realms/{realm}/idp-setup/session/test")
+                .build(realm.getName()).toString();
     }
 
     private String buildTestUrl(String alias, String state) {

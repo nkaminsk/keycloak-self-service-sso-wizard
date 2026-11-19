@@ -254,6 +254,10 @@ it("disables provisioning only through the selected realm's authorized API", asy
  await user.click(screen.getByRole("combobox", { name: "Realm" }));
  await user.click(await screen.findByRole("option", { name: /Customer realm/ }));
  await user.click(await screen.findByRole("button", { name: "Disable provisioning" }));
+ const confirmation = await screen.findByRole("dialog", { name: "Disable provisioning?" });
+ expect(confirmation).toHaveTextContent("Company SSO");
+ expect(confirmation).toHaveTextContent("Acme");
+ await user.click(within(confirmation).getByRole("button", { name: "Disable permanently" }));
  expect(await screen.findByText("Provisioning disabled.")).toBeVisible();
  await waitFor(() => expect(screen.queryByRole("button", { name: "Disable provisioning" })).not.toBeInTheDocument());
  expect(fetcher.mock.calls.filter(([url, init]) => url === disableUrl && init?.method === "POST")).toHaveLength(1);
@@ -374,6 +378,22 @@ it("discards stale links and chooses a realm inside Create link", async () => {
  await userEvent.click(await screen.findByRole("option", { name: /Customer realm/ }));
  expect(await screen.findByRole("button", { name: "Create" })).toBeInTheDocument();
  expect(fetcher.mock.calls.some(([url]) => url === "https://sso.test/admin/realms/customer/idp-setup-links/access")).toBe(true);
+ await userEvent.keyboard("{Escape}");
+ expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+ expect(screen.getByRole("button", { name: "Create link" })).toHaveFocus();
+});
+
+it("renders an empty state without a scrollable grid and counts links by total", async () => {
+ const { fetcher } = setup();
+ expect(await screen.findByText("21 links")).toBeVisible();
+ fetcher.mockResolvedValue(json({ items: [{ link, realm, organizations: [] }], total: 1, first: 0, max: 20 }));
+ await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+ expect(await screen.findByText("1 link")).toBeVisible();
+ fetcher.mockResolvedValue(json({ items: [], total: 0, first: 0, max: 20 }));
+ await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+ expect(await screen.findByText("0 links")).toBeVisible();
+ expect(screen.getByText("No matching setup links.")).toBeVisible();
+ expect(screen.queryByRole("grid", { name: "Setup links" })).not.toBeInTheDocument();
 });
 
 it("hides a previous principal's links and ignores its in-flight responses", async () => {

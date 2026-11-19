@@ -11,7 +11,7 @@ const catalogueResponse = (page, predicate = () => true) => page.waitForResponse
 async function home(page, f) {
   await page.goto(`${f.base}/realms/master/idp-setup/admin`);
   await login(page, 'admin', adminPassword);
-  await expect(page.getByRole('grid', { name: 'Setup links', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous links page', exact: true })).toBeVisible();
 }
 
 async function nativeConnection(f, realm, alias, { organizationIds = [], displayName = alias, providerId = 'oidc', config = f.oidc } = {}) {

@@ -45,6 +45,116 @@ import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 
 public class IdentityProviderSetupRestartTest {
     @Test
+    public void savedDraftOnlyOffersSignInUrlsAfterTestingStarts() {
+        var row = pendingLink("CREATE");
+        var service = new IdentityProviderSetupService(session(row), new DeploymentPolicy(false));
+        var saved = service.getContextForLink("link");
+        assertEquals("https://example.test/realms/realm/idp-setup/session/test", saved.getStartTestUrl());
+        org.junit.Assert.assertNull(saved.getTestUrl());
+        org.junit.Assert.assertNull(saved.getTestReauthUrl());
+        assertTrue(saved.getRedirectUri().contains("/broker/draft/endpoint"));
+
+        var started = service.startTestForLink("link");
+        assertTrue(started.getTestUrl().contains("prompt=login"));
+        assertTrue(started.getTestReauthUrl().contains("prompt=login"));
+        assertTrue(service.getContextForLink("link").getTestUrl().contains("state="));
+    }
+
+    @Test
+    public void updateInspectionAndDraftOnlyReturnDelegatedEndpointInformation() throws Exception {
+        for (String purpose : java.util.List.of("ROTATE_CREDENTIALS", "MAINTAIN")) {
+            for (boolean endpointCapability : new boolean[]{false, true}) {
+                var row = pendingLink(purpose);
+                var target = new IdentityProviderModel();
+                target.setProviderId("saml"); target.setAlias("live"); target.setInternalId("live-id"); target.setEnabled(true);
+                target.setConfig(Map.of("singleSignOnServiceUrl", "https://example.test/sso?tenant=northstar",
+                        "singleLogoutServiceUrl", "https://owner.example/logout?tenant=northstar",
+                        "backchannelSupported", "true", "validateSignature", "true", "signingCertificate", "fixture"));
+                var session = session(row, null, target);
+                configureUpdate(row, target, endpointCapability);
+                // A prior release accepted a selected but unchanged owner-managed URL.
+                row.setMaintenancePlanJson("{\"endpoints\":[\"singleSignOnServiceUrl\",\"singleLogoutServiceUrl\"],\"mapperNames\":[]}");
+                var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+                var inspection = service.inspectTargetForLink("link");
+                boolean mayEdit = endpointCapability && purpose.equals("MAINTAIN");
+                assertEquals(mayEdit, service.getContextForLink("link").getMaintenanceCapabilities().contains(SetupPolicy.MaintenanceCapability.ENDPOINTS));
+                assertEquals(mayEdit ? Map.of("singleSignOnServiceUrl", "https://example.test/sso") : Map.of(), inspection.endpoints());
+                var view = service.getDraftById("link");
+                assertTrue(view.getConfiguration().isEmpty());
+                var json = org.keycloak.util.JsonSerialization.writeValueAsString(view);
+                assertFalse(json.contains("tenant=northstar"));
+                assertFalse(json.contains("singleLogoutServiceUrl"));
+                assertEquals(mayEdit, json.contains("singleSignOnServiceUrl"));
+            }
+        }
+    }
+
+    @Test
+    public void correctingAnEndpointDraftKeepsTheSavedQueryAndAllowsExplicitReplacement() throws Exception {
+        var row = pendingLink("MAINTAIN");
+        String liveUrl = "https://93.184.216.34/token?department=live";
+        String stagedUrl = "https://93.184.216.34/token?department=pending%2Fwest";
+        var target = new IdentityProviderModel();
+        target.setProviderId("oidc"); target.setAlias("live"); target.setInternalId("live-id"); target.setEnabled(true);
+        target.setConfig(Map.of("tokenUrl", liveUrl, "clientSecret", "live-secret"));
+        var session = session(row, null, target);
+        configureUpdate(row, target, true);
+        var draft = session.identityProviders().getByAlias("draft");
+        draft.getConfig().put("tokenUrl", stagedUrl);
+        row.setTestConfigurationDigest(ProbeConfigurationFingerprint.compute(draft, Stream.empty()));
+        row.setMaintenancePlanJson("{\"endpoints\":[\"tokenUrl\"],\"mapperNames\":[],\"clientSecret\":true}");
+        var service = new IdentityProviderSetupService(session, new DeploymentPolicy(false));
+        var edit = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(service.getDraftById("link").getMaintenance());
+        assertEquals("tokenUrl", edit.path("keepEndpoints").path(0).asText());
+        assertFalse(edit.toString().contains("department"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) edit).put("displayName", "Northstar Workforce");
+        var correction = new us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftCorrectionRequest();
+        var input = new us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftRequest();
+        input.setProviderType("oidc");
+        input.setMaintenance(org.keycloak.util.JsonSerialization.readValue(edit.toString(),
+                us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest.class));
+        correction.setDraft(input); correction.setExpectedDraftRevision(1L); correction.setCredentialAction("KEEP");
+        service.correctDraftById("link", correction);
+        assertEquals(stagedUrl, draft.getConfig().get("tokenUrl"));
+        assertEquals("valid-secret", draft.getConfig().get("clientSecret"));
+        assertEquals(liveUrl, target.getConfig().get("tokenUrl"));
+
+        correction.setExpectedDraftRevision(2L);
+        for (String invalid : java.util.List.of("{\"keepEndpoints\":[\"issuer\"]}", "{\"keepEndpoints\":[\"jwksUrl\"]}",
+                "{\"keepEndpoints\":[\"tokenUrl\"],\"endpoints\":{\"tokenUrl\":\"https://93.184.216.34/token\"}}")) {
+            input.setMaintenance(org.keycloak.util.JsonSerialization.readValue(invalid, us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest.class));
+            org.junit.Assert.assertThrows(us.illimite.keycloak.idpsetup.protocol.ProtocolValidationException.class,
+                    () -> service.correctDraftById("link", correction));
+            assertEquals(stagedUrl, draft.getConfig().get("tokenUrl"));
+            assertEquals(2L, row.getDraftRevision());
+        }
+        input.setMaintenance(org.keycloak.util.JsonSerialization.readValue("{\"endpoints\":{\"tokenUrl\":\"https://93.184.216.34/token\"}}",
+                us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest.class));
+        service.correctDraftById("link", correction);
+        assertEquals("https://93.184.216.34/token", draft.getConfig().get("tokenUrl"));
+        assertEquals(liveUrl, target.getConfig().get("tokenUrl"));
+    }
+
+    private static IdentityProviderSetupLinkEntity pendingLink(String purpose) {
+        var row = new IdentityProviderSetupLinkEntity();
+        row.setId("link"); row.setRealmId("realm"); row.setPurpose(purpose); row.setStatus("DRAFT_CREATED");
+        row.setExpiresAt(Time.currentTime() + 3600); row.setPendingIdentityProviderAlias("draft");
+        return row;
+    }
+
+    private static void configureUpdate(IdentityProviderSetupLinkEntity row, IdentityProviderModel target, boolean endpointCapability) {
+        row.setTargetProviderInternalId(target.getInternalId());
+        row.setTargetProviderFingerprint(us.illimite.keycloak.idpsetup.security.TargetFingerprint.compute(target, Stream.empty(), java.util.List.of()));
+        var generic = SetupPolicy.generic();
+        var capabilities = java.util.EnumSet.of(SetupPolicy.MaintenanceCapability.DISPLAY_NAME, SetupPolicy.MaintenanceCapability.CREDENTIAL_ROTATION);
+        if (endpointCapability) capabilities.add(SetupPolicy.MaintenanceCapability.ENDPOINTS);
+        var policy = new SetupPolicy(generic.schemaVersion(), generic.allowedProtocols(), generic.allowedProviderIds(),
+                generic.allowedOidcAuthMethods(), generic.defaultTtlSeconds(), generic.maxTtlSeconds(), true, true,
+                generic.mappings(), generic.branding(), generic.completion(), capabilities, generic.domains());
+        row.setPolicySnapshotJson(policy.canonicalJson()); row.setPolicyHash(policy.hash());
+    }
+
+    @Test
     public void obsoleteOrUnknownPurposeIsARequestErrorBeforePersistence() {
         var service = new IdentityProviderSetupService(session(new IdentityProviderSetupLinkEntity()),
                 new DeploymentPolicy(false));

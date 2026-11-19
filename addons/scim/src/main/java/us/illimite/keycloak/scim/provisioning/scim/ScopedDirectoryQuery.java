@@ -1,0 +1,287 @@
+package us.illimite.keycloak.scim.provisioning.scim;
+
+import java.util.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Root;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.keycloak.models.AdminRoles;
+import org.keycloak.models.GroupModel;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.organization.OrganizationProvider;
+import org.keycloak.organization.jpa.JpaOrganizationProviderFactory;
+import org.keycloak.models.ModelValidationException;
+import org.keycloak.models.jpa.entities.GroupEntity;
+import org.keycloak.scim.model.filter.ScimJPAPredicateEvaluator;
+import org.keycloak.scim.protocol.ForbiddenException;
+import org.keycloak.scim.resource.group.Member;
+import org.keycloak.scim.resource.spi.ScimPatchException;
+import org.keycloak.scim.resource.spi.SearchOptions;
+import org.keycloak.scim.resource.user.Email;
+import org.keycloak.services.DefaultPermissions;
+import org.keycloak.storage.UserStorageProvider;
+import us.illimite.keycloak.scim.provisioning.ProvisionedResourceEntity;
+import us.illimite.keycloak.scim.provisioning.ProvisioningScope;
+
+/** Read-only relational counterpart of the native ownership checks. No directory entities enter the
+ * persistence context. The same filtered relation supplies the count and the ordered resource page. */
+final class ScopedDirectoryQuery {
+    private static final String SCOPE = "p.realmId=:realm and p.connectionId=:connection and p.kind=:kind and p.deleted=false";
+    private static final String USERS = " from ProvisionedResourceEntity p join UserEntity u on u.id=p.nativeId and u.realmId=p.realmId ";
+    private static final String GROUPS = " from ProvisionedResourceEntity p join GroupEntity g on g.id=p.nativeId and g.realm=p.realmId ";
+    private static final String MEMBER_OWNERSHIP = " left join ProvisionedResourceEntity owned on owned.nativeId=m.user.id"
+            +" and owned.connectionId=:connection and owned.realmId=:realm and owned.kind='USER' and owned.deleted=false";
+    private final EntityManager em;
+    private final KeycloakSession session;
+    private final ProvisioningScope scope;
+    private final String kind;
+    private final SearchOptions options;
+    private final ScopedScimProvider<?> provider;
+    private String allowedRole;
+    private String rootGroup;
+    private boolean recursiveGroups;
+    private int joinedLevels=2;
+    // Walk only role-free branches; cycles have no root. Match the native check's maximum of 256 ancestors.
+    private static final String SAFE_TREE = "with SafeGroups as ("
+            +"select g.id as gid,1 as depth from GroupEntity g where g.realm=:realm and (g.parentId is null or g.parentId=:top)"
+            +" and not exists (select 1 from GroupRoleMappingEntity r where r.group.id=g.id) union all "
+            +"select child.id as gid,parent.depth+1 as depth from SafeGroups parent join GroupEntity child on child.parentId=parent.gid "
+            +"where child.realm=:realm and parent.depth<256 and not exists (select 1 from GroupRoleMappingEntity r where r.group.id=child.id)) ";
+
+    ScopedDirectoryQuery(EntityManager em, KeycloakSession session, ProvisioningScope scope, String kind,
+                         SearchOptions options, ScopedScimProvider<?> provider) {
+        this.em=em; this.session=session; this.scope=scope; this.kind=kind; this.options=options; this.provider=provider;
+    }
+
+    boolean supportsNativeTables() {
+        var context=session.getContext();
+        var realm=context.getRealm();
+        if(context.getPermissions()==null || context.getPermissions().getClass()!=DefaultPermissions.class) return false;
+        // Federated providers can contribute live group members that are absent from native JPA tables.
+        if(kind.equals("GROUP") && realm.getComponentsStream(realm.getId(),UserStorageProvider.class.getName()).findAny().isPresent())
+            return false;
+        var role=realm.getDefaultRole();
+        if(role!=null && !AdminRoles.isAdminRoleOrComposite(role)) allowedRole=role.getId();
+        if(!scope.realmWide()) {
+            if(!usesNativeOrganizationStorage(session.getKeycloakSessionFactory()))return false;
+            var orgs=session.getProvider(OrganizationProvider.class);
+            rootGroup=orgs.getOrganizationGroup(orgs.getById(scope.organizationId())).getId();
+        }
+        // Native directory groups are top-level or children of an organization root. Most searches
+        // can check the group and its parent by primary key, without constructing the realm's group tree.
+        boolean deep=hasDeeperGroups(joinedLevels);
+        if(!deep && kind.equals("USER"))return true;
+        var dialect=em.getEntityManagerFactory().unwrap(org.hibernate.engine.spi.SessionFactoryImplementor.class)
+                .getJdbcServices().getDialect().getClass();
+        if(deep && supportsRecursiveGroups(dialect)){recursiveGroups=true;return true;}
+        // Hibernate's MySQL translator can inline ordinary CTEs but cannot emulate recursive ones.
+        // Verify the required depth before selecting a bounded join. Deeper trees take the native path.
+        if(dialect==org.hibernate.dialect.MySQLDialect.class && deep) {
+            for(int levels:List.of(4,8)) {
+                if(!hasDeeperGroups(levels)){joinedLevels=levels;return true;}
+            }
+            return false;
+        }
+        return !deep && (supportsRecursiveGroups(dialect) || dialect==org.hibernate.dialect.MySQLDialect.class);
+    }
+
+    static boolean usesNativeOrganizationStorage(KeycloakSessionFactory factories) {
+        var selected=factories.getProviderFactory(OrganizationProvider.class);
+        if(selected==null)return false;
+        if(selected.getClass()==JpaOrganizationProviderFactory.class)return true;
+        // The optional stock cache resolves its delegate by ID. Extensions can replace even the "jpa" factory.
+        if(!selected.getClass().getName().equals("org.keycloak.models.cache.infinispan.organization.InfinispanOrganizationProviderFactory"))
+            return false;
+        var delegate=factories.getProviderFactory(OrganizationProvider.class,"jpa");
+        return delegate!=null && delegate.getClass()==JpaOrganizationProviderFactory.class;
+    }
+
+    static boolean supportsRecursiveGroups(Class<?> dialect) {
+        return dialect==org.hibernate.dialect.PostgreSQLDialect.class || dialect==org.hibernate.dialect.H2Dialect.class;
+    }
+
+    private boolean hasDeeperGroups(int levels) {
+        return !em.createQuery("select h.id from GroupEntity h "+ancestorJoins(levels)
+                        +" where h.realm=:realm and a"+(levels-1)+".parentId<>:top",String.class)
+                .setParameter("realm",scope.realmId()).setParameter("top",GroupEntity.TOP_PARENT_ID)
+                .setMaxResults(1).getResultList().isEmpty();
+    }
+
+    private static String ancestorJoins(int levels) {
+        var joins=new StringBuilder(); String child="h";
+        for(int n=1;n<levels;n++) {
+            String parent="a"+n;
+            joins.append(" left join GroupEntity ").append(parent).append(" on ").append(parent)
+                    .append(".id=").append(child).append(".parentId and ").append(parent).append(".realm=h.realm");
+            child=parent;
+        }
+        return joins.toString();
+    }
+
+    /** Any mapping in the ancestry is authority, including a non-admin role. */
+    private String grantsRoles(String groupId) {
+        if(recursiveGroups)return "not exists (select 1 from SafeGroups allowed where allowed.gid="+groupId+")";
+        var ancestors=new StringJoiner(",");ancestors.add("h.id");
+        for(int n=1;n<joinedLevels;n++)ancestors.add("a"+n+".id");
+        // An ancestry change during this request fails closed until the next hierarchy check.
+        return "exists (select 1 from GroupEntity h "+ancestorJoins(joinedLevels)+" where h.id="+groupId
+                +" and (a"+(joinedLevels-1)+".parentId<>:top or exists (select 1 from GroupRoleMappingEntity r"
+                +" where r.group.id in ("+ancestors+"))))";
+    }
+
+    private String visibleUser(String binding,String user) {
+        String roles="not exists (select 1 from UserRoleMappingEntity d where d.user.id="+user+".id"
+                +(allowedRole==null?"":" and d.roleId<>:allowedRole")+")";
+        String foreignRealmGroup=scope.realmWide()?"":" or (ug.type<>:orgType and not exists"
+                +" (select 1 from RealmEntity realm join realm.defaultGroupIds def where realm.id=:realm and def=ug.id))";
+        String groups="not exists (select 1 from UserGroupMembershipEntity membership join GroupEntity ug"
+                +" on ug.id=membership.groupId and ug.realm=:realm where membership.user.id="+user+".id"
+                +" and ("+grantsRoles("ug.id")+foreignRealmGroup+"))";
+        String membership=scope.realmWide()?"":" and ("+binding+".active=false or exists (select 1 from UserGroupMembershipEntity orgMember"
+                +" where orgMember.user.id="+user+".id and orgMember.groupId=:orgRoot))";
+        return user+".realmId=:realm and "+user+".federationLink is null and "+user+".serviceAccountClientLink is null"
+                +" and "+roles+" and "+groups+membership;
+    }
+
+    private String visibleGroup() {
+        String location=scope.realmWide()?"g.type=:realmType and (g.parentId is null or g.parentId=:top)"
+                :"g.type=:orgType and g.organization.id=:org and g.id<>:orgRoot";
+        return SCOPE+" and "+location+" and not "+grantsRoles("g.id");
+    }
+
+    ScopedScimBackend.Page page() {
+        if(kind.equals("USER")) {
+            String relation=USERS+" where "+SCOPE+" and "+visibleUser("p","u");
+            long total=query("select count(p.id)"+relation,Long.class).getSingleResult();
+            if(!needsPage(total))return new ScopedScimBackend.Page(List.of(),total);
+            var rows=pageRows("select p.id,p.externalId,p.version,u.username,u.firstName,u.lastName,u.email,"
+                    +"p.active,u.enabled"+relation);
+            return new ScopedScimBackend.Page(rows.stream().map(ScopedDirectoryQuery::userProjection).toList(),total);
+        }
+
+        // Reject oversized native groups before expanding their user visibility graph, even for a count-only search.
+        String oversized="select p.id"+GROUPS+" join UserGroupMembershipEntity edge on edge.groupId=g.id where "+visibleGroup()
+                +" group by p.id having count(edge.user.id)>"+KeycloakScopedScimBackend.MAX_GROUP_MEMBERS;
+        if(!query(oversized,String.class).setMaxResults(1).getResultList().isEmpty())throw new ModelValidationException("invalid_members");
+        var summary=groupQuery("select sum(case when state.failure=0 then 1L else 0L end),max(state.failure)"
+                +" from MemberState state",Object[].class,false).getSingleResult();
+        if(Integer.valueOf(3).equals(summary[1]))throw new ModelValidationException("invalid_members");
+        if(Integer.valueOf(2).equals(summary[1]))throw new ForbiddenException();
+        long total=summary[0]==null?0:((Number)summary[0]).longValue();
+        return new ScopedScimBackend.Page(needsPage(total)?groupPage():List.of(),total);
+    }
+
+    /** Filter the groups first, then classify their members once, even when one person is in many groups.
+     * Missing ownership or a visible inactive member rejects the search (2). A hidden member hides
+     * its group (1). The limit on an individual group's size applies before count or pagination (3).
+     * Carry empty groups through the aggregate so neither summary nor page has to join two unindexed CTEs. */
+    private String memberStates() {
+        return "MatchingGroups as materialized (select p.id as sid,g.id as gid"
+                +GROUPS+" where "+visibleGroup()+"), "
+                +"MemberEdges as materialized (select g.sid as groupSid,m.user.id as uid,owned.id as sid"
+                +" from MatchingGroups g left join UserGroupMembershipEntity m on m.groupId=g.gid"+MEMBER_OWNERSHIP+"), "
+                +"VisibleUsers as materialized (select b.id as sid,case when b.active=true and u.enabled=true then 1 else 0 end as active"
+                +" from ProvisionedResourceEntity b join UserEntity u on u.id=b.nativeId where b.realmId=:realm and b.connectionId=:connection"
+                +" and b.kind='USER' and b.deleted=false and b.id in (select e.sid from MemberEdges e) and "+visibleUser("b","u")+"), "
+                +"MemberState as (select e.groupSid as sid,case when count(e.uid)>"+KeycloakScopedScimBackend.MAX_GROUP_MEMBERS
+                +" then 3 else max(case when e.uid is null then 0 when e.sid is null or v.active=0 then 2"
+                +" when v.sid is null then 1 else 0 end) end as failure"
+                +" from MemberEdges e left join VisibleUsers v on v.sid=e.sid group by e.groupSid) ";
+    }
+
+    private List<ScimProjection> groupPage() {
+        // Page group IDs before expanding edges. Both visibility and member representations come from one statement.
+        String hql="select p.id,p.externalId,p.version,g.name,owned.id from PageGroups pg"
+                +" join ProvisionedResourceEntity p on p.id=pg.sid join GroupEntity g on g.id=p.nativeId"
+                +" left join UserGroupMembershipEntity m on m.groupId=g.id"+MEMBER_OWNERSHIP+" order by p.id,owned.id";
+        var rows=groupQuery(hql,Object[].class,true)
+                .setParameter("offset",ScopedScimBackend.offset(options)).setParameter("pageSize",ScopedScimBackend.limit(options))
+                .setMaxResults(KeycloakScopedScimBackend.MAX_GROUP_EDGES+ScopedScimBackend.limit(options)+1).getResultList();
+        Map<String,ScimProjection> groups=new LinkedHashMap<>();
+        List<Member> members=null;
+        int edges=0;
+        for(var row:rows) {
+            String id=(String)row[0];
+            if(!groups.containsKey(id)) {
+                var group=projection(row); group.put("displayName",row[3]);
+                members=new ArrayList<>(); group.put("members",members); groups.put(id,group);
+            }
+            if(row[4]!=null) {
+                if(++edges>KeycloakScopedScimBackend.MAX_GROUP_EDGES) throw new ScimPatchException("Request a smaller group page");
+                if(members.size()>=KeycloakScopedScimBackend.MAX_GROUP_MEMBERS) throw new ScimPatchException("Group exceeds 1000 members");
+                var member=new Member(); member.setValue((String)row[4]); member.setType("User"); members.add(member);
+            }
+        }
+        return List.copyOf(groups.values());
+    }
+
+    private boolean needsPage(long total) {return ScopedScimBackend.limit(options)>0 && ScopedScimBackend.offset(options)<total;}
+    private List<Object[]> pageRows(String hql) {
+        return query(hql+" order by p.id",Object[].class).setFirstResult(ScopedScimBackend.offset(options))
+                .setMaxResults(ScopedScimBackend.limit(options)).getResultList();
+    }
+
+    private static ScimProjection projection(Object[] row) {
+        var result=new ScimProjection((String)row[0]); result.put("projection_externalId",row[1]);
+        result.version=(Long)row[2]; return result;
+    }
+    private static ScimProjection userProjection(Object[] row) {
+        var result=projection(row);
+        result.put("userName",row[3]); result.put("name.givenName",row[4]); result.put("name.familyName",row[5]);
+        if(row[6]!=null) {var email=new Email(); email.setValue((String)row[6]); email.setPrimary(true); result.put("emails",List.of(email));}
+        result.put("projection_active",(Boolean)row[7] && (Boolean)row[8]); return result;
+    }
+
+    List<DirectoryCandidate> candidates(String after,int limit) {
+        String seek=after==null?"":" and p.id>:after";
+        var query=query(DirectoryCandidate.select(kind)+" where "+SCOPE+seek+" order by p.id",Object[].class);
+        if(after!=null)query.setParameter("after",after);
+        return query.setMaxResults(limit).getResultList().stream().map(DirectoryCandidate::from).toList();
+    }
+
+    /** Let Keycloak compile the client filter against the projection root, including native attribute subqueries. */
+    private <T> TypedQuery<T> query(String hql,Class<T> type) {
+        var cb=(HibernateCriteriaBuilder)em.getCriteriaBuilder();
+        var criteria=cb.createQuery(recursiveGroups && hql.contains("from SafeGroups")?SAFE_TREE+hql:hql,type);
+        applyFilter(cb,criteria);
+        return bind(em.createQuery(criteria));
+    }
+
+    private <T> TypedQuery<T> groupQuery(String hql,Class<T> type,boolean paged) {
+        String definitions=(recursiveGroups?SAFE_TREE+", ":"with ")+memberStates();
+        if(paged)definitions+=", PageGroups as (select state.sid as sid from MemberState state where state.failure=0"
+                +" order by state.sid offset :offset rows fetch first :pageSize rows only) ";
+        var cb=(HibernateCriteriaBuilder)em.getCriteriaBuilder();
+        var criteria=cb.createQuery(definitions+hql,type);
+        applyFilter(cb,(CriteriaQuery<?>)criteria.getCteCriteria("MatchingGroups").getCteDefinition());
+        return bind(em.createQuery(criteria));
+    }
+
+    private void applyFilter(HibernateCriteriaBuilder cb,CriteriaQuery<?> criteria) {
+        if(options.getFilterContext()==null)return;
+        Root<?> projection=criteria.getRoots().stream().filter(r->r.getJavaType()==ProvisionedResourceEntity.class).findFirst().orElseThrow();
+        var filter=new ScimJPAPredicateEvaluator(provider,provider.getSchemas(),cb,criteria,projection,
+                (attribute,value)->!attribute.toLowerCase(Locale.ROOT).contains("members")&&!attribute.toLowerCase(Locale.ROOT).contains("groups"));
+        criteria.where(cb.and(criteria.getRestriction(),filter.visit(options.getFilterContext()).predicate()));
+    }
+    private <T> TypedQuery<T> bind(TypedQuery<T> query) {
+        for(var parameter:query.getParameters()) {
+            String name=parameter.getName();
+            if(name==null)continue;
+            switch(name) {
+                case "realm" -> query.setParameter(name,scope.realmId());
+                case "connection" -> query.setParameter(name,scope.connectionId());
+                case "kind" -> query.setParameter(name,kind);
+                case "top" -> query.setParameter(name,GroupEntity.TOP_PARENT_ID);
+                case "allowedRole" -> query.setParameter(name,allowedRole);
+                case "orgRoot" -> query.setParameter(name,rootGroup);
+                case "org" -> query.setParameter(name,scope.organizationId());
+                case "orgType" -> query.setParameter(name,GroupModel.Type.ORGANIZATION.intValue());
+                case "realmType" -> query.setParameter(name,GroupModel.Type.REALM.intValue());
+            }
+        }
+        return query;
+    }
+}

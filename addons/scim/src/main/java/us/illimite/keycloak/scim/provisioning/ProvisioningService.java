@@ -211,6 +211,10 @@ public final class ProvisioningService {
         // Local Keycloak users normalize username and email on write.
         return requested.equals(current)||org.keycloak.models.utils.KeycloakModelUtils.toLowerCaseSafe(requested).equals(current);
     }
+    /** Validate the same live native binding once for a scoped read transaction. */
+    public void requireReadableConnection(ProvisioningScope scope, String kind) {
+        requireFeature(connection(scope, false), kind);
+    }
     public Resource getUser(ProvisioningScope scope,String id) {
         connection(scope,false); var binding=resource(scope,id,"USER");
         if(binding.deleted)throw new ProvisioningException("not_found");
@@ -371,9 +375,12 @@ public final class ProvisioningService {
     }
     private ProvisioningNativeAccess.UserState checkedUser(ProvisioningScope scope,ProvisionedResourceEntity binding) {
         var user=nativeAccess.lockUser(scope,binding.nativeId);
-        if(!user.local()||user.privileged())throw new ProvisioningException("user_not_manageable");
-        if(binding.active&&!inScope(scope,user))throw new ProvisioningException("membership_drift");
+        requireReadableUser(scope,binding.active,user);
         return user;
+    }
+    public static void requireReadableUser(ProvisioningScope scope,boolean active,ProvisioningNativeAccess.UserState user) {
+        if(!user.local()||user.privileged())throw new ProvisioningException("user_not_manageable");
+        if(active&&!inScope(scope,user))throw new ProvisioningException("membership_drift");
     }
     private boolean exclusive(ProvisioningScope scope,ProvisioningConnectionEntity connection,ProvisionedResourceEntity binding,
             ProvisioningNativeAccess.UserState user) {

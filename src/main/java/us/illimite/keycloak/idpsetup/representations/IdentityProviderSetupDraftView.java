@@ -31,13 +31,20 @@ public final class IdentityProviderSetupDraftView {
     public void setMaintenance(us.illimite.keycloak.idpsetup.protocol.MaintenanceRequest value) { maintenance=value; }
 
     public static IdentityProviderSetupDraftView from(String providerType, String displayName, Map<String,String> configuration, long revision,
-            IdentityProviderSetupStatus status) {
+            IdentityProviderSetupStatus status, SetupLinkPurpose purpose) {
         var view = new IdentityProviderSetupDraftView();
         view.draftRevision = revision;
         view.status = status;
         view.providerType = providerType;
         view.displayName = displayName;
         Map<String, String> config = configuration == null ? Map.of() : configuration;
+        view.configuration = purpose == SetupLinkPurpose.CREATE ? createConfiguration(providerType, config) : Map.of();
+        view.credentialPresent = Map.of("clientSecret", hasText(config.get("clientSecret")),
+                "signingCertificate", hasText(config.get("signingCertificate")));
+        return view;
+    }
+
+    private static Map<String,String> createConfiguration(String providerType, Map<String,String> config) {
         Set<String> safe = "oidc".equals(providerType) ? OIDC_FIELDS : SAML_FIELDS;
         Map<String, String> redacted = new LinkedHashMap<>();
         for (String key : safe) {
@@ -54,10 +61,7 @@ public final class IdentityProviderSetupDraftView {
                 redacted.put("jwtAudience", "TOKEN_ENDPOINT");
             else throw new IllegalArgumentException("Invalid draft JWT audience");
         }
-        view.configuration = Map.copyOf(redacted);
-        view.credentialPresent = Map.of("clientSecret", hasText(config.get("clientSecret")),
-                "signingCertificate", hasText(config.get("signingCertificate")));
-        return view;
+        return Map.copyOf(redacted);
     }
 
     private static boolean hasText(String value) { return value != null && !value.isBlank(); }

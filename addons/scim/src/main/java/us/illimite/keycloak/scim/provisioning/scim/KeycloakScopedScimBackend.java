@@ -6,14 +6,16 @@ import org.keycloak.models.*;
 import org.keycloak.scim.resource.spi.*;
 import org.keycloak.scim.resource.group.Member;
 import org.keycloak.scim.resource.user.Email;
-import org.keycloak.scim.model.filter.ScimJPAPredicateEvaluator;
 import org.keycloak.scim.protocol.ForbiddenException;
 
 import us.illimite.keycloak.scim.provisioning.*;
 
 /** Connection SQL predicate and native filter run before safety validation, count, or pagination. */
 public final class KeycloakScopedScimBackend implements ScopedScimBackend {
-    public static final int MAX_CANDIDATES=1000;
+    static final class DefaultGroupConflict extends ModelDuplicateException {
+        DefaultGroupConflict() { super("default_group_policy_conflict"); }
+    }
+    public static final int MAX_GROUP_MEMBERS=1000;
     public static final int MAX_GROUP_EDGES=10000;
     public static final int MAX_GROUP_USERS=1000;
     private final KeycloakSession session;private final ProvisioningScope scope;private final ProvisioningStore store;
@@ -38,76 +40,146 @@ public final class KeycloakScopedScimBackend implements ScopedScimBackend {
     }
     public ScimProjection get(String kind,String id){
         authorize(kind,false);
-        if(kind.equals("GROUP")){var groups=readGroups(List.of(id));return groups.isEmpty()?null:groups.get(0);}
         try{
-            var resource=kind.equals("USER")?lifecycle.getUser(scope,id):lifecycle.getGroup(scope,id);
-            var result=new ScimProjection(resource.id());result.version=resource.version();result.put("projection_externalId",resource.externalId());
-            if(kind.equals("USER")){
-                UserModel user=session.users().getUserById(session.getContext().getRealm(),resource.nativeId());if(user==null)return null;
-                result.put("userName",user.getUsername());result.put("name.givenName",user.getFirstName());result.put("name.familyName",user.getLastName());result.put("projection_active",resource.active());
-                if(user.getEmail()!=null){Email email=new Email();email.setValue(user.getEmail());email.setPrimary(true);result.put("emails",List.of(email));}
-            }
-            return result;
-        }catch(ProvisioningException e){if(Set.of("not_found","user_not_manageable","membership_drift").contains(e.getMessage()))return null;throw translate(e);}
-    }
-    private record GroupRead(ScimProjection projection,Set<String> nativeMembers) {}
-    /** Preflight the whole graph before locking any user. All reuse is local to this read; writes
-     * and later reads always revalidate. Never return a partial total after a budget failure. */
-    private List<ScimProjection> readGroups(List<String> ids){
-        List<GroupRead> groups=new ArrayList<>();Set<String> nativeIds=new HashSet<>();int edges=0;
-        for(String id:ids){
-            try{
+            if(kind.equals("GROUP")){
                 var resource=lifecycle.getGroup(scope,id);
-                var group=session.groups().getGroupById(session.getContext().getRealm(),resource.nativeId());if(group==null)continue;
-                var members=nativeAccess.groupMembers(scope,resource.nativeId());enforceLimit(members.size());
-                edges+=members.size();
-                if(edges>MAX_GROUP_EDGES)throw groupWorkLimit();
-                nativeIds.addAll(members);if(nativeIds.size()>MAX_GROUP_USERS)throw groupWorkLimit();
-                var projection=new ScimProjection(resource.id());projection.version=resource.version();
-                projection.put("projection_externalId",resource.externalId());projection.put("displayName",group.getName());
-                groups.add(new GroupRead(projection,Set.copyOf(members)));
-            }catch(ProvisioningException e){if(!hidden(e))throw translate(e);}
-        }
-        Map<String,String> owned=new HashMap<>();for(var row:scopedMemberRows(nativeIds))owned.put(row.nativeId,row.id);
-        Map<String,Boolean> validated=new HashMap<>();List<ScimProjection> result=new ArrayList<>();
-        for(var group:groups){
-            List<Member> members=new ArrayList<>();boolean visible=true;
-            for(String nativeId:group.nativeMembers()){
-                String ownedId=owned.get(nativeId);if(ownedId==null)throw new ForbiddenException();
-                if(!validated.containsKey(ownedId)){
-                    try{if(!lifecycle.getUser(scope,ownedId).active())throw new ForbiddenException();validated.put(ownedId,true);}
-                    catch(ProvisioningException e){if(!hidden(e))throw translate(e);validated.put(ownedId,false);}
-                }
-                if(!validated.get(ownedId)){visible=false;break;}
-                Member member=new Member();member.setValue(ownedId);member.setType("User");members.add(member);
+                var page=new NativePage(0,1);readGroups(List.of(new DirectoryCandidate(resource,null)),page);
+                return page.resources.isEmpty()?null:page.resources.get(0);
             }
-            if(visible){members.sort(Comparator.comparing(Member::getValue));group.projection().put("members",members);result.add(group.projection());}
-        }
+            var resource=lifecycle.getUser(scope,id);
+            return userProjection(resource,resource.active());
+        }catch(ProvisioningException e){if(hidden(e))return null;throw translate(e);}
+    }
+    private ScimProjection userProjection(ProvisioningService.Resource resource,boolean active){
+        UserModel user=session.users().getUserById(session.getContext().getRealm(),resource.nativeId());
+        if(user==null)return null;
+        var result=projection(resource);
+        result.put("userName",user.getUsername());result.put("name.givenName",user.getFirstName());result.put("name.familyName",user.getLastName());result.put("projection_active",active);
+        if(user.getEmail()!=null){Email email=new Email();email.setValue(user.getEmail());email.setPrimary(true);result.put("emails",List.of(email));}
         return result;
     }
-    private static boolean hidden(ProvisioningException e){return Set.of("not_found","user_not_manageable","membership_drift").contains(e.getMessage());}
-    private static ScimPatchException groupWorkLimit(){return new ScimPatchException("Group query exceeds the supported work limit; narrow the filter");}
-    private List<ProvisionedResourceEntity> scopedMemberRows(Set<String> nativeIds){
-        if(nativeIds.isEmpty())return List.of();enforceLimit(nativeIds.size());
-        var rows=em.createQuery("select p from ProvisionedResourceEntity p where p.realmId=:realm and p.connectionId=:connection and p.kind='USER' and p.nativeId in :nativeIds and p.deleted=false",ProvisionedResourceEntity.class)
-            .setParameter("realm",scope.realmId()).setParameter("connection",scope.connectionId()).setParameter("nativeIds",nativeIds).setMaxResults(MAX_CANDIDATES+1).getResultList();
-        enforceLimit(rows.size());return rows;
+    private static ScimProjection projection(ProvisioningService.Resource resource){
+        var result=new ScimProjection(resource.id());result.version=resource.version();result.put("projection_externalId",resource.externalId());return result;
     }
-    public static void enforceLimit(int size){if(size>MAX_CANDIDATES)throw new ScimPatchException("Query exceeds 1000 candidates; narrow the filter");}
-    public List<ScimProjection> query(String kind,SearchOptions options,ScopedScimProvider<?> provider){
-        authorize(kind,false);var cb=em.getCriteriaBuilder();var query=cb.createQuery(ProvisionedResourceEntity.class);var root=query.from(ProvisionedResourceEntity.class);
-        var ownership=cb.and(cb.equal(root.get("realmId"),scope.realmId()),cb.equal(root.get("connectionId"),scope.connectionId()),cb.equal(root.get("kind"),kind),cb.isFalse(root.get("deleted")));
-        if(options.getFilterContext()!=null)ownership=cb.and(ownership,new ScimJPAPredicateEvaluator(provider,provider.getSchemas(),cb,query,root,(attribute,value)->!attribute.toLowerCase(java.util.Locale.ROOT).contains("members")&&!attribute.toLowerCase(java.util.Locale.ROOT).contains("groups")).visit(options.getFilterContext()).predicate());
-        query.select(root).where(ownership).orderBy(cb.asc(root.get("id")));
-        var candidates=em.createQuery(query).setMaxResults(MAX_CANDIDATES+1).getResultList();enforceLimit(candidates.size());
-        if(kind.equals("GROUP"))return readGroups(candidates.stream().map(candidate->candidate.id).toList());
-        List<ScimProjection> result=new ArrayList<>();for(var candidate:candidates){var projection=get(kind,candidate.id);if(projection!=null)result.add(projection);}return result;
+    private record GroupRead(ProvisioningService.Resource resource,Set<String> nativeMembers) {}
+    /** Split provider-backed memberships into bounded batches. Shared members are checked once per batch. */
+    private void readGroups(List<DirectoryCandidate> candidates,NativePage page){
+        List<GroupRead> groups=new ArrayList<>();Set<String> nativeIds=new HashSet<>();int edges=0;
+        for(var candidate:candidates){
+            try{
+                var resource=candidate.resource();
+                // The native membership provider validates group ownership and inherited authority.
+                var members=nativeAccess.groupMembers(scope,resource.nativeId());enforceLimit(members.size());
+                long newUsers=members.stream().filter(member->!nativeIds.contains(member)).count();
+                if(edges+members.size()>MAX_GROUP_EDGES || nativeIds.size()+newUsers>MAX_GROUP_USERS) {
+                    validateMembers(groups,nativeIds,page);
+                    groups.clear(); nativeIds.clear(); edges=0;
+                }
+                edges+=members.size(); nativeIds.addAll(members);
+                groups.add(new GroupRead(resource,members));
+            }catch(ProvisioningException e){if(!hidden(e))throw translate(e);}
+        }
+        validateMembers(groups,nativeIds,page);
+    }
+    private void validateMembers(List<GroupRead> groups,Set<String> nativeIds,NativePage page) {
+        Map<String,DirectoryCandidate> owned=scopedMembers(nativeIds);
+        Map<String,Boolean> validated=new HashMap<>();
+        for(var group:groups){
+            boolean visible=true;
+            for(String nativeId:group.nativeMembers()){
+                var user=owned.get(nativeId);if(user==null)throw new ForbiddenException();
+                if(!validated.containsKey(nativeId)){
+                    var active=visibleUserActive(user);
+                    if(Boolean.FALSE.equals(active))throw new ForbiddenException();
+                    validated.put(nativeId,active!=null);
+                }
+                if(!validated.get(nativeId))visible=false;
+            }
+            if(!visible)continue;
+            if(page.wantsNext()) {
+                var model=session.groups().getGroupById(session.getContext().getRealm(),group.resource().nativeId());
+                if(model==null)continue;
+                page.edges+=group.nativeMembers().size();
+                if(page.edges>MAX_GROUP_EDGES)throw new ScimPatchException("Request a smaller group page");
+                var members=group.nativeMembers().stream().map(id->owned.get(id).resource().id()).sorted().map(id->{
+                    var member=new Member();member.setValue(id);member.setType("User");return member;
+                }).toList();
+                var result=projection(group.resource());result.put("displayName",model.getName());result.put("members",members);
+                page.resources.add(result);
+            }
+            page.total++;
+        }
+    }
+    private static final class NativePage {
+        final int offset, limit;
+        final List<ScimProjection> resources=new ArrayList<>();
+        long total;
+        int edges;
+        NativePage(int offset,int limit){this.offset=offset;this.limit=limit;}
+        boolean wantsNext(){return total>=offset && resources.size()<limit;}
+    }
+    private static boolean hidden(ProvisioningException e){return Set.of("not_found","user_not_manageable","membership_drift").contains(e.getMessage());}
+    /** Null hides a missing, federated, privileged or drifted user. False is a visible inactive user. */
+    private Boolean visibleUserActive(DirectoryCandidate candidate){
+        if(candidate.localUserEnabled()==null)return null;
+        var binding=candidate.resource();
+        try {
+            var user=nativeAccess.readLocalUser(scope,binding.nativeId(),candidate.localUserEnabled());
+            ProvisioningService.requireReadableUser(scope,binding.active(),user);
+            return binding.active() && user.enabled();
+        } catch(ProvisioningException e){if(hidden(e))return null;throw translate(e);}
+    }
+    private Map<String,DirectoryCandidate> scopedMembers(Set<String> nativeIds){
+        if(nativeIds.isEmpty()) return Map.of();
+        enforceLimit(nativeIds.size());
+        var rows=em.createQuery(DirectoryCandidate.select("USER")+" where p.realmId=:realm and p.connectionId=:connection and p.kind='USER' and p.nativeId in :nativeIds and p.deleted=false",Object[].class)
+                .setParameter("realm",scope.realmId()).setParameter("connection",scope.connectionId())
+                .setParameter("nativeIds",nativeIds).setMaxResults(MAX_GROUP_MEMBERS+1).getResultList();
+        enforceLimit(rows.size());
+        Map<String,DirectoryCandidate> owned=new HashMap<>();
+        for(var row:rows){var candidate=DirectoryCandidate.from(row);owned.put(candidate.resource().nativeId(),candidate);}
+        return owned;
+    }
+    private static void enforceLimit(int size){if(size>MAX_GROUP_MEMBERS)throw new ScimPatchException("Group exceeds 1000 members");}
+    public Page query(String kind,SearchOptions options,ScopedScimProvider<?> provider){
+        authorize(kind,false);
+        try { lifecycle.requireReadableConnection(scope,kind); }
+        catch (ProvisioningException e) { throw translate(e); }
+        var directory=new ScopedDirectoryQuery(em,session,scope,kind,options,provider);
+        if(directory.supportsNativeTables()) return directory.page();
+
+        // Custom permissions or external storage may supply facts outside the local tables. Seek through
+        // filtered IDs once and run the native checks in bounded batches, retaining only the requested page.
+        var page=new NativePage(ScopedScimBackend.offset(options),ScopedScimBackend.limit(options));
+        String after=null;
+        do {
+            var candidates=directory.candidates(after,128);
+            if(candidates.isEmpty())break;
+            if(kind.equals("GROUP"))readGroups(candidates,page);
+            else for(var candidate:candidates) {
+                var active=visibleUserActive(candidate);
+                if(active==null)continue;
+                if(page.wantsNext()){
+                    var result=userProjection(candidate.resource(),active);
+                    if(result==null)continue;
+                    page.resources.add(result);
+                }
+                page.total++;
+            }
+            after=candidates.size()==128?candidates.get(candidates.size()-1).resource().id():null;
+        } while(after!=null);
+        return new Page(page.resources,page.total);
     }
     public ScimProjection create(String kind,ScimProjection model){authorize(kind,true);try{
         ProvisioningService.Resource result;
         if(kind.equals("USER"))result=lifecycle.createUser(scope,model.string("projection_externalId"),profile(model),(Boolean)model.values.get("projection_active"));
         else result=lifecycle.createGroup(scope,model.string("projection_externalId"),model.string("displayName"),memberIds(model));
-        return get(kind,result.id());
+        var created = get(kind,result.id());
+        if (created == null) {
+            nativeAccess.rollbackOnly();
+            throw new ModelDuplicateException("Created resource is outside the connection's management policy");
+        }
+        return created;
     }catch(ProvisioningException e){throw translate(e);}}
     public ScimProjection update(String kind,ScimProjection model){authorize(kind,true);try{
         var current=get(kind,model.id);if(current==null)throw new ForbiddenException();
@@ -124,5 +196,5 @@ public final class KeycloakScopedScimBackend implements ScopedScimBackend {
     public void delete(String kind,ScimProjection model){authorize(kind,true);try{if(kind.equals("USER"))lifecycle.deleteUser(scope,model.id,model.version);else lifecycle.deleteGroup(scope,model.id,model.version);}catch(ProvisioningException e){throw translate(e);}}
     private static ProvisioningService.UserProfile profile(ScimProjection model){String email=null;Object emails=model.values.get("emails");if(emails instanceof List<?> list&&!list.isEmpty())email=((Email)list.get(0)).getValue();return new ProvisioningService.UserProfile(model.string("userName"),email,model.string("name.givenName"),model.string("name.familyName"));}
     private static Set<String> memberIds(ScimProjection model){Set<String> ids=new HashSet<>();for(Member member:ScopedScimSchema.members(model)){if(member.getValue()==null||member.getValue().isBlank()||(member.getType()!=null&&!"User".equalsIgnoreCase(member.getType())))throw new ModelValidationException("Only owned User members are supported");ids.add(member.getValue());}return ids;}
-    private static RuntimeException translate(ProvisioningException e){String code=e.getMessage();if(code.startsWith("invalid_"))return new ModelValidationException(code);if(code.contains("conflict")||code.equals("native_account_disabled"))return new ModelDuplicateException(code);return new ForbiddenException();}
+    private static RuntimeException translate(ProvisioningException e){String code=e.getMessage();if(code.equals("default_group_policy_conflict"))return new DefaultGroupConflict();if(code.startsWith("invalid_"))return new ModelValidationException(code);if(code.contains("conflict")||code.equals("native_account_disabled"))return new ModelDuplicateException(code);return new ForbiddenException();}
 }

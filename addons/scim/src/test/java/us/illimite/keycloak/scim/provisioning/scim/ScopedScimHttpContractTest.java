@@ -109,7 +109,7 @@ public class ScopedScimHttpContractTest {
         @Override public boolean realmWide(){return realmWide;}
         public void authorize(String kind,boolean write){}
         public ScimProjection get(String kind,String id){return model!=null&&model.id.equals(id)?model:null;}
-        public List<ScimProjection> query(String kind,SearchOptions options,ScopedScimProvider<?> provider){return model==null?List.of():List.of(model);}
+        public Page query(String kind,SearchOptions options,ScopedScimProvider<?> provider){return new Page(model==null || ScopedScimBackend.offset(options)>0 || ScopedScimBackend.limit(options)==0?List.of():List.of(model), model==null?0:1);}
         public ScimProjection create(String kind,ScimProjection value){model=new ScimProjection("u");model.values.putAll(value.values);model.put("projection_id","u");return model;}
         public ScimProjection update(String kind,ScimProjection value){value.version++;return model=value;}
         public void delete(String kind,ScimProjection value){model=null;}

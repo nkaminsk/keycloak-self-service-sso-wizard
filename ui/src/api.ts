@@ -26,6 +26,7 @@ export type TargetInspection = { providerType: "oidc" | "saml"; displayName: str
   endpoints: Partial<Record<MaintenanceEndpoint, string>>; mappers: DraftMapper[];
   maintenanceCapabilities: MaintenanceCapability[] };
 export type MaintenanceRequest = { displayName?: string; endpoints?: Partial<Record<MaintenanceEndpoint, string>>;
+  keepEndpoints?: MaintenanceEndpoint[];
   mappers?: DraftMapper[]; clientSecret?: string; certificateOperation?: "ADD" | "REPLACE" | "RETIRE";
   signingCertificates?: string[] };
 
@@ -42,6 +43,7 @@ export type SetupContext = {
   status: SetupStatus;
   draftCreated: boolean;
   draftProviderType?: string;
+  startTestUrl?: string;
   testUrl?: string;
   testReauthUrl?: string;
   redirectUri?: string;
@@ -153,8 +155,7 @@ export type DraftRequest = {
 export type DraftResult = {
   aliasDisplayName?: string;
   testAvailable: boolean;
-  testUrl?: string;
-  testReauthUrl?: string;
+  startTestUrl?: string;
   redirectUri?: string;
   status: SetupStatus;
 };

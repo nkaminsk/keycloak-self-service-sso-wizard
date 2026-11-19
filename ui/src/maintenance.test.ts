@@ -14,6 +14,17 @@ const context: SetupContext = { purpose: "MAINTAIN", organizationScoped: true, a
     defaultSourceByProtocol: { oidc: { kind: "OIDC_CLAIM", name: "email" } } }] };
 
 describe("maintenance request boundary", () => {
+  it("requires an explicit replacement and keeps saved query-bearing endpoints across edits", () => {
+    const data = emptyMaintenance(target);
+    expect(data.endpoints.tokenUrl).toBeUndefined();
+    const saved = selectedMaintenance(target, { keepEndpoints: ["tokenUrl"] });
+    expect(saved.selectedEndpoints).toEqual(["tokenUrl"]);
+    expect(saved.endpoints.tokenUrl).toBeUndefined();
+    expect(validateMaintenance(saved, target, context, true, false)).toEqual({});
+    expect(buildMaintenancePayload("oidc", saved, true).maintenance).toEqual({ keepEndpoints: ["tokenUrl"] });
+    const replaced = { ...saved, endpoints: { tokenUrl: "https://old.example/token" } };
+    expect(buildMaintenancePayload("oidc", replaced, true).maintenance).toEqual({ endpoints: replaced.endpoints });
+  });
   it.each(["https://old.example/a\\b", "https://old.example/%zz", "https://old.example/a b"])(
     "rejects malformed same-origin endpoint syntax: %s", tokenUrl => {
       const data = { ...emptyMaintenance(target), selectedEndpoints: ["tokenUrl" as const], endpoints: { tokenUrl } };

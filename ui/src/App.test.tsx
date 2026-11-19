@@ -8,6 +8,7 @@ let root: Root;
 let container: HTMLDivElement;
 let popup: { opener: unknown; location: { replace: ReturnType<typeof vi.fn> }; close: ReturnType<typeof vi.fn> };
 const now = 1_800_000_000;
+const createdDraft = { status: "DRAFT_CREATED", testAvailable: true, startTestUrl: "/realms/customer/idp-setup/session/test" };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
 it("shows the profile welcome copy while keeping the connection steps fixed", async () => {
@@ -132,6 +133,36 @@ const button = (id: string) => {
   expect(element).not.toBeNull();
   return element!;
 };
+
+it("moves focus to each new step heading and to the summary on unsuccessful validation", async () => {
+  await openDraft("CREATE", "oidc", false, { available: false, run: 0, verdict: "NONE" }, { unsaved: true });
+  for (const heading of ["Create application", "Configure connection"]) {
+    button("next").focus();
+    await act(async () => button("next").click());
+    expect(document.activeElement?.tagName).toBe("H2");
+    expect(document.activeElement?.textContent).toBe(heading);
+  }
+  await act(async () => button("next").click());
+  expect(document.activeElement).toBe(container.querySelector(".sso-error-summary"));
+  await act(async () => button("back").click());
+  expect(document.activeElement?.textContent).toBe("Create application");
+});
+
+it("names missing manual endpoints and offers one route to discovery", async () => {
+  await openDraft("CREATE", "oidc", false, { available: false, run: 0, verdict: "NONE" }, { unsaved: true });
+  await act(async () => button("next").click());
+  await act(async () => button("next").click());
+  await act(async () => button("metadata-mode-manual").click());
+  await act(async () => button("next").click());
+  const summary = container.querySelector(".sso-error-summary");
+  expect(document.activeElement).toBe(summary);
+  const endpointLinks = ["issuer", "authorization-url", "token-url", "jwks-url"].map(id => summary?.querySelector(`a[href="#${id}"]`)?.textContent);
+  expect(endpointLinks).toEqual(["Enter the issuer URL.", "Enter the authorization URL.", "Enter the token URL.", "Enter the JWKS URL."]);
+  expect(container.textContent?.match(/switch to Automatic/gi)).toHaveLength(1);
+  await act(async () => button("metadata-mode-automatic").click());
+  expect(container.querySelector("#metadata-url")).not.toBeNull();
+  expect(container.textContent).not.toMatch(/switch to Automatic/i);
+});
 
 async function editableCreationDraft(provider: "oidc" | "saml", result: ProbeResult = { available: false, run: 0, verdict: "NONE" }) {
   window.history.replaceState(null, "", "/realms/customer/idp-setup?setup=link-a");
@@ -298,8 +329,7 @@ describe("required two-test wizard flow", () => {
       requests.push({ path, init });
       if (path.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (path.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-      if (path.endsWith("/session/draft") && init?.method === "POST") return json({ status: "DRAFT_CREATED", testAvailable: true,
-        testUrl: "https://idp.example/test", testReauthUrl: "https://idp.example/reauth" });
+      if (path.endsWith("/session/draft") && init?.method === "POST") return json(createdDraft);
       if (path.endsWith("/session/draft") && init?.method === "PUT") return json({ ...view, draftRevision: 2 });
       if (path.endsWith("/session/draft")) return json(view);
       if (path.endsWith("/session/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test", testReauthUrl: "https://idp.example/reauth" });
@@ -587,7 +617,7 @@ describe("required two-test wizard flow", () => {
         clientSecretRotationSupported: true, certificateChangesSupported: false,
         mappers: [{ name: "email", userAttribute: "email", attributeName: "old_mail", sourceKind: "OIDC_CLAIM" }],
         maintenanceCapabilities: ["PROFILE_MAPPINGS"] });
-      if (path.endsWith("/session/draft") && init?.method === "POST") return json({ status: "DRAFT_CREATED", testUrl: "https://idp.example/test" });
+      if (path.endsWith("/session/draft") && init?.method === "POST") return json(createdDraft);
       if (path.endsWith("/session/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test" });
       if (path.endsWith("/session") && init?.method === "GET") return json(context);
       throw Error(`Unexpected ${path}`);
@@ -624,7 +654,7 @@ describe("required two-test wizard flow", () => {
       if (path.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (path.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
       if (path.endsWith("/session/target-inspection")) return json(inspection);
-      if (path.endsWith("/session/draft") && init?.method === "POST") return json({ status: "DRAFT_CREATED", testUrl: "https://idp.example/test" });
+      if (path.endsWith("/session/draft") && init?.method === "POST") return json(createdDraft);
       if (path.endsWith("/session/draft") && init?.method === "GET") return json(view());
       if (path.endsWith("/session/draft") && init?.method === "PUT") { revision++; return json(view()); }
       if (path.endsWith("/session/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test" });
@@ -669,8 +699,7 @@ describe("required two-test wizard flow", () => {
       requests.push({ path, init });
       if (path.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: "urn:sp", temporaryTestCallback: false, metadataUrl: null });
     if (path.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
-      if (path.endsWith("/session/draft") && init?.method === "POST") return json({ status: "DRAFT_CREATED",
-        testUrl: "https://idp.example/test", testReauthUrl: "https://idp.example/reauth" });
+      if (path.endsWith("/session/draft") && init?.method === "POST") return json(createdDraft);
       if (path.endsWith("/session/draft") && init?.method === "PUT") return json(view(++revision));
       if (path.endsWith("/session/draft")) return json(view(revision));
       if (path.endsWith("/session/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test",
@@ -1060,6 +1089,25 @@ it("explains missing required claims in the authoritative sign-in verdict", asyn
   expect(button("activate").disabled).toBe(true);
 });
 
+it("can start a resumed draft before its first pair of sign-in URLs has been issued", async () => {
+  const context = { purpose: "CREATE", status: "DRAFT_CREATED", draftCreated: true, draftProviderType: "oidc",
+    startTestUrl: "https://example.test/session/test", allowedProviderTypes: ["oidc"] };
+  const pending = new Promise<Response>(() => {});
+  const fetcher = vi.fn(async (path: string) => {
+    if (path.endsWith("/exchange")) return json({ csrfToken: "csrf", expiresAt: now + 3600 });
+    if (path.endsWith("/session")) return json(context);
+    if (path.endsWith("/probe-result")) return json({ available: false, run: 0, verdict: "NONE" });
+    if (path.endsWith("/test")) return pending;
+    throw Error(path);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<App />));
+  expect(button("run-probe-1").disabled).toBe(false);
+  await act(async () => button("run-probe-1").click());
+  expect(fetcher.mock.calls.some(([path]) => path.endsWith("/session/test"))).toBe(true);
+  expect(popup.location.replace).not.toHaveBeenCalled();
+});
+
 it("cancels a pending startup and retries without letting its late response navigate the old popup", async () => {
   let finish!: () => void;
   await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" }, { startTestWait: new Promise<void>(resolve => { finish = resolve; }) });
@@ -1177,7 +1225,7 @@ it.each(["client_secret_basic", "client_secret_post"] as const)("retains the own
     if (path.includes("/registration/")) return json({ providerType: "oidc", redirectUri: "https://login.example/callback", entityId: null, temporaryTestCallback: false, metadataUrl: null });
     if (path.endsWith("/draft")) {
       created = JSON.parse(String(init?.body));
-      return json({ status: "DRAFT_CREATED", testAvailable: true, testUrl: "https://idp.example/test" });
+      return json(createdDraft);
     }
     if (path.endsWith("/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test" });
     return json({ purpose: "CREATE", allowedProviderTypes: ["oidc", "saml"], allowedOidcAuthMethods: [method], status: "ACTIVE", draftCreated: false });
@@ -1207,7 +1255,7 @@ it("locks configuration controls while an automatic metadata import is pending",
     }
     if (path.endsWith("/draft")) {
       created = JSON.parse(String(init?.body));
-      return json({ status: "DRAFT_CREATED", testAvailable: true, testUrl: "https://idp.example/test" });
+      return json(createdDraft);
     }
     if (path.endsWith("/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test" });
     return json({ purpose: "CREATE", allowedProviderTypes: ["oidc"], status: "ACTIVE", draftCreated: false });
@@ -1238,7 +1286,7 @@ it("locks claim and identifier controls while saving the mapped draft", async ()
     if (path.endsWith("/draft")) {
       created = JSON.parse(String(init?.body));
       await pendingCreate;
-      return json({ status: "DRAFT_CREATED", testAvailable: true, testUrl: "https://idp.example/test" });
+      return json(createdDraft);
     }
     if (path.endsWith("/test")) return json({ status: "TEST_STARTED", testUrl: "https://idp.example/test" });
     return json({ purpose: "CREATE", allowedProviderTypes: ["saml"], status: "ACTIVE", draftCreated: false,

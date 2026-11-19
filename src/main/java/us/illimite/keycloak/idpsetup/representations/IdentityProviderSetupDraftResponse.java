@@ -16,18 +16,12 @@
 package us.illimite.keycloak.idpsetup.representations;
 
 /**
- * Ticket-scoped response returned after a draft identity provider is created. The real (random) provider
- * alias is never returned; the setup user receives only a friendly display name and a test URL.
+ * Session-scoped response with the callback to register and the POST endpoint for starting sign-in tests.
  */
 public class IdentityProviderSetupDraftResponse {
 
     private String aliasDisplayName;
-    private boolean testAvailable;
-    private String testUrl;
-    /**
-     * Test URL that forces re-authentication, used for the second probe login of the transient-identifier check.
-     */
-    private String testReauthUrl;
+    private String startTestUrl;
     /**
      * The broker callback URL (SAML assertion consumer service / OIDC redirect URI) the external administrator
      * must register with their identity provider before the connection will work.
@@ -48,28 +42,11 @@ public class IdentityProviderSetupDraftResponse {
     }
 
     public boolean isTestAvailable() {
-        return testAvailable;
+        return startTestUrl != null;
     }
 
-    public void setTestAvailable(boolean testAvailable) {
-        this.testAvailable = testAvailable;
-    }
-
-    public String getTestUrl() {
-        return testUrl;
-    }
-
-    public void setTestUrl(String testUrl) {
-        this.testUrl = testUrl;
-    }
-
-    public String getTestReauthUrl() {
-        return testReauthUrl;
-    }
-
-    public void setTestReauthUrl(String testReauthUrl) {
-        this.testReauthUrl = testReauthUrl;
-    }
+    public String getStartTestUrl() { return startTestUrl; }
+    public void setStartTestUrl(String url) { startTestUrl = url; }
 
     public String getRedirectUri() {
         return redirectUri;

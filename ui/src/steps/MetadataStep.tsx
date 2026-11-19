@@ -55,6 +55,7 @@ export const MetadataStep = ({ context, data, update, errors, correcting, replac
       <Button variant={automatic ? "primary" : "secondary"} data-testid="metadata-mode-automatic" aria-pressed={automatic} onClick={() => setMetadataMode?.("automatic")}>Automatic</Button>
       <Button variant={!automatic ? "primary" : "secondary"} data-testid="metadata-mode-manual" aria-pressed={!automatic} onClick={() => setMetadataMode?.("manual")}>{oidc ? "Manual (advanced)" : "Manual"}</Button>
     </div>}
+    {oidc && !automatic && !correcting && <p>Enter the endpoints below, or switch to Automatic to import your provider's discovery document.</p>}
     {automatic && <>
       <p>Import your provider's {oidc ? "OpenID configuration" : "SAML metadata"} when you continue.</p>
       {!documentSource && <FormGroup label={oidc ? "OpenID configuration URL" : "SAML metadata URL"} fieldId="metadata-url" isRequired>

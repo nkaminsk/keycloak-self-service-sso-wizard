@@ -42,6 +42,10 @@ public enum IdentityProviderSetupStatus {
      */
     FAILED;
 
+    public boolean acceptsProbe() {
+        return this == TEST_STARTED || this == TEST_SUCCEEDED;
+    }
+
     /**
      * @return {@code true} if the link can no longer be used to progress the setup flow.
      */

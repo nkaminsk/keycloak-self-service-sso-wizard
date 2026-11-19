@@ -122,4 +122,28 @@ The list accepts up to 32 existing custom fields; an empty list clears it. This 
 
 The bundled guide's API page documents current filters, pagination, profile selection and accepted update settings. Customer-session endpoints are driven by the recipient wizard and do not use the administrator bearer token.
 
+### Starting sign-in tests
+
+`POST /realms/{realm}/idp-setup/session/draft` returns the saved revision, the broker `redirectUri` to register, and a `startTestUrl`. To start testing, send a POST to `startTestUrl` with the setup session cookie and the `X-IDP-Setup-CSRF` header from session exchange or bootstrap. The response has status `TEST_STARTED` and includes `testUrl` for the first sign-in and `testReauthUrl` for the second. Each new POST restarts the pair and invalidates earlier sign-in URLs. A GET on the session can resume a pair that has already started.
+
 The session's probe result can include `details` for both sign-ins. Claims use `valueJson` (JSON text) to preserve exact values, including large numbers. These redacted previews expire after 900 seconds and are removed with their tests. Link-creation responses, activity events and notifications do not include claim values.
+
+### Editing maintenance endpoints
+
+A maintenance invitation with the `ENDPOINTS` capability can inspect editable endpoint URLs with their query strings hidden. A realm owner manages SAML backchannel logout URLs in Keycloak. To replace an editable endpoint, supply its complete URL in `maintenance.endpoints`. OIDC replacements must keep the existing scheme, host and port. Omitted endpoints keep their live values.
+
+On draft readback, `maintenance.keepEndpoints` lists selected endpoints whose saved URLs contain a query. For a correction, return the names to retain in `keepEndpoints`, send explicit replacements in `endpoints`, and omit any previous selections to restore their live values. For example, the following body for `PUT /realms/{realm}/idp-setup/session/draft` changes the name while preserving a selected token URL and its saved query on the server.
+
+```json
+{
+  "expectedDraftRevision": 1,
+  "credentialAction": "KEEP",
+  "draft": {
+    "providerType": "oidc",
+    "maintenance": {
+      "displayName": "Northstar Workforce",
+      "keepEndpoints": ["tokenUrl"]
+    }
+  }
+}
+```

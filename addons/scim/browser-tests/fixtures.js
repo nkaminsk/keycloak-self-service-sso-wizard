@@ -14,10 +14,15 @@ export const test = productTest.extend({
  }, { scope: 'worker', timeout: 600_000 }],
  f: async ({ stack }, use) => {
   const f = new Fixture(stack);
-  try { await f.init({ setupProfiles: stack.mode !== 'addon' }); f.scimApi = `/admin/realms/${f.realm}/scim-provisioning`; f.scimBase = `${f.base}/realms/${f.realm}/scim-provisioning/connections`; await use(f); }
+  try { await initializeScimFixture(f, stack); await use(f); }
   finally { if (f.token) await f.dispose(); }
  },
 });
+export async function initializeScimFixture(f, stack) {
+ await f.init({ setupProfiles: stack.mode !== 'addon' });
+ f.scimApi = `/admin/realms/${f.realm}/scim-provisioning`;
+ f.scimBase = `${f.base}/realms/${f.realm}/scim-provisioning/connections`;
+}
 export const seconds = () => Math.floor(Date.now() / 1000);
 export const endpoint = (f, org = f.org.id) => `${f.scimApi}/organizations/${org}/connections`;
 export async function connection(f, { org = f.org.id, ...options } = {}) {

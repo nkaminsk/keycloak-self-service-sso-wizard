@@ -55,3 +55,14 @@ The moved Java tests cover OAuth audience/service-account restrictions, connecti
 
 
 The independent native suite is `node browser-tests/node_modules/@playwright/test/cli.js test -c addons/scim/browser-tests/playwright.config.js` after building the matching disposable images. From the repository root, `node browser-tests/support/build-scope-images.js --mysql` builds the SSO-only, standalone SCIM, bundled SCIM and MySQL candidates from already built provider JARs and records their hashes in `target/sso-scope-images/images.json`. It also builds standalone and bundled `/auth` images. The suite runs one worker across standalone and bundled Chromium and Firefox projects, including master and realm owner sign-in at `/auth`, and a core-only isolation check. Image overrides are `SCIM_BROWSER_ADDON_IMAGE`, `SCIM_BROWSER_BOTH_IMAGE`, `SCIM_BROWSER_CORE_IMAGE`, `SCIM_BROWSER_ADDON_AUTH_IMAGE` and `SCIM_BROWSER_BOTH_AUTH_IMAGE`. Set `SCIM_BROWSER_RESULTS` to choose the evidence directory. The fixtures use fresh random Compose projects and delete only those fixtures on completion. Set `IDP_BROWSER_SCIM_CLEANUP_INTERVAL=5` to accelerate the supported bounded cleanup timer in disposable tests. Set `SCIM_BROWSER_MYSQL=1` and `SCIM_BROWSER_MYSQL_IMAGE` to a separately MySQL-augmented add-on image for the native capacity case. Screenshots mask one-time credentials, and traces are disabled so test evidence does not retain response secrets.
+
+### Directory scale check
+
+After building the bundled SCIM image, run the dedicated PostgreSQL project from the repository root.
+
+```sh
+SCIM_BROWSER_SCALE=1 node browser-tests/node_modules/@playwright/test/cli.js test \
+  -c addons/scim/browser-tests/playwright.config.js --project=directory-scale
+```
+
+The fixture seeds 10,005 users and 10,005 groups and checks the first, deep, final and empty pages for both collections. A filtered walk verifies all 1,999 matching visible IDs in each collection across 21 consecutive pages using alternating GET and POST requests. Each page records its request time. Set `SCIM_BENCH_SHA256` to the expected bundled JAR checksum to verify the running provider. The project deletes its disposable database when it finishes.

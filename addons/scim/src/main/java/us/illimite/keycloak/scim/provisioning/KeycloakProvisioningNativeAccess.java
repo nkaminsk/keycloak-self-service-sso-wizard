@@ -20,6 +20,7 @@ import org.keycloak.services.resources.admin.AdminEventBuilder;
  * no organization: membership is a no-op and groups are top-level realm groups without roles.
  */
 public final class KeycloakProvisioningNativeAccess implements ProvisioningNativeAccess {
+    public static final int MAX_GROUP_DEPTH = 256;
     private final KeycloakSession session;
     private final RealmModel realm;
     private final OrganizationProvider organizations;
@@ -173,7 +174,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
     private boolean grantsAuthority(GroupModel group) {
         Set<String> seen=new HashSet<>();
         for(GroupModel current=group;current!=null;current=current.getParent()) {
-            if(seen.size()>=256||!seen.add(current.getId())||permissions.isAdminGroup(current)
+            if(seen.size()>=MAX_GROUP_DEPTH||!seen.add(current.getId())||permissions.isAdminGroup(current)
                     ||current.getRoleMappingsStream().findAny().isPresent())return true;
         }
         return false;

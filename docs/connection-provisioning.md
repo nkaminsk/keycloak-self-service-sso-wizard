@@ -76,9 +76,10 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   for the filter, including when `count=0` or the requested page is past the end. A directory can span more than
   1,000 matching resources. A group can contain up to 1,000 members. Request a smaller group page if its combined
   memberships exceed 10,000.
-  Supported local JPA configurations apply visibility checks and pagination in the database. When a custom
-  provider or database requires Keycloak model checks, the extension scans filtered candidates in batches to
-  compute the exact total. A selective filter reduces that work.
+  Supported local JPA configurations apply visibility checks and pagination in the database. On MySQL,
+  user and group searches check inherited roles by following the relevant groups’ parent IDs. Unrelated
+  branches are skipped. When a custom provider or database requires Keycloak model checks, the extension
+  scans filtered candidates in batches to compute the exact total. A selective filter reduces that work.
 - **Organization connections:** provisioned users join the organization; groups are organization groups.
 - **Realm-wide connections:** there is no membership step. Groups are top-level realm groups the connection creates;
   a name already used by another top-level group is a SCIM conflict, and the token can never rename, adopt, join or

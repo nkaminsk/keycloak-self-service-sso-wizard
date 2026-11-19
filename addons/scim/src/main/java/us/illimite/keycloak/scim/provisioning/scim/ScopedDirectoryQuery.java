@@ -1,11 +1,14 @@
 package us.illimite.keycloak.scim.provisioning.scim;
 
+import static us.illimite.keycloak.scim.provisioning.KeycloakProvisioningNativeAccess.MAX_GROUP_DEPTH;
+
 import java.util.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
 import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.keycloak.connections.jpa.util.JpaUtils;
 import org.keycloak.models.AdminRoles;
 import org.keycloak.models.GroupModel;
 import org.keycloak.models.KeycloakSession;
@@ -42,13 +45,16 @@ public final class ScopedDirectoryQuery {
     private String allowedRole;
     private String rootGroup;
     private boolean recursiveGroups;
-    private int joinedLevels=2;
+    // A shallow plan rejects ancestry beyond the parent if the hierarchy changes during a request.
+    private String unsafeAncestorsBeyondParent = "parent.parentId<>:top";
+    private static final String PARENT_JOIN =
+            " left join GroupEntity parent on parent.id=h.parentId and parent.realm=h.realm ";
     // Walk only role-free branches; cycles have no root. Match the native check's maximum of 256 ancestors.
     private static final String SAFE_TREE = "with SafeGroups as ("
             +"select g.id as gid,1 as depth from GroupEntity g where g.realm=:realm and (g.parentId is null or g.parentId=:top)"
             +" and not exists (select 1 from GroupRoleMappingEntity r where r.group.id=g.id) union all "
             +"select child.id as gid,parent.depth+1 as depth from SafeGroups parent join GroupEntity child on child.parentId=parent.gid "
-            +"where child.realm=:realm and parent.depth<256 and not exists (select 1 from GroupRoleMappingEntity r where r.group.id=child.id)) ";
+            +"where child.realm=:realm and parent.depth<"+MAX_GROUP_DEPTH+" and not exists (select 1 from GroupRoleMappingEntity r where r.group.id=child.id)) ";
 
     ScopedDirectoryQuery(EntityManager em, KeycloakSession session, ProvisioningScope scope, String kind,
                          SearchOptions options, ScopedScimProvider<?> provider) {
@@ -90,20 +96,16 @@ public final class ScopedDirectoryQuery {
         }
         // Native directory groups are top-level or children of an organization root. Most searches
         // can check the group and its parent by primary key, without constructing the realm's group tree.
-        boolean deep=hasDeeperGroups(joinedLevels);
-        if(!deep && kind.equals("USER"))return true;
         var dialect=em.getEntityManagerFactory().unwrap(org.hibernate.engine.spi.SessionFactoryImplementor.class)
                 .getJdbcServices().getDialect().getClass();
-        if(deep && supportsRecursiveGroups(dialect)){recursiveGroups=true;return true;}
-        // Hibernate's MySQL translator can inline ordinary CTEs but cannot emulate recursive ones.
-        // Verify the required depth before selecting a bounded join. Deeper trees take the native path.
-        if(dialect==org.hibernate.dialect.MySQLDialect.class && deep) {
-            for(int levels:List.of(4,8)) {
-                if(!hasDeeperGroups(levels)){joinedLevels=levels;return true;}
-            }
-            return false;
+        if(dialect==org.hibernate.dialect.MySQLDialect.class) {
+            unsafeAncestorsBeyondParent=mySqlUnsafeAncestors();
+            return true;
         }
-        return !deep && (supportsRecursiveGroups(dialect) || dialect==org.hibernate.dialect.MySQLDialect.class);
+        boolean deep=hasNestedGrandchildren();
+        if(!deep && kind.equals("USER"))return true;
+        recursiveGroups=deep && supportsRecursiveGroups(dialect);
+        return supportsRecursiveGroups(dialect);
     }
 
     public static boolean usesNativeOrganizationStorage(KeycloakSessionFactory factories) {
@@ -121,33 +123,40 @@ public final class ScopedDirectoryQuery {
         return dialect==org.hibernate.dialect.PostgreSQLDialect.class || dialect==org.hibernate.dialect.H2Dialect.class;
     }
 
-    private boolean hasDeeperGroups(int levels) {
-        return !em.createQuery("select h.id from GroupEntity h "+ancestorJoins(levels)
-                        +" where h.realm=:realm and a"+(levels-1)+".parentId<>:top",String.class)
+    private boolean hasNestedGrandchildren() {
+        return !em.createQuery("select h.id from GroupEntity h "+PARENT_JOIN
+                        +" where h.realm=:realm and parent.parentId<>:top",String.class)
                 .setParameter("realm",scope.realmId()).setParameter("top",GroupEntity.TOP_PARENT_ID)
                 .setMaxResults(1).getResultList().isEmpty();
     }
 
-    private static String ancestorJoins(int levels) {
-        var joins=new StringBuilder(); String child="h";
-        for(int n=1;n<levels;n++) {
-            String parent="a"+n;
-            joins.append(" left join GroupEntity ").append(parent).append(" on ").append(parent)
-                    .append(".id=").append(child).append(".parentId and ").append(parent).append(".realm=h.realm");
-            child=parent;
-        }
-        return joins.toString();
+    // The MySQL Hibernate translator can inline HQL CTEs but cannot inline a recursive one.
+    // Walk upward by primary key only for a candidate with a grandparent. Starting at depth three
+    // accounts for the candidate and its parent, whose role mappings are checked in grantsRoles.
+    private String mySqlUnsafeAncestors() {
+        String groups=JpaUtils.getTableNameForNativeQuery("KEYCLOAK_GROUP",em);
+        String roles=JpaUtils.getTableNameForNativeQuery("GROUP_ROLE_MAPPING",em);
+        String reachesRoot="""
+                exists (with recursive ancestors(parent_id,depth) as (
+                    select g.parent_group,3 from %1$s g where g.id=? and g.realm_id=?
+                      and not exists (select 1 from %2$s r where r.group_id=g.id)
+                    union all
+                    select g.parent_group,a.depth+1 from ancestors a join %1$s g on g.id=a.parent_id
+                    where g.realm_id=? and a.depth<%3$s
+                      and not exists (select 1 from %2$s r where r.group_id=g.id)
+                ) select 1 from ancestors where parent_id is null or parent_id=?)
+                """.formatted(groups,roles,MAX_GROUP_DEPTH).strip();
+        return "parent.parentId<>:top and cast(sql('"+reachesRoot.replace("'","''")
+                +"',parent.parentId,:realm,:realm,:top) as Boolean)=false";
     }
 
     /** Any mapping in the ancestry is authority, including a non-admin role. */
     private String grantsRoles(String groupId) {
         if(recursiveGroups)return "not exists (select 1 from SafeGroups allowed where allowed.gid="+groupId+")";
-        var ancestors=new StringJoiner(",");ancestors.add("h.id");
-        for(int n=1;n<joinedLevels;n++)ancestors.add("a"+n+".id");
-        // An ancestry change during this request fails closed until the next hierarchy check.
-        return "exists (select 1 from GroupEntity h "+ancestorJoins(joinedLevels)+" where h.id="+groupId
-                +" and (a"+(joinedLevels-1)+".parentId<>:top or exists (select 1 from GroupRoleMappingEntity r"
-                +" where r.group.id in ("+ancestors+"))))";
+        return "exists (select 1 from GroupEntity h "+PARENT_JOIN+" where h.id="+groupId
+                +" and ((h.parentId<>:top and parent.id is null) or ("+unsafeAncestorsBeyondParent+")"
+                +" or exists (select 1 from GroupRoleMappingEntity r"
+                +" where r.group.id in (h.id,parent.id))))";
     }
 
     private String visibleUser(String binding,String user) {

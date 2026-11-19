@@ -46,7 +46,7 @@ export async function startStack({ webhooks = false, database = process.env.IDP_
     const backend = `http://localhost:${port}`;
     if (process.env.IDP_BROWSER_TLS === '1') proxy = await tlsProxy(backend);
     const base = (proxy?.origin || backend) + path;
-    await ready(base);
+    await ready(base, database);
     // Read the running container, not a mutable image tag another concurrent suite can replace.
     const { stdout: container } = await compose('ps', '-q', 'keycloak');
     const { stdout: identity } = await exec('docker', ['inspect', container.trim(), '--format', '{{.Image}}'], { cwd });
@@ -56,7 +56,7 @@ export async function startStack({ webhooks = false, database = process.env.IDP_
     return { base, path, project, compose, mailbox: () => readMailbox(compose), image: identity.trim(), stop: async () => {
       try { await compose('down', '-v', '--remove-orphans'); } finally { if (proxy) await proxy.close(); }
     },
-      restart: async () => { await compose('restart', 'keycloak'); await ready(base); } };
+      restart: async () => { await compose('restart', 'keycloak'); await ready(base, database); } };
   } catch (error) {
     const logs = await compose('logs', '--tail', '50').catch(() => ({ stdout: '' }));
     await compose('down', '-v', '--remove-orphans');
@@ -65,8 +65,9 @@ export async function startStack({ webhooks = false, database = process.env.IDP_
   }
 }
 
-async function ready(base) {
-  const deadline = Date.now() + 180_000;
+async function ready(base, database) {
+  // MySQL applies the complete Keycloak schema on a fresh volume before it serves the first request.
+  const deadline = Date.now() + (database === 'mysql' ? 300_000 : 180_000);
   while (true) {
     try {
       if ((await fetch(`${base}/realms/master/.well-known/openid-configuration`, { signal: AbortSignal.timeout(3000) })).ok) return;

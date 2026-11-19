@@ -12,10 +12,10 @@ public class ScimOwnerBoundaryTest {
  @Test public void everyDiscoveryAndMutationRejectsMissingNativeAuthorityBeforeBodyAndProviders(){
   for(boolean[] flags:new boolean[][]{{false,true},{true,false},{false,false}}){
    var resource=new ScimAdminResource(session(),auth(flags[0],flags[1]),null);
-   assertEquals(403,resource.access().getStatus());assertEquals(403,resource.organizations(0,100).getStatus());assertEquals(403,resource.providers("org",0,100).getStatus());
+   assertEquals(403,resource.access().getStatus());assertEquals(403,resource.organizations(0,100,null).getStatus());assertEquals(403,resource.providers("org",0,100,null).getStatus());
    var scoped=resource.scoped("org");assertEquals(403,scoped.list(0,100).getStatus());
    assertEquals(403,scoped.create(new InputStream(){public int read(){throw new AssertionError("Unauthorized request body read");}}).getStatus());
-   assertEquals(403,resource.realmProviders(0,100).getStatus());
+   assertEquals(403,resource.realmProviders(0,100,null).getStatus());
    var realmWide=resource.realmScoped();assertEquals(403,realmWide.list(0,100).getStatus());
    assertEquals(403,realmWide.create(new InputStream(){public int read(){throw new AssertionError("Unauthorized request body read");}}).getStatus());
   }

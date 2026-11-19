@@ -35,11 +35,16 @@ public final class SetupProfileRepository implements SetupProfileStore {
                 .setParameter("realm", realmId).setFirstResult(first).setMaxResults(max).getResultList();
     }
     @Override public List<SetupProfileEntity> catalogue(String realmId, String masterId, boolean instanceOnly,
-            boolean disabled, int first, int max) {
+            boolean disabled, int first, int max, String search, SetupProfileEntity after) {
         String local = "(p.realmId=:realm and p.instanceScope=false" + (disabled ? "" : " and p.enabled=true") + ")";
         String shared = "(p.realmId=:master and p.instanceScope=true" + (instanceOnly && disabled ? "" : " and p.enabled=true") + ")";
         String predicate = instanceOnly ? shared : masterId == null ? local : "(" + local + " or " + shared + ")";
+        if (search != null) predicate += " and (lower(p.name) like :search escape '!' or lower(p.id) like :search escape '!')";
+        if (after != null) predicate += " and (p.createdAt<:created or (p.createdAt=:created and p.id>:id))";
         var query = em.createQuery("select p from SetupProfileEntity p where " + predicate + " order by p.createdAt desc, p.id", SetupProfileEntity.class);
+        if (search != null) query.setParameter("search", "%" + search.toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+        if (after != null) query.setParameter("created", after.getCreatedAt()).setParameter("id", after.getId());
         if (!instanceOnly) query.setParameter("realm", realmId);
         if (masterId != null || instanceOnly) query.setParameter("master", masterId);
         return query.setFirstResult(first).setMaxResults(max).getResultList();

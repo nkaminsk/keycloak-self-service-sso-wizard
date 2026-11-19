@@ -55,6 +55,7 @@ function fixtureApi() {
       { id: "first", alias: "First", providerType: "oidc", organizationIds: ["org"], shared: false, enabled: true, updateAllowed: true },
       { id: "chosen", alias: "Chosen", providerType: "oidc", organizationIds: ["org"], shared: false, enabled: true, updateAllowed: true },
     ], total: 2, first: 0, max: 20 }),
+    getTarget: vi.fn(async (id: string) => ({ id, alias: id === "chosen" ? "Chosen" : "First", providerType: "oidc", organizationId: "org" })),
     listRotationTargets: vi.fn().mockResolvedValue([
       { id: "first", alias: "First", providerType: "oidc", organizationId: "org" },
       { id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org" },
@@ -206,7 +207,7 @@ it("does not offer adding provisioning when the server has it off", async () => 
 
 it("explains instead of offering provisioning twice to the same connection", async () => {
   const api = fixtureApi(), user = userEvent.setup();
-  vi.mocked(api.listRotationTargets).mockResolvedValue([{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org", provisioned: true }]);
+  vi.mocked(api.getTarget).mockResolvedValue({ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org", provisioned: true });
   render(<CreateLinkModal connection={{ id: "chosen", alias: "Chosen", providerType: "oidc", organizationId: "org" }} api={api}
     organizations={organizations} provisioningAvailable onCreated={vi.fn()} onClose={vi.fn()} />);
   await user.selectOptions(screen.getByRole("combobox", { name: "Allowed updates" }), "PROVISION");

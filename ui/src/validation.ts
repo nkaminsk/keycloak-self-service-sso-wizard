@@ -34,6 +34,10 @@ export function isValidHttpUrl(value: string): boolean {
     !url.username && !url.password && !text.includes("#") && url.port !== "0";
 }
 
+function isValidIssuer(value: string): boolean {
+  return isValidHttpUrl(value) && !/[?,]/.test(value);
+}
+
 /** Accepts a PEM certificate block or its raw base64 body. */
 export function isLikelyCertificate(value: string): boolean {
   const trimmed = value.trim();
@@ -73,7 +77,8 @@ export function isLikelyOidcDiscovery(value: string): boolean {
   try {
     const document = JSON.parse(value) as Record<string, unknown>;
     if (!document || Array.isArray(document) || typeof document !== "object") return false;
-    return ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"].every(field =>
+    return typeof document.issuer === "string" && isValidIssuer(document.issuer) &&
+      ["authorization_endpoint", "token_endpoint", "jwks_uri"].every(field =>
       typeof document[field] === "string" && isValidHttpUrl(document[field])) &&
       (document.userinfo_endpoint == null || document.userinfo_endpoint === "" || typeof document.userinfo_endpoint === "string" && isValidHttpUrl(document.userinfo_endpoint));
   } catch { return false; }
@@ -149,8 +154,8 @@ function validateOidcStep(data: WizardData): FieldErrors {
   if (!hasMetadata) {
     if (isBlank(data.issuer)) {
       errors.issuer = "Enter the issuer URL.";
-    } else if (!isValidHttpUrl(data.issuer)) {
-      errors.issuer = INVALID_URL;
+    } else if (!isValidIssuer(data.issuer)) {
+      errors.issuer = "Enter a single issuer URL exactly as published, without a query, fragment or comma.";
     }
     if (isBlank(data.authorizationUrl)) {
       errors.authorizationUrl = "Enter the authorization URL.";

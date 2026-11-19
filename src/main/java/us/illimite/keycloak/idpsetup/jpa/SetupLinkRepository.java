@@ -403,17 +403,6 @@ public class SetupLinkRepository {
         return changed == 1;
     }
 
-    public List<IdentityProviderSetupLink> getActivatingBefore(String realmId, int cutoff, int max) {
-        return em.createQuery("select l from IdentityProviderSetupLinkEntity l where l.realmId = :realmId "
-                + "and l.status = :activating and l.activatingAt < :cutoff order by l.activatingAt, l.id",
-                IdentityProviderSetupLinkEntity.class)
-                .setParameter("realmId", realmId)
-                .setParameter("activating", IdentityProviderSetupStatus.ACTIVATING.name())
-                .setParameter("cutoff", cutoff)
-                .setMaxResults(Math.min(100, Math.max(1, max)))
-                .getResultList().stream().map(SetupLinkRepository::toModel).toList();
-    }
-
     public void update(IdentityProviderSetupLink link) {
         IdentityProviderSetupLinkEntity entity = em.find(IdentityProviderSetupLinkEntity.class, link.getId());
         if (entity == null) {
@@ -438,20 +427,33 @@ public class SetupLinkRepository {
         return toModel(entity);
     }
 
-    public List<IdentityProviderSetupLink> getExpiringBefore(String realmId, int cutoff, int max) {
-        return em.createQuery("select l from IdentityProviderSetupLinkEntity l where l.realmId=:realm "
-                + "and l.expiresAt < :cutoff and l.status in :states order by l.expiresAt,l.id", IdentityProviderSetupLinkEntity.class)
-                .setParameter("realm",realmId).setParameter("cutoff",cutoff)
-                .setParameter("states",List.of("ACTIVE","DRAFT_CREATED","TEST_STARTED","TEST_SUCCEEDED"))
-                .setMaxResults(Math.min(100,Math.max(1,max))).getResultList().stream().map(SetupLinkRepository::toModel).toList();
+    public enum DueWork {
+        EXPIRE("expiresAt", List.of("ACTIVE", "DRAFT_CREATED", "TEST_STARTED", "TEST_SUCCEEDED")),
+        PURGE_EXPIRED("expiresAt", List.of("EXPIRED")),
+        RECONCILE("activatingAt", List.of("ACTIVATING"));
+
+        private final String timestamp;
+        private final List<String> states;
+        DueWork(String timestamp, List<String> states) {
+            this.timestamp = timestamp;
+            this.states = states;
+        }
     }
 
-    public List<IdentityProviderSetupLink> getExpiredBefore(String realmId, int cutoff, int max) {
-        return em.createQuery("select l from IdentityProviderSetupLinkEntity l where l.realmId=:realm "
-                + "and l.status=:expired and l.expiresAt < :cutoff order by l.expiresAt,l.id", IdentityProviderSetupLinkEntity.class)
-                .setParameter("realm",realmId).setParameter("expired",IdentityProviderSetupStatus.EXPIRED.name())
-                .setParameter("cutoff",cutoff).setMaxResults(Math.min(100,Math.max(1,max)))
-                .getResultList().stream().map(SetupLinkRepository::toModel).toList();
+    public record DueLink(String id, String realmId, int timestamp) {}
+
+    /** Scalar keyset page across realms. Native records are locked and rechecked in the write transaction. */
+    public List<DueLink> dueLinks(DueWork work, int cutoff, DueLink after, int max) {
+        String timestamp = "l." + work.timestamp;
+        String cursor = after == null ? "" : " and (" + timestamp + " > :afterTime or ("
+                + timestamp + " = :afterTime and l.id > :afterId))";
+        var query = em.createQuery("select l.id,l.realmId," + timestamp + " from IdentityProviderSetupLinkEntity l"
+                + " where l.status in :states and " + timestamp + " < :cutoff" + cursor
+                + " order by " + timestamp + ",l.id", Object[].class)
+                .setParameter("states", work.states).setParameter("cutoff", cutoff);
+        if (after != null) query.setParameter("afterTime", after.timestamp()).setParameter("afterId", after.id());
+        return query.setMaxResults(Math.min(100, Math.max(0, max))).getResultList().stream()
+                .map(row -> new DueLink((String) row[0], (String) row[1], (Integer) row[2])).toList();
     }
 
     public boolean removeExpired(String id,int cutoff) {

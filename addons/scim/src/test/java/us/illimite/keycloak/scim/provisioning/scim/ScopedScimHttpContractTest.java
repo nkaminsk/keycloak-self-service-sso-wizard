@@ -47,6 +47,13 @@ public class ScopedScimHttpContractTest {
         assertEquals("alice@example.com",user.getEmails().get(0).getValue());
         assertEquals(400,resource.create(json("{\"userName\":\"bob\",\"name\":{\"givenName\":\"Bob\",\"formatted\":\"Unrelated supplied value\"}}")).getStatus());
     }
+    @Test public void opaqueExternalIdRetainsTrailingSpacesThroughNativeParsingAndStaging() throws Exception {
+        String payload="{\"userName\":\"alice\",\"externalId\":\"Northstar \"}";
+        assertEquals("Northstar ",JsonSerialization.readValue(payload,User.class).getExternalId());
+        var created=resource.create(json(payload));
+        assertEquals(201,created.getStatus());
+        assertEquals("Northstar ",((User)created.getEntity()).getExternalId());
+    }
     @Test public void nativeCreateReadPutPatchDeleteAndEtags() throws Exception {
         var created=resource.create(json("{\"userName\":\"alice\",\"externalId\":\"A\",\"active\":true}"));assertEquals(201,created.getStatus());String initialTag=created.getHeaderString("ETag");assertTrue(initialTag.startsWith("W/\"0-"));assertTrue(created.getHeaderString("Location").endsWith("/u"));assertEquals("no-store",created.getHeaderString("Cache-Control"));
         var read=resource.get("u",null,"externalId");assertEquals(200,read.getStatus());assertNull(((User)read.getEntity()).getExternalId());
@@ -101,6 +108,35 @@ public class ScopedScimHttpContractTest {
         backend.realmWide=true;
         assertEquals(org.keycloak.events.admin.ResourceType.GROUP,new ScopedScimProvider<Group>(session,Group.class,backend).getAdminEventResourceType());
         assertEquals(org.keycloak.events.admin.ResourceType.USER,new ScopedScimProvider<User>(session,User.class,backend).getAdminEventResourceType());
+    }
+    @Test public void pathlessAndExplicitGroupReplacementReconcileTheSameMembers() throws Exception {
+        var groups=new ScopedScimHttpResource<>(session,new ScopedScimProvider<>(session,Group.class,backend),
+                new ScopedScimAdminEvents(session,"c","static-bearer",null,null),"https://host/Groups");
+        for (boolean explicit : List.of(false,true)) {
+            for (var desired : List.of(List.<String>of(),List.of("c","d"),List.of("b","c"))) {
+                assertEquals(201,groups.create(json("{\"displayName\":\"staff\",\"members\":[{\"value\":\"a\"},{\"value\":\"b\"}]}")).getStatus());
+                var members=desired.stream().map(id->Map.of("value",id)).toList();
+                var op=explicit?Map.of("op","replace","path","members","value",members)
+                        :Map.of("op","replace","value",Map.of("members",members,"displayName","updated"));
+                assertEquals(200,groups.patch("u",patch(op)).getStatus());
+                var read=(Group)groups.get("u",null,null).getEntity();
+                assertEquals(new HashSet<>(desired),read.getMembers().stream().map(member->member.getValue()).collect(java.util.stream.Collectors.toSet()));
+                assertEquals(explicit?"staff":"updated",read.getDisplayName());
+            }
+        }
+    }
+    @Test public void removingAStaleEmailPreservesTheCurrentAddress() throws Exception {
+        assertEquals(201,resource.create(json("{\"userName\":\"alice\",\"emails\":[{\"value\":\"new@example.com\"}]}")).getStatus());
+        assertEquals(200,resource.patch("u",patch(Map.of("op","remove","path","emails[value eq \"old@example.com\"]"))).getStatus());
+        var read=(User)resource.get("u",null,null).getEntity();
+        assertEquals("new@example.com",read.getEmails().get(0).getValue());
+        assertEquals(200,resource.patch("u",patch(Map.of("op","remove","path","emails[value eq \"NEW@example.com\"]"))).getStatus());
+        read=(User)resource.get("u",null,null).getEntity();
+        assertTrue(read.getEmails()==null||read.getEmails().isEmpty());
+    }
+    private static PatchRequest patch(Map<?,?> operation) {
+        return JsonSerialization.mapper.convertValue(Map.of("schemas",List.of(Scim.PATCH_OP_CORE_SCHEMA),
+                "Operations",List.of(operation)),PatchRequest.class);
     }
     @Test public void patchAndSearchBodiesAreBoundedBeforeNativeDeserialization(){assertEquals(413,resource.patchPayload("u",new ByteArrayInputStream(new byte[ScopedScimHttpResource.MAX_BODY_BYTES+1])).getStatus());assertEquals(413,resource.searchPayload(new ByteArrayInputStream(new byte[ScopedScimHttpResource.MAX_BODY_BYTES+1])).getStatus());assertEquals(400,resource.patchPayload("u",json("{")).getStatus());assertNull(backend.model);}
     static class Memory implements ScopedScimBackend {

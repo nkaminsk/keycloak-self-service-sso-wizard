@@ -61,7 +61,7 @@ import us.illimite.keycloak.idpsetup.audit.SetupAuditService.Outcome;
 import us.illimite.keycloak.idpsetup.client.SetupTestClient;
 import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
-import us.illimite.keycloak.idpsetup.maintenance.SetupReconciliationTask;
+import us.illimite.keycloak.idpsetup.maintenance.SetupMaintenance;
 import us.illimite.keycloak.idpsetup.probe.ProbeStore;
 import us.illimite.keycloak.idpsetup.probe.ProbeScope;
 import us.illimite.keycloak.idpsetup.probe.ProbeAttemptService;
@@ -439,28 +439,45 @@ public class IdentityProviderSetupService {
 
     public List<OrganizationSummary> listOrganizations(
             SetupLinkActor actor, String search, Integer first, Integer max) {
+        return listOrganizations(actor, search, first, max, null);
+    }
+
+    public List<OrganizationSummary> listOrganizations(
+            SetupLinkActor actor, String search, Integer first, Integer max, String after) {
         PageRequest page = requirePage(first, max);
         String searchFilter = requireBrowseSearch(search);
         OrganizationProvider provider = organizationProvider();
         if (provider == null || !us.illimite.keycloak.idpsetup.security.OrganizationSupport.available(session)) {
             return List.of();
         }
-        if (actor.platformAdmin()) {
-            return new us.illimite.keycloak.idpsetup.workspace.WorkspaceRepository(session)
-                    .organizationChoices(realm.getId(), searchFilter, page.first(), page.max()).stream()
-                    .map(organization -> provider.getById(organization.id()))
-                    .filter(Objects::nonNull).map(this::toOrganizationSummary).toList();
-        }
-        return provider.getAllStream()
-                .filter(actor::canManage)
-                .filter(organization -> searchFilter == null || containsSearch(organization.getName(), searchFilter)
-                        || containsSearch(organization.getAlias(), searchFilter) || containsSearch(organization.getId(), searchFilter))
-                .sorted(java.util.Comparator.comparing(OrganizationModel::getName)
-                        .thenComparing(OrganizationModel::getId))
-                .skip(page.first())
-                .limit(page.max())
-                .map(this::toOrganizationSummary)
-                .toList();
+        if (page.max() == 0) return List.of();
+        requireHistoryId(after, "after", 255);
+        OrganizationModel anchor = after == null ? null : requireOrganization(after);
+        if (anchor != null) actor.requireManage(anchor);
+        String afterName = anchor == null ? null : anchor.getName();
+        String afterId = after;
+        var repository = new us.illimite.keycloak.idpsetup.workspace.WorkspaceRepository(session);
+        // Native FGAP evaluates each organization. Seek through sorted, search-filtered database pages,
+        // stopping as soon as the requested number of authorized results has been found.
+        int skip = actor.platformAdmin() ? 0 : page.first();
+        int batch = actor.platformAdmin() ? page.max() : Math.max(32, page.max());
+        var results = new java.util.ArrayList<OrganizationSummary>();
+        do {
+            var rows = repository.organizationChoices(realm.getId(), searchFilter, actor.platformAdmin() ? page.first() : 0,
+                    batch, afterName, afterId, actor.platformAdmin() ? null : session);
+            for (var row : rows) {
+                OrganizationModel org = provider.getById(row.id());
+                if (org == null || !actor.canManage(org)) continue;
+                if (skip > 0) { skip--; continue; }
+                results.add(toOrganizationSummary(org));
+                if (results.size() == page.max()) return results;
+            }
+            if (actor.platformAdmin() || rows.size() < batch) break;
+            var last = rows.get(rows.size() - 1);
+            afterName = last.name();
+            afterId = last.id();
+        } while (true);
+        return results;
     }
 
     /** Browsing includes shared connections; update invitations retain their independent eligibility checks. */
@@ -557,6 +574,8 @@ public class IdentityProviderSetupService {
         if (current.isEmpty()) actor.requirePlatformAdmin();
         Set<String> combined = new java.util.TreeSet<>(current);
         combined.addAll(additions);
+        if (combined.size() > us.illimite.keycloak.idpsetup.security.OrganizationScopes.MAX_ORGANIZATIONS)
+            throw error(Status.BAD_REQUEST, "A connection supports at most 50 organizations");
         List<OrganizationModel> organizations = requireOrganizations(combined);
         organizations.forEach(actor::requireManage);
         // Native association changes require manage-identity-providers; delegated issuers may only extend
@@ -661,29 +680,67 @@ public class IdentityProviderSetupService {
 
     public List<IdentityProviderTargetSummary> listTargets(
             SetupLinkActor actor, String organizationId, Integer first, Integer max) {
+        return listTargets(actor, organizationId, null, first, max, null);
+    }
+
+    public List<IdentityProviderTargetSummary> listTargets(SetupLinkActor actor, String organizationId,
+            String search, Integer first, Integer max, String after) {
         PageRequest page = requirePage(first, max);
-        java.util.stream.Stream<IdentityProviderModel> providers;
+        String filter = requireBrowseSearch(search);
+        String scope = authorizeTargetScope(actor, organizationId);
+        if (page.max() == 0) return List.of();
+        var repository = new us.illimite.keycloak.idpsetup.workspace.WorkspaceRepository(session);
+        String afterAlias = null;
+        if (after != null) {
+            requireHistoryId(after, "after", 255);
+            var anchor = resolveTarget(after);
+            if (!eligibleTarget(anchor, scope, actor)) throw error(Status.NOT_FOUND, "Target connection unavailable");
+            afterAlias = anchor.getAlias();
+        }
+        int candidateOffset = actor.platformAdmin() ? page.first() : 0;
+        int skip = actor.platformAdmin() ? 0 : page.first();
+        var results = new java.util.ArrayList<IdentityProviderTargetSummary>();
+        do {
+            var ids = repository.targetChoices(realm.getId(), scope, actor.identityProviderManager(), filter, candidateOffset, page.max(), afterAlias, after);
+            for (String id : ids) {
+                var provider = identityProviders().getById(id);
+                if (!eligibleTarget(provider, scope, actor)) continue;
+                if (skip > 0) { skip--; continue; }
+                results.add(toTargetSummary(provider));
+                if (results.size() == page.max()) return results;
+            }
+            candidateOffset += ids.size();
+            if (ids.size() < page.max()) return results;
+        } while (true);
+    }
+
+    public IdentityProviderTargetSummary target(SetupLinkActor actor, String organizationId, String id) {
+        String scope = authorizeTargetScope(actor, organizationId);
+        requireHistoryId(id, "target", 255);
+        var provider = resolveTarget(id);
+        if (!eligibleTarget(provider, scope, actor)) throw error(Status.NOT_FOUND, "Target connection unavailable");
+        return toTargetSummary(provider);
+    }
+
+    private IdentityProviderModel resolveTarget(String id) {
+        try { return identityProviders().getById(id); }
+        catch (org.keycloak.models.ModelException wrongRealm) { return null; }
+    }
+
+    private String authorizeTargetScope(SetupLinkActor actor, String organizationId) {
         if (organizationId == null || organizationId.isBlank()) {
             actor.requirePlatformAdmin();
-            providers = identityProviders().getAllStream(Map.of(), null, null)
-                    .filter(provider -> provider.getOrganizationIds() == null || provider.getOrganizationIds().isEmpty());
-        } else {
-            OrganizationModel organization = requireOrganization(organizationId);
-            actor.requireManage(organization);
-            providers = identityProviders().getByOrganization(
-                    organization.getId(), null, null);
+            return null;
         }
-        return providers
-                .filter(provider -> SUPPORTED_PROVIDER_TYPES.contains(provider.getProviderId()))
-                .filter(provider -> !isDraft(provider))
-                .filter(provider -> canManageConnection(provider, actor))
-                .filter(provider -> canUpdateConnection(provider, actor))
-                .sorted(java.util.Comparator.comparing(IdentityProviderModel::getAlias)
-                        .thenComparing(IdentityProviderModel::getInternalId))
-                .skip(page.first())
-                .limit(page.max())
-                .map(this::toTargetSummary)
-                .toList();
+        actor.requireManage(requireOrganization(organizationId));
+        return organizationId;
+    }
+
+    private boolean eligibleTarget(IdentityProviderModel provider, String scope, SetupLinkActor actor) {
+        if (provider == null || !SUPPORTED_PROVIDER_TYPES.contains(provider.getProviderId()) || isDraft(provider)) return false;
+        Set<String> ids = connectionOrganizations(provider);
+        return (scope == null ? ids.isEmpty() : ids.contains(scope))
+                && canManageConnection(provider, actor) && canUpdateConnection(provider, actor);
     }
 
     public void revokeSetupLink(String id, SetupLinkActor actor) {
@@ -1655,52 +1712,51 @@ public class IdentityProviderSetupService {
     }
 
     /**
-     * Lazily marks all expired, non-terminal links in the realm as expired and removes their draft providers.
+     * Revalidates one scheduled candidate under its row lock before acting on the current native state.
      */
-    public void cleanupExpiredDrafts(RealmModel target) {
-        int now = Time.currentTime();
-        List<IdentityProviderSetupLink> expired = store().getExpiringBefore(target.getId(), now, 100);
-        for (IdentityProviderSetupLink candidate : expired) {
-            IdentityProviderSetupLink link = store().lockById(candidate.getId());
-            if (link == null || link.getStatus().isTerminal() || link.getStatus() == IdentityProviderSetupStatus.ACTIVATING || link.getExpiresAt() >= now) continue;
-            removePendingProvider(link);
-            clearProbe(link);
-            link.setStatus(IdentityProviderSetupStatus.EXPIRED);
-            store().update(link);
-            audit(SetupAuditEventType.LINK_EXPIRED, link, null);
+    public void maintainDueLink(SetupLinkRepository.DueWork work, String id, int cutoff, int now) {
+        var repository = store();
+        var link = repository.lockById(id);
+        if (link == null || !realm.getId().equals(link.getRealmId())) return;
+        switch (work) {
+            case EXPIRE -> {
+                if (link.getStatus().isTerminal() || link.getStatus() == IdentityProviderSetupStatus.ACTIVATING
+                        || link.getExpiresAt() >= cutoff) return;
+                removePendingProvider(link);
+                clearProbe(link);
+                link.setStatus(IdentityProviderSetupStatus.EXPIRED);
+                repository.update(link);
+                audit(SetupAuditEventType.LINK_EXPIRED, link, null);
+            }
+            case PURGE_EXPIRED -> {
+                if (link.getStatus() != IdentityProviderSetupStatus.EXPIRED || link.getExpiresAt() >= cutoff) return;
+                removePendingProvider(link);
+                clearProbe(link);
+                repository.removeExpired(link.getId(), cutoff);
+            }
+            case RECONCILE -> {
+                if (link.getStatus() != IdentityProviderSetupStatus.ACTIVATING || link.getActivatingAt() == null
+                        || link.getActivatingAt() >= cutoff) return;
+                reconcileClaim(repository, link, now);
+            }
         }
     }
 
-    /** Retains EXPIRED metadata independently, deleting only this row's safe hidden draft. */
-    public int cleanupExpiredMetadata(RealmModel target, int cutoff, int max) {
-        int removed = 0;
-        for (var candidate : store().getExpiredBefore(target.getId(), cutoff, max)) {
-            var link = store().lockById(candidate.getId());
-            if (link == null || link.getStatus() != IdentityProviderSetupStatus.EXPIRED || link.getExpiresAt() >= cutoff) continue;
-            removePendingProvider(link);
-            clearProbe(link);
-            if (store().removeExpired(link.getId(), cutoff)) removed++;
-        }
-        return removed;
-    }
-
-    /** Repairs at most 100 activation claims that have been stale for ten minutes. */
-    public void reconcileActivating(RealmModel target) {
-        int now = Time.currentTime();
-        SetupLinkRepository repository = store();
-        for (IdentityProviderSetupLink link : repository.getActivatingBefore(target.getId(), now - 600, 100)) {
-            IdentityProviderModel ownedDraft = resolvePendingProvider(link);
-            SetupReconciliationTask.Decision decision = SetupReconciliationTask.decide(
-                    ownedDraft != null, link.getCompletionResult() != null && !link.getCompletionResult().isBlank());
-            if (decision == SetupReconciliationTask.Decision.FINALIZE) {
-                repository.tryCompleteActivation(link.getId(), link.getCompletionResult(), now);
-                audit(SetupAuditEventType.RECONCILED, link, null);
-            } else if (decision == SetupReconciliationTask.Decision.RESET) {
-                IdentityProviderSetupStatus predecessor = link.getActivationPredecessor() == null
+    private void reconcileClaim(SetupLinkRepository repository, IdentityProviderSetupLink link, int now) {
+        var decision = SetupMaintenance.decide(resolvePendingProvider(link) != null,
+                link.getCompletionResult() != null && !link.getCompletionResult().isBlank());
+        switch (decision) {
+            case FINALIZE -> {
+                if (repository.tryCompleteActivation(link.getId(), link.getCompletionResult(), now))
+                    audit(SetupAuditEventType.RECONCILED, link, null);
+            }
+            case RESET -> {
+                var predecessor = link.getActivationPredecessor() == null
                         ? IdentityProviderSetupStatus.DRAFT_CREATED : link.getActivationPredecessor();
-                repository.tryTransition(link.getId(), IdentityProviderSetupStatus.ACTIVATING, predecessor);
-                audit(SetupAuditEventType.RECONCILED, link, null);
-            } else {
+                if (repository.tryTransition(link.getId(), IdentityProviderSetupStatus.ACTIVATING, predecessor))
+                    audit(SetupAuditEventType.RECONCILED, link, null);
+            }
+            case FAIL -> {
                 link.setStatus(IdentityProviderSetupStatus.FAILED);
                 link.setLastError("activation_state_ambiguous");
                 repository.update(link);

@@ -60,6 +60,18 @@ public class KeycloakProvisioningNativeAccessTest {
         assertEquals(0,state.jpaReads);
     }
 
+    @Test public void groupAuthorityInAnotherOrganizationHidesScopedAndRealmWideUsers() {
+        var state=new State();
+        state.secondOrganization=true;
+        var access=state.access();
+        for(var scope:List.of(SCOPE,ProvisioningScope.realmWide("realm","connection"))) {
+            state.foreignRole=false;
+            assertFalse(access.readLocalUser(scope,"user",true).privileged());
+            state.foreignRole=true;
+            assertTrue(access.readLocalUser(scope,"user",true).privileged());
+        }
+    }
+
     @Test public void knownManagedMemberIsRejectedWithoutDetaching() {
         var state=new State();state.managed=true;
         assertThrows(ProvisioningException.class,()->state.access().removeMember(SCOPE,"user"));
@@ -79,11 +91,17 @@ public class KeycloakProvisioningNativeAccessTest {
     private static final class State {
         final Map<String,List<String>> attributes=new HashMap<>();
         final AtomicInteger managedChecks=new AtomicInteger();
-        boolean member=true,deletedUser,managed,foreignSubgroup,privileged;
+        boolean member=true,deletedUser,managed,foreignSubgroup,privileged,secondOrganization,foreignRole;
         int leaveEvents,adminEvents,jpaReads;
         OrganizationModel contextOrganization;
         final RealmModel realm=proxy(RealmModel.class,(name,args)->switch(name){case "getId"->"realm";case "getDefaultGroupsStream"->java.util.stream.Stream.empty();default->null;});
         final OrganizationModel org=proxy(OrganizationModel.class,(name,args)->switch(name){case "getId"->"org";case "isEnabled"->true;default->null;});
+        final OrganizationModel other=proxy(OrganizationModel.class,(name,args)->"getId".equals(name)?"other":null);
+        final GroupModel otherTeam=proxy(GroupModel.class,(name,args)->switch(name){
+            case "getId"->"document-coordinators";
+            case "getRoleMappingsStream"->foreignRole?java.util.stream.Stream.of(proxy(RoleModel.class,(n,a)->"offline_access")):java.util.stream.Stream.empty();
+            default->null;
+        });
         final GroupModel root=proxy(GroupModel.class,(name,args)->switch(name){case "getId"->"root";case "getRoleMappingsStream"->java.util.stream.Stream.empty();default->null;});
         final UserModel user=proxy(UserModel.class,(name,args)->switch(name){
             case "getId"->"user";
@@ -106,8 +124,8 @@ public class KeycloakProvisioningNativeAccessTest {
         final OrganizationProvider organizations=proxy(OrganizationProvider.class,(name,args)->switch(name){
             case "isEnabled"->true;
             case "getById"->org;
-            case "getByMember"->member?java.util.stream.Stream.of(org):java.util.stream.Stream.empty();
-            case "getOrganizationGroupsByMember"->java.util.stream.Stream.empty();
+            case "getByMember"->secondOrganization?java.util.stream.Stream.of(org,other):member?java.util.stream.Stream.of(org):java.util.stream.Stream.empty();
+            case "getOrganizationGroupsByMember"->args[0]==other?java.util.stream.Stream.of(otherTeam):java.util.stream.Stream.empty();
             case "getOrganizationGroup"->root;
             case "isManagedMember"->{boolean wasManaged=managed;if(managedChecks.incrementAndGet()==1)managed=true;yield wasManaged;}
             case "removeMember"->{if(managed)deletedUser=true;member=false;foreignSubgroup=false;yield true;}

@@ -1,6 +1,5 @@
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.23.xsd">
-  <!-- Fresh installations only: there are no upgrade changeSets, so a database created by an earlier development
-       build fails checksum validation and must be recreated. -->
+  <!-- The original schema is retained for installations that already recorded its Liquibase checksum. -->
   <changeSet id="scim-provisioning-v0" author="illimite">
     <createTable tableName="IDP_PROVISION_CONNECTION">
       <column name="ID" type="VARCHAR(36)">
@@ -101,13 +100,6 @@
     </createTable>
     <addUniqueConstraint tableName="IDP_PROVISION_RESOURCE" columnNames="CONNECTION_ID,KIND,EXTERNAL_ID_HASH" constraintName="UK_PROV_EXTERNAL" />
     <addUniqueConstraint tableName="IDP_PROVISION_RESOURCE" columnNames="CONNECTION_ID,KIND,NATIVE_ID" constraintName="UK_PROV_NATIVE" />
-    <modifySql dbms="mssql">
-      <regExpReplace replace="(?i)\bVARCHAR\s*\(" with="NVARCHAR(" />
-      <regExpReplace replace="(?i)(EXTERNAL_ID\s+NVARCHAR\(1024\))" with="$1 COLLATE Latin1_General_100_BIN2" />
-    </modifySql>
-    <modifySql dbms="mysql,mariadb">
-      <regExpReplace replace="(?i)(EXTERNAL_ID\s+(?:VARCHAR|TEXT)\(1024\))" with="$1 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" />
-    </modifySql>
     <createIndex tableName="IDP_PROVISION_CONNECTION" indexName="IDX_PROV_CHECKED">
       <column name="CHECKED_AT" />
       <column name="ID" />
@@ -173,5 +165,19 @@
         <constraints nullable="false" />
       </column>
     </createTable>
+    <modifySql dbms="mssql">
+      <regExpReplace replace="(?i)\bVARCHAR\s*\(" with="NVARCHAR(" />
+      <regExpReplace replace="(?i)(EXTERNAL_ID\s+NVARCHAR\(1024\))" with="$1 COLLATE Latin1_General_100_BIN2" />
+    </modifySql>
+    <modifySql dbms="mysql,mariadb">
+      <regExpReplace replace="(?i)(EXTERNAL_ID\s+(?:VARCHAR|TEXT)\(1024\))" with="$1 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" />
+    </modifySql>
+  </changeSet>
+  <changeSet id="scim-provisioning-user-offboarding" author="illimite">
+    <addColumn tableName="IDP_PROVISION_RESOURCE">
+      <column name="OFFBOARDING" type="BOOLEAN" defaultValueBoolean="false">
+        <constraints nullable="false" />
+      </column>
+    </addColumn>
   </changeSet>
 </databaseChangeLog>

@@ -103,6 +103,12 @@ SAML with a persistent NameID mapped to the same attribute you send as `external
   still be present. The person keeps the same SCIM ID and native profile.
 - Provisioned email addresses are not limited to verified domains: provisioning gets the same trust as the
   connection's identity provider.
+- A realm-wide suspension or deletion returns HTTP 409 if another credential, broker link or membership
+  prevents exclusive ownership. A realm administrator can reconcile the account and the directory can retry.
+- User offboarding removes up to 100 group memberships per request. For a user with more groups, the
+  directory receives HTTP 503 with `Retry-After`. Repeat the same request after the indicated delay.
+  Each committed batch reduces the remaining memberships. The user's version stays valid across retries.
+  Keycloak blocks new directory group assignments for that person until the final request completes.
 - While provisioning is on, the connection cannot be shared with more organizations. If a realm-wide connection's
   identity provider is later added to an organization in the native console, provisioning stops (recovery required)
   until it is disabled. **Disable provisioning** on the connection (realm connections view) uses the add-on's safe

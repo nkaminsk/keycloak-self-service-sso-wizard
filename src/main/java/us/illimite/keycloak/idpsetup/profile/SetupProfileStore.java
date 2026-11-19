@@ -13,7 +13,8 @@ public interface SetupProfileStore {
     SetupBrandAssetEntity asset(String realmId, String id);
     /** Bounded catalogue combines private realm rows with explicitly shared native-master rows. */
     default List<SetupProfileEntity> catalogue(String realmId, String masterId, boolean instanceOnly,
-            boolean includeDisabled, int first, int max) {
+            boolean includeDisabled, int first, int max, String search, SetupProfileEntity after) {
+        if (search != null || after != null) throw new UnsupportedOperationException("Searchable catalogue required");
         if (masterId != null || instanceOnly) throw new UnsupportedOperationException("Scoped catalogue required");
         return list(realmId, includeDisabled, first, max);
     }

@@ -61,3 +61,28 @@ it.each(["Issue credential", "Rotate"])("keeps realm and organization selected u
  await user.selectOptions(scope, "org:b");
  expect(screen.queryByText("directory-secret")).not.toBeInTheDocument();
 });
+
+it("loads one organization page and searches for a later scope while preserving the selection", async () => {
+ const calls: URL[] = [];
+ const user = userEvent.setup();
+ vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+   const request = new URL(url);
+   if (request.pathname.endsWith("/organizations")) {
+     calls.push(request);
+     const rows = request.searchParams.get("search") === "Later" ? [{ id: "later", name: "Later" }]
+       : Array.from({ length: 20 }, (_, i) => ({ id: String(i), name: `Customer ${i}` }));
+     return Response.json(rows);
+   }
+   return Response.json(url.endsWith("/access") ? { organizationsAvailable: true } : []);
+ }));
+ render(<App />);
+ const scope = await screen.findByRole("combobox", { name: "Connections for" });
+ expect(scope).toHaveValue("org:0");
+ expect(calls).toHaveLength(1);
+ await user.type(screen.getByRole("searchbox", { name: "Search organizations" }), "Later");
+ await screen.findByRole("option", { name: "Later" });
+ expect(scope).toHaveValue("org:0");
+ await user.selectOptions(scope, "org:later");
+ expect(scope).toHaveDisplayValue("Later");
+ expect(calls.every(call => call.searchParams.get("max") === "20")).toBe(true);
+});

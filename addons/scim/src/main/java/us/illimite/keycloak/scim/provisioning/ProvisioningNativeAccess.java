@@ -11,15 +11,23 @@ public interface ProvisioningNativeAccess {
     void requireOrganization(ProvisioningScope scope);
     String create(ProvisioningService.UserProfile profile);
     UserState lockUser(ProvisioningScope scope,String id);
+    /** For an existing projection. Zero omits group IDs on a read. A truncated offboarding page must
+     * prove every remaining directory membership has a live, connector-created group binding. */
+    default UserState lockBoundUser(ProvisioningScope scope,String id,int maxGroups){return lockUser(scope,id);}
     /** Inspect a known local account using the model provider's live permissions and memberships. */
     UserState readLocalUser(ProvisioningScope scope,String id,boolean enabled);
     void addMember(ProvisioningScope scope,String id);
     void removeMember(ProvisioningScope scope,String id);
     void leaveGroup(ProvisioningScope scope,String userId,String groupId);
     void update(String id,ProvisioningService.UserProfile profile);
+    void validateProfile(String id,ProvisioningService.UserProfile profile);
     void linkBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject);
     ProvisioningService.UserProfile userProfile(String userId);
     boolean exclusivelyOwnedIdentity(ProvisioningScope scope,String userId,String ownedProviderId,String requiredSubject);
+    /** Called with the user's authority, organization and group ownership already checked under the user lock. */
+    default boolean exclusiveLoginMethods(ProvisioningScope scope,String userId,String ownedProviderId,String requiredSubject){
+        return exclusivelyOwnedIdentity(scope,userId,ownedProviderId,requiredSubject);
+    }
     void requireOwnedOrganizationGroup(ProvisioningScope scope,String groupId);
     /** False only for confirmed native absence. Present objects with conflicting ownership reject teardown. */
     boolean teardownGroupPresent(ProvisioningScope scope,String groupId);

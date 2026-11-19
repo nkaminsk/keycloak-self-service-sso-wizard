@@ -18,23 +18,25 @@ it("saves and reloads the setup brand and optional welcome copy", async () => {
   } as unknown as AdminApi;
   render(<ProfileWorkspace api={api} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: `Edit ${saved.name}` }));
-  await user.clear(screen.getByRole("textbox", { name: "Brand name" }));
-  await user.paste("Example app");
-  fireEvent.change(screen.getByLabelText("Header color"), { target: { value: "#fffefa" } });
-  expect(screen.getByLabelText("Accent and button color")).toHaveValue("#006d77");
-  await user.click(screen.getByRole("textbox", { name: "Welcome heading (optional)" }));
-  await user.paste("Connect to Example app");
-  await user.click(screen.getByRole("textbox", { name: "Welcome message (optional)" }));
-  await user.paste("Configure your organization's SSO.");
-  await user.click(screen.getByRole("button", { name: "Save profile" }));
+  const editLabel = `Edit ${saved.name}`;
+  await user.click(await screen.findByLabelText(editLabel));
+  const editor = await screen.findByRole("dialog", { name: editLabel });
+  const fields = within(editor);
+  fireEvent.change(fields.getByLabelText("Brand name"), { target: { value: "Example app" } });
+  fireEvent.change(fields.getByLabelText("Header color"), { target: { value: "#fffefa" } });
+  expect(fields.getByLabelText("Accent and button color")).toHaveValue("#006d77");
+  fireEvent.change(fields.getByLabelText("Welcome heading (optional)"), { target: { value: "Connect to Example app" } });
+  fireEvent.change(fields.getByLabelText("Welcome message (optional)"), { target: { value: "Configure your organization's SSO." } });
+  await user.click(fields.getByText("Save profile", { selector: "button" }));
   expect(updateProfile).toHaveBeenCalledWith(saved.id, saved.name, saved.enabled, saved.version,
     expect.objectContaining({ branding: expect.objectContaining({ name: "Example app", headerColor: "#fffefa", accent: "#006D77", welcomeHeading: "Connect to Example app", welcomeText: "Configure your organization's SSO." }) }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  await user.click(screen.getByRole("button", { name: `Edit ${saved.name}` }));
-  expect(screen.getByLabelText("Header color")).toHaveValue("#fffefa");
-  expect(screen.getByRole("textbox", { name: "Welcome heading (optional)" })).toHaveValue("Connect to Example app");
-  expect(screen.getByRole("textbox", { name: "Welcome message (optional)" })).toHaveValue("Configure your organization's SSO.");
+  await waitFor(() => expect(editor).not.toBeInTheDocument());
+  await user.click(await screen.findByLabelText(editLabel));
+  const reopened = within(await screen.findByRole("dialog", { name: editLabel }));
+  expect(reopened.getByLabelText("Brand name")).toHaveValue("Example app");
+  expect(reopened.getByLabelText("Header color")).toHaveValue("#fffefa");
+  expect(reopened.getByLabelText("Welcome heading (optional)")).toHaveValue("Connect to Example app");
+  expect(reopened.getByLabelText("Welcome message (optional)")).toHaveValue("Configure your organization's SSO.");
 });
 it("shows shared rules read-only from realm management", async () => {
   const shared = { ...profileView(), scope: "INSTANCE" as const };
@@ -317,21 +319,22 @@ it("does not apply a previous profile's logo to another selected profile", async
   expect(screen.queryByText(/Logo uploaded/)).not.toBeInTheDocument();
 });
 
-it("loads every profile page including disabled profiles for editing", async () => {
+it("searches disabled profiles for editing without draining pages", async () => {
   const profiles = Array.from({ length: 205 }, (_, index) => ({ id: `profile-${index}`, name: `Profile ${index}`, enabled: index !== 204, version: 1, revision: 1 }));
   const api = {
-    listProfiles: vi.fn(async (_organizationId: string | undefined, _includeDisabled: boolean, first = 0, max = 100) => profiles.slice(first, first + max)),
+    listProfiles: vi.fn(async (_organizationId: string | undefined, _includeDisabled: boolean, first = 0, max = 20, search = "") => profiles.filter(row => row.name.includes(search)).slice(first, first + max)),
     getProfileSettings: vi.fn().mockResolvedValue({ completionOrigins: [] }),
     getProfile: vi.fn().mockResolvedValue({ ...profileView(), ...profiles[204] }),
   } as unknown as AdminApi;
   const user = userEvent.setup();
   render(<ProfileWorkspace api={api} />);
+  await screen.findByRole("button", { name: "Edit Profile 0" });
+  expect(api.listProfiles).toHaveBeenCalledTimes(1);
+  await user.type(screen.getByRole("searchbox", { name: "Search saved profiles" }), "Profile 204");
   await user.click(await screen.findByRole("button", { name: "Edit Profile 204" }));
   expect(screen.getByRole("textbox", { name: "Profile name" })).toHaveValue("Profile 204");
   expect(screen.getByRole("checkbox", { name: "Enabled for new links" })).not.toBeChecked();
-  expect(api.listProfiles).toHaveBeenNthCalledWith(1, undefined, true, 0, 100);
-  expect(api.listProfiles).toHaveBeenNthCalledWith(2, undefined, true, 100, 100);
-  expect(api.listProfiles).toHaveBeenNthCalledWith(3, undefined, true, 200, 100);
+  expect(api.listProfiles).toHaveBeenLastCalledWith(undefined, true, 0, 20, "Profile 204", undefined);
 });
 
 it("keeps a new unsaved profile when an older edit request resolves", async () => {

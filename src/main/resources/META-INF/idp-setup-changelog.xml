@@ -15,9 +15,7 @@
   ~ limitations under the License.
   -->
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
-    <!-- Core v0 is installed only into an empty plugin schema. Liquibase history makes repeat startup idempotent.
-         There are no upgrade changeSets: a database created by an earlier development build fails checksum
-         validation and must be recreated. -->
+    <!-- The initial schema is immutable. Later changeSets also apply to existing installations. -->
     <!-- Preserve the Unicode columns used by SQL Server without changing its ASCII capability/index keys. -->
     <property name="idpUnicodeVarchar" value="NVARCHAR" dbms="mssql"/>
     <property name="idpUnicodeVarchar" value="VARCHAR"/>
@@ -319,5 +317,13 @@
             <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_TOKEN_HASH .*)$" with="$1 WHERE TOKEN_HASH IS NOT NULL"/>
             <regExpReplace replace="(?i)^(CREATE UNIQUE .*INDEX IDX_IDP_SETUP_SESSION_HASH .*)$" with="$1 WHERE SESSION_TOKEN_HASH IS NOT NULL"/>
         </modifySql>
+    </changeSet>
+    <changeSet id="setup-maintenance-due-indexes" author="illimite">
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_SETUP_DUE_EXPIRY">
+            <column name="STATUS"/><column name="EXPIRES_AT"/><column name="ID"/>
+        </createIndex>
+        <createIndex tableName="IDENTITY_PROVIDER_SETUP_LINK" indexName="IDX_SETUP_DUE_ACTIVATION">
+            <column name="STATUS"/><column name="ACTIVATING_AT"/><column name="ID"/>
+        </createIndex>
     </changeSet>
 </databaseChangeLog>

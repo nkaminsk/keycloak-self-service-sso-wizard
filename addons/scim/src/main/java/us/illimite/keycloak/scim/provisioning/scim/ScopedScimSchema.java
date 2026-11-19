@@ -16,6 +16,12 @@ public final class ScopedScimSchema<R extends ResourceTypeRepresentation> extend
     public ScopedScimSchema(Class<R> type){super(Scim.getCoreSchema(type));this.type=type;}
     public String getName(){return type.getSimpleName();}
     public String getDescription(){return "Connection-owned organization "+getName();}
+    @Override public void populate(ScimProjection model,R resource) {
+        super.populate(model,resource);
+        // The native schema's generic JSON value reader trims string attributes. Directory identifiers
+        // are opaque, including whitespace, and must round-trip through create, replacement and filtering.
+        if(resource.getExternalId()!=null)model.put("projection_externalId",resource.getExternalId());
+    }
     protected Set<String> getModelAttributeNames(){return Set.of();}
     protected String getAttributeSchemaName(String name){return name;}
     protected Object getAttributeValue(ScimProjection model,String name){return model.values.get(name);}
@@ -29,7 +35,12 @@ public final class ScopedScimSchema<R extends ResourceTypeRepresentation> extend
             add(result,Attribute.<ScimProjection,R>complex("name",Name.class).withAttribute("givenName",ScimProjection::put).withAttribute("familyName",ScimProjection::put).build());
             add(result,Attribute.<ScimProjection,R>complex("emails",Email.class).multivalued()
                 .withModelSetter((TriConsumer<ScimProjection,String,Set<Email>>)(m,n,v)->{if(v.size()>1)throw new ModelValidationException("Only one email is supported");m.put(n,new ArrayList<>(v));},(java.util.function.BiConsumer<R,List<Email>>)(r,v)->((User)r).setEmails(v))
-                .withModelRemover((m,n,v)->m.put(n,null)).build());
+                .withModelRemover((ScimProjection m,String n,Set<Email> matches)->{
+                    if(matches==null||matches.isEmpty())m.put(n,null);
+                    else if(m.values.get(n) instanceof List<?> current && current.stream().map(Email.class::cast)
+                            .anyMatch(email->matches.stream().anyMatch(match->email.getValue()!=null
+                                    &&email.getValue().equalsIgnoreCase(match.getValue()))))m.put(n,null);
+                }).build());
         }else{
             add(result,Attribute.<ScimProjection,R>simple("displayName").required().withModelSetter(ScimProjection::put).build());
             add(result,Attribute.<ScimProjection,R>complex("members",Member.class).multivalued().caseExact()
@@ -43,6 +54,13 @@ public final class ScopedScimSchema<R extends ResourceTypeRepresentation> extend
     @SuppressWarnings("unchecked") static List<Member> members(ScimProjection m){return new ArrayList<>((List<Member>)m.values.getOrDefault("members",List.of()));}
     @Override public void add(ScimProjection model,String path,JsonNode value){path=normalize(path);check(path,value);super.add(model,path,value);}
     @Override public void remove(R resource,ScimProjection model,String path){path=normalize(path);check(path,null);super.remove(resource,model,path);}
+    @Override public void replace(R resource,ScimProjection model,String path,JsonNode value){
+        path=normalize(path);
+        if(type==Group.class && (path==null||getId().equals(path))){
+            check(path,value);
+            value.properties().forEach(field->super.replace(resource,model,field.getKey(),field.getValue()));
+        } else super.replace(resource,model,path,value);
+    }
     private String normalize(String path){return path!=null&&path.regionMatches(true,0,getId()+":",0,getId().length()+1)?path.substring(getId().length()+1):path;}
     @Override public Attribute<ScimProjection,R> getAttributeByPath(String path){return super.getAttributeByPath(normalize(path));}
     @Override public void validate(R resource){

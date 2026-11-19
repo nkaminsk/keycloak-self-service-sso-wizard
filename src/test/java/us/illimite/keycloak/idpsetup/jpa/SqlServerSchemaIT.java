@@ -56,6 +56,8 @@ public class SqlServerSchemaIT {
                         assertEquals(expectedChanges, scalar(connection, "SELECT COUNT(*) FROM dbo.DATABASECHANGELOG"));
                         assertEquals(2, scalar(connection, "SELECT COUNT(*) FROM sys.indexes WHERE object_id="
                                 + "OBJECT_ID('dbo.IDENTITY_PROVIDER_SETUP_LINK') AND is_unique=1 AND has_filter=1"));
+                        assertEquals(2, scalar(connection, "SELECT COUNT(*) FROM sys.indexes WHERE object_id="
+                                + "OBJECT_ID('dbo.IDENTITY_PROVIDER_SETUP_LINK') AND name IN ('IDX_SETUP_DUE_EXPIRY','IDX_SETUP_DUE_ACTIVATION')"));
                         exerciseLifecycle(connection, schema);
                         exerciseProfileUnicode(connection);
                         // A second startup is idempotent on the fresh schema.

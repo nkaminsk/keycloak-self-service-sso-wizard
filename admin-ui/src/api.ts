@@ -158,9 +158,10 @@ export class AdminApi {
     );
   }
 
-  listOrganizations(first = 0, max = 100, search?: string): Promise<OrganizationSummary[]> {
+  listOrganizations(first = 0, max = 100, search?: string, after?: string): Promise<OrganizationSummary[]> {
     const params = new URLSearchParams({ first: String(first), max: String(max) });
     if (search) params.set("search", search);
+    if (after) params.set("after", after);
     return authedFetch<OrganizationSummary[]>(
       this.#keycloak,
       `${this.#linksUrl}/organizations?${params}`,
@@ -184,16 +185,25 @@ export class AdminApi {
     organizationId?: string,
     first = 0,
     max = 100,
+    search?: string,
+    after?: string,
   ): Promise<IdentityProviderTargetSummary[]> {
     const params = new URLSearchParams();
     if (organizationId) params.set("organizationId", organizationId);
     params.set("first", String(first));
     params.set("max", String(max));
+    if (search) params.set("search", search);
+    if (after) params.set("after", after);
     return authedFetch<IdentityProviderTargetSummary[]>(
       this.#keycloak,
       `${this.#linksUrl}/targets?${params}`,
       { method: "GET" },
     );
+  }
+
+  getTarget(id: string, organizationId?: string): Promise<IdentityProviderTargetSummary> {
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : "";
+    return this.request(`/targets/${encodeURIComponent(id)}${query}`);
   }
 
   inspectTarget(id: string, organizationId?: string): Promise<TargetInspection> {
@@ -210,9 +220,11 @@ export class AdminApi {
     }, method === "DELETE" || method === "PUT" && path === "/profiles/settings");
   }
 
-  listProfiles(organizationId?: string, includeDisabled = false, first = 0, max = 100): Promise<ProfileSummary[]> {
+  listProfiles(organizationId?: string, includeDisabled = false, first = 0, max = 100, search?: string, after?: string): Promise<ProfileSummary[]> {
     const params = new URLSearchParams({ first: String(first), max: String(max) });
     if (organizationId) params.set("organizationId", organizationId);
+    if (search) params.set("search", search);
+    if (after) params.set("after", after);
     if (includeDisabled) params.set("includeDisabled", "true");
     return this.request(`/profiles?${params}`);
   }

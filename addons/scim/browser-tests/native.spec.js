@@ -162,6 +162,141 @@ test('native role-bearing default group returns an actionable create conflict', 
  expect((await scim(f, row, secret, '/Users', { method: 'POST', data: body })).status).toBe(201);
 });
 
+test('native directory pages use exact identifiers and honor roles from another organization', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.mode === 'core', 'Add-on intentionally absent');
+ const row = await activate(f, await connection(f));
+ const { secret } = await credential(f, row);
+ const find = (collection, filter, startIndex = 1) => scim(f, row, secret,
+  `/${collection}?${new URLSearchParams({ filter, startIndex, count: 1 })}`);
+ const byExternal = new Map();
+ for (const externalId of ['Northstar', 'northstar', 'Northstar ']) {
+  const body = { ...userBody(`reader-${randomUUID()}`), externalId };
+  const result = await scim(f, row, secret, '/Users', { method: 'POST', data: body });
+  expect(result.status, JSON.stringify({ externalId, result: result.body })).toBe(201);
+  byExternal.set(externalId, result.body);
+ }
+ for (const [externalId, user] of byExternal) {
+  const found = await find('Users', `externalId eq ${JSON.stringify(externalId)}`);
+  expect(found.body).toMatchObject({ totalResults: 1, Resources: [{ id: user.id }] });
+ }
+ const user = byExternal.get('Northstar');
+ expect((await find('Users', `id eq "${user.id.toUpperCase()}"`)).body.totalResults).toBe(0);
+ expect((await find('Users', `id eq "${user.id} "`)).body.totalResults).toBe(0);
+ expect((await scim(f, row, secret, `/Users/${user.id.toUpperCase()}`)).status).toBe(404);
+ const team = await scim(f, row, secret, '/Groups', { method: 'POST', data: {
+  schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'Directory readers',
+  members: [{ value: user.id }],
+ } });
+ expect(team.status).toBe(201);
+ const local = await nativeUser(f, user.userName);
+ const other = `${nativeBase(f)}/organizations/${f.other.id}`;
+ await f.call(`${other}/members`, { method: 'POST', status: 201, data: local.id });
+ await f.call(`${other}/groups`, { method: 'POST', status: 201, data: { name: 'Document coordinators' } });
+ const [foreign] = await f.call(`${other}/groups`);
+ await f.call(`${other}/groups/${foreign.id}/members/${local.id}`, { method: 'PUT', status: 204 });
+ expect((await scim(f, row, secret, `/Users/${user.id}`)).status).toBe(200);
+ const role = await f.call(`${nativeBase(f)}/roles/offline_access`);
+ await stack.sql(`INSERT INTO GROUP_ROLE_MAPPING (GROUP_ID, ROLE_ID) VALUES (${literal(foreign.id)},${literal(role.id)})`);
+ await f.call(`${nativeBase(f)}/clear-realm-cache`, { method: 'POST', status: 204 });
+ await f.call(`${nativeBase(f)}/clear-user-cache`, { method: 'POST', status: 204 });
+ async function hidden() {
+  for (const [collection, id] of [['Users', user.id], ['Groups', team.body.id]]) {
+   expect((await scim(f, row, secret, `/${collection}/${id}`)).status).toBe(404);
+   const page = await find(collection, `id eq "${id}"`);
+   expect(page.status).toBe(200);
+   expect(page.body).toMatchObject({ totalResults: 0, Resources: [] });
+  }
+ }
+ await hidden();
+ if (stack.database === 'mysql') {
+  // A tree deeper than the MySQL translator supports forces a stock cached-model fallback.
+  let parent = foreign.id;
+  for (let depth = 0; depth < 9; depth++) {
+   const child = randomUUID();
+   await stack.sql(`INSERT INTO KEYCLOAK_GROUP (ID,NAME,REALM_ID,PARENT_GROUP,TYPE,ORG_ID)
+    SELECT ${literal(child)},'Subgroup',REALM_ID,ID,TYPE,ORG_ID FROM KEYCLOAK_GROUP WHERE ID=${literal(parent)}`);
+   parent = child;
+  }
+  await hidden();
+  const visible = byExternal.get('northstar');
+  expect((await find('Users', `id eq "${visible.id}"`)).body)
+   .toMatchObject({ totalResults: 1, Resources: [{ id: visible.id }] });
+ }
+});
+
+test('native directory pages keep count and projected members consistent during administrator edits', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.database !== 'postgres' || stack.mode === 'core', 'PostgreSQL READ COMMITTED fixture');
+ const row = await activate(f, await connection(f));
+ const { secret } = await credential(f, row);
+ const user = await createUser(f, row, secret);
+ const group = await scim(f, row, secret, '/Groups', { method: 'POST', data: {
+  schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'Partner onboarding',
+  members: [{ value: user.result.body.id }],
+ } });
+ expect(group.status).toBe(201);
+ const native = literal(user.native.id);
+ // Each commit changes the user's directory visibility and that of the group that projects them.
+ const churn = stack.sql(`DO $$ BEGIN FOR i IN 1..80 LOOP
+  UPDATE USER_ENTITY SET FEDERATION_LINK=CASE WHEN i%2=0 THEN NULL ELSE 'fixture-directory' END WHERE ID=${native};
+  COMMIT; PERFORM pg_sleep(0.04);
+ END LOOP; END $$;`);
+ const observed = new Set();
+ try {
+  for (let i = 0; i < 20; i++) {
+   for (const [collection, id] of [['Users',user.result.body.id],['Groups',group.body.id]]) {
+    const filter = `id eq "${id}"`;
+    const response = await scim(f, row, secret, `/${collection}?${new URLSearchParams({ filter, count: 1 })}`);
+    expect(response.status).toBe(200);
+    const page = response.body;
+    expect(page.Resources.length).toBe(page.totalResults);
+    if (page.totalResults) {
+     expect(page.Resources[0].id).toBe(id);
+     if (collection === 'Groups') expect(page.Resources[0].members.map(member => member.value)).toEqual([user.result.body.id]);
+    }
+    observed.add(page.totalResults);
+   }
+  }
+ } finally { await churn; }
+ expect([...observed].sort()).toEqual([0,1]);
+});
+
+test('native directory pages allow another connection to write while a reader holds its lifecycle fence', { tag: '@server' }, async ({ f, stack }) => {
+ test.skip(stack.database !== 'postgres' || stack.mode === 'core', 'PostgreSQL lock observation fixture');
+ const first = await activate(f, await connection(f));
+ const second = await activate(f, await connection(f));
+ const a = await credential(f, first);
+ const b = await credential(f, second);
+ const user = await createUser(f, first, a.secret);
+ const name = literal(`read-fence-${randomUUID()}`);
+ const blocker = stack.sql(`SET application_name=${name}; BEGIN; SELECT id FROM USER_ENTITY
+  WHERE id=${literal(user.native.id)} FOR UPDATE; SELECT pg_sleep(30); ROLLBACK`).catch(error => {
+  if (!String(error.stderr).includes('canceling statement due to user request')) throw error;
+ });
+ let paused;
+ try {
+  await expect.poll(() => stack.sql(`SELECT count(*) FROM pg_stat_activity WHERE application_name=${name} AND wait_event='PgSleep'`)).toBe('1');
+  paused = scim(f, first, a.secret, `/Users/${user.result.body.id}`);
+  const blocked = () => stack.sql(`SELECT count(*) FROM pg_stat_activity reader,pg_stat_activity holder
+    WHERE holder.application_name=${name} AND holder.pid=ANY(pg_blocking_pids(reader.pid))`);
+  await expect.poll(blocked).toBe('1');
+  for (const [table,id] of [['ORG',f.org.id],['IDP_PROVISION_CONNECTION',first.id]]) {
+   await expect(stack.sql(`SELECT id FROM ${table} WHERE id=${literal(id)} FOR UPDATE NOWAIT`))
+    .rejects.toThrow(/could not obtain lock/);
+  }
+  const [read, write] = await Promise.all([
+   scim(f, first, a.secret, '/Users?count=0'),
+   scim(f, second, b.secret, '/Users', { method: 'POST', data: userBody(`coordinator-${randomUUID()}`) }),
+  ]);
+  expect(read.status).toBe(200);
+  expect(write.status).toBe(201);
+  expect(await blocked()).toBe('1');
+ } finally {
+  await stack.sql(`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name=${name}`);
+  await blocker;
+  if (paused) expect((await paused).status).toBe(200);
+ }
+});
+
 test('native directory pages more than a thousand visible users and populated groups', { tag: '@server' }, async ({ f, stack }) => {
  test.skip(stack.mode === 'core', 'Add-on intentionally absent');
  const row = await activate(f, await connection(f)); const { secret } = await credential(f, row);

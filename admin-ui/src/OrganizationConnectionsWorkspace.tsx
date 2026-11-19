@@ -34,7 +34,9 @@ export function OrganizationConnectionsWorkspace({
 }) {
   const [selected, setSelected] = useState<OrganizationSummary>();
   const [realmOnly, setRealmOnly] = useState(!organizationsEnabled && canBrowseRealm);
-  const [orgPage, setOrgPage] = useState(0);
+  const [orgAnchors, setOrgAnchors] = useState<string[]>([]);
+  const orgPage = orgAnchors.length;
+  const after = orgAnchors.at(-1);
   const [connectionPage, setConnectionPage] = useState(0);
   const [orgInput, setOrgInput] = useState("");
   const [orgSearch, setOrgSearch] = useState("");
@@ -76,8 +78,7 @@ export function OrganizationConnectionsWorkspace({
   useEffect(() => {
     if (browsingConnections || !organizationsEnabled) return;
     let active = true;
-    api
-      .listOrganizations(orgPage * PAGE_SIZE, PAGE_SIZE, orgSearch)
+    (after ? api.listOrganizations(0, PAGE_SIZE, orgSearch, after) : api.listOrganizations(0, PAGE_SIZE, orgSearch))
       .then((items) => {
         if (active) setOrgResult({ api, context: orgContext, items });
       })
@@ -93,7 +94,7 @@ export function OrganizationConnectionsWorkspace({
     return () => {
       active = false;
     };
-  }, [api, browsingConnections, organizationsEnabled, orgPage, orgSearch, orgContext]);
+  }, [api, browsingConnections, organizationsEnabled, after, orgSearch, orgContext]);
   useEffect(() => {
     if (!browsingConnections) return;
     let active = true;
@@ -346,7 +347,7 @@ export function OrganizationConnectionsWorkspace({
             className="sso-actions sso-bottom"
             onSubmit={(event) => {
               event.preventDefault();
-              setOrgPage(0);
+              setOrgAnchors([]);
               setOrgSearch(orgInput.trim());
             }}
           >
@@ -410,7 +411,7 @@ export function OrganizationConnectionsWorkspace({
                 variant="secondary"
                 isDisabled={orgPage === 0}
                 aria-label="Previous organizations"
-                onClick={() => setOrgPage((value) => value - 1)}
+                onClick={() => setOrgAnchors(value => value.slice(0, -1))}
               >
                 Previous
               </Button>{" "}
@@ -418,7 +419,7 @@ export function OrganizationConnectionsWorkspace({
                 variant="secondary"
                 isDisabled={currentOrgs.items.length < PAGE_SIZE}
                 aria-label="Next organizations"
-                onClick={() => setOrgPage((value) => value + 1)}
+                onClick={() => setOrgAnchors(value => [...value, currentOrgs.items[currentOrgs.items.length - 1].id])}
               >
                 Next
               </Button>

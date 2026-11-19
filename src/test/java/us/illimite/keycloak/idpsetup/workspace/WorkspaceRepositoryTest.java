@@ -176,6 +176,33 @@ public class WorkspaceRepositoryTest {
             var items = service.listOrganizations(new us.illimite.keycloak.idpsetup.security.SetupLinkActor("issuer", true, org -> false),
                     "Customer", 40, 20);
             assertEquals(20, items.size()); assertEquals("Customer 40", items.get(0).name());
+            var owner = new us.illimite.keycloak.idpsetup.security.SetupLinkActor("owner", true, org -> false);
+            assertTrue(service.listOrganizations(owner, "Customer", 0, 0).isEmpty());
+        }
+    }
+
+    @Test
+    public void reusedProviderIdsCannotExposeRetainedForeignDirectories() {
+        try (var db = new Database()) {
+            db.realm("a", "alpha"); db.realm("b", "beta");
+            db.connection("reused", "a", "customer", "oidc", true, Map.of());
+            db.connection("other", "a", "other", "saml", true, Map.of());
+            db.provisioning("foreign", "b", "reused", "ACTIVE", 9999);
+            db.credential("foreign-token", "foreign", 9999, false);
+            db.provisioning("historical", "a", "reused", "DISABLED", 100);
+            db.provisioning("latest", "a", "reused", "DISABLED", 101);
+            db.em.createNativeQuery("insert into IDP_PROVISION_CONNECTION (ID,REALM_ID,ORG_ID,CLIENT_BINDING_HASH,"
+                    + "SCOPES,STATE,TARGET_IDP_ID,EXTERNAL_IS_SUBJECT,STATE_CHANGED_AT,CHECKED_AT,VERSION)"
+                    + " select concat('old-',x),'a','org',concat('old-binding-',x),'get:users','DISABLED','reused',false,1,0,0"
+                    + " from system_range(1,10001)").executeUpdate();
+            db.provisioning("also-old", "a", "other", "DISABLED", 9999);
+            db.provisioning("current", "a", "other", "ACTIVE", 99);
+            db.credential("local-token", "latest", 200, false);
+            db.flush();
+            var page = db.provisioningRepository().connections(new WorkspaceModels.Scope(Set.of("a")), "a", null, false, null, 0, 20);
+            assertEquals("latest", page.items().get(0).connection().provisioningConnectionId());
+            assertEquals(Long.valueOf(200), page.items().get(0).connection().provisioningTokenExpiresAt());
+            assertEquals("current", page.items().get(1).connection().provisioningConnectionId());
         }
     }
 
@@ -320,6 +347,7 @@ public class WorkspaceRepositoryTest {
         public String name;
         public String alias;
         public String realmId;
+        public boolean enabled = true;
     }
     @Entity(name = "OrganizationIdentityProviderEntity") @Table(name = "ORG_IDP")
     public static class ConnectionOrganizationRow {

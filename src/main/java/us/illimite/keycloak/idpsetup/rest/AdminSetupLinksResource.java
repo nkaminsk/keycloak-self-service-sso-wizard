@@ -154,11 +154,14 @@ public class AdminSetupLinksResource {
     public Response organizations(
             @QueryParam("first") Integer first,
             @QueryParam("max") Integer max,
-            @QueryParam("search") String search) {
+            @QueryParam("search") String search, @QueryParam("after") String after) {
         return handle(() -> Response.ok(new IdentityProviderSetupService(session)
-                .listOrganizations(actorForManage(), search, first, max)).build());
+                .listOrganizations(actorForManage(), search, first, max, after)).build());
     }
 
+    public Response organizations(Integer first, Integer max, String search) {
+        return organizations(first, max, search, null);
+    }
     public Response organizations(Integer first, Integer max) {
         return organizations(first, max, null);
     }
@@ -210,11 +213,12 @@ public class AdminSetupLinksResource {
     @Path("targets")
     @Produces(MediaType.APPLICATION_JSON)
     public Response targets(
+            @QueryParam("search") String search, @QueryParam("after") String after,
             @QueryParam("organizationId") String organizationId,
             @QueryParam("first") Integer first,
             @QueryParam("max") Integer max) {
         return handle(() -> Response.ok(new IdentityProviderSetupService(session)
-                .listTargets(actorForManage(), organizationId, first, max)).build());
+                .listTargets(actorForManage(), organizationId, search, first, max, after)).build());
     }
 
     @DELETE
@@ -227,6 +231,12 @@ public class AdminSetupLinksResource {
                     .success();
             return Response.noContent().build();
         });
+    }
+
+    @GET @Path("targets/{id}") @Produces(MediaType.APPLICATION_JSON)
+    public Response target(@PathParam("id") String id, @QueryParam("organizationId") String organizationId) {
+        return handle(() -> Response.ok(new IdentityProviderSetupService(session)
+                .target(actorForManage(), organizationId, id)).build());
     }
 
     @GET

@@ -40,7 +40,7 @@ public class ScopedScimJpaQueryTest {
         var nativeUsers=proxy(UserProvider.class,(name,args)->{if(!name.equals("getUserById"))return null;UserEntity entity=users.get(args[1]);if(entity==null)return null;return proxy(UserModel.class,(n,a)->switch(n){case "getId"->entity.getId();case "getUsername"->entity.getUsername();case "getEmail"->entity.getEmail();case "getFirstName"->entity.getFirstName();case "getLastName"->entity.getLastName();default->null;});});
         var jpa=proxy(JpaConnectionProvider.class,(n,a)->n.equals("getEntityManager")?em:null);
         session=proxy(KeycloakSession.class,(name,args)->switch(name){case "getContext"->context;case "getProvider"->args[0]==org.keycloak.organization.OrganizationProvider.class?organizations:jpa;case "users"->nativeUsers;case "getKeycloakSessionFactory"->proxy(KeycloakSessionFactory.class,(n,a)->n.equals("getProviderFactoriesStream")?java.util.stream.Stream.empty():n.equals("getProviderFactory")?(a[0]==org.keycloak.organization.OrganizationProvider.class?new org.keycloak.organization.jpa.JpaOrganizationProviderFactory():new us.illimite.keycloak.scim.maintenance.ScimMaintenanceFactory()):null);default->null;});
-        var access=proxy(ProvisioningNativeAccess.class,(name,args)->{if(name.equals("bindingPresent"))return true;if(name.equals("lockUser")){var user=users.get(args[1]);return new ProvisioningNativeAccess.UserState(user.isEnabled(),true,false,false,Set.of("org"),Set.of());}return null;});
+        var access=proxy(ProvisioningNativeAccess.class,(name,args)->{if(name.equals("bindingPresent"))return true;if(name.equals("lockUser")||name.equals("lockBoundUser")){var user=users.get(args[1]);return new ProvisioningNativeAccess.UserState(user.isEnabled(),true,false,false,Set.of("org"),Set.of());}return null;});
         var store=new JpaProvisioningStore(em);var backend=new KeycloakScopedScimBackend(session,scope,store,new ProvisioningService(store,access),access);provider=new ScopedScimProvider<>(session,User.class,backend);
         row("a","Exact",true,true,"connection","alice");row("b","exact",false,true,"connection","bob");row("c","admin-disabled",true,false,"connection","charlie");row("foreign","foreign",true,true,"other","alice-foreign");em.flush();
     }
@@ -58,7 +58,7 @@ public class ScopedScimJpaQueryTest {
             case "bindingPresent"->true;
             case "create"->user.getId();
             case "userProfile"->new ProvisioningService.UserProfile(user.getUsername(),null,null,null);
-            case "lockUser"->new ProvisioningNativeAccess.UserState(true,true,false,false,Set.of("org"),Set.of());
+            case "lockUser","lockBoundUser"->new ProvisioningNativeAccess.UserState(true,true,false,false,Set.of("org"),Set.of());
             default->null;
         });
         var store=new JpaProvisioningStore(em);
@@ -184,6 +184,20 @@ public class ScopedScimJpaQueryTest {
         join("foreign","team");
         var all=SearchOptions.builder().withCount(0).build();
         assertThrows(org.keycloak.scim.protocol.ForbiddenException.class,()->groups.count(all,0));
+    }
+
+    @Test public void groupSummarySurvivesAnEmptySliceAndRejectsAnInvalidMemberBeyondThePage() {
+        group("one","root");
+        var groups=groups();
+        var past=SearchOptions.builder().withCount(1).withStartIndex(2).build();
+        assertEquals(0,groups.getAll(past).count());
+        assertEquals(Long.valueOf(1),groups.count(past,0));
+        var countOnly=SearchOptions.builder().withCount(0).build();
+        assertEquals(0,groups.getAll(countOnly).count());
+        assertEquals(Long.valueOf(1),groups.count(countOnly,0));
+        join("foreign","one");
+        assertThrows(org.keycloak.scim.protocol.ForbiddenException.class,
+                ()->groups.count(SearchOptions.builder().withCount(0).build(),0));
     }
 
     @Test public void modelBasedSearchHandlesReplacementOrganizationFactoryWithBuiltinId() {

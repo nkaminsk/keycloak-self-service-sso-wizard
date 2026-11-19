@@ -50,6 +50,19 @@ SAML certificate changes require a provider that verifies signatures against its
 
 Treat an update invitation as administrator access to that connection: whoever completes it chooses the credential that every user already linked to the connection signs in with. Update links therefore never accept an untested-risk acknowledgement, and issuing one (or adding organizations through `POST .../connections/{id}/organizations`) requires native `manage-identity-providers` unless the connection was created through a setup link (`kc.setup.delegated-updates=true`). Otherwise the request returns HTTP 403. `CREATE` returns HTTP 409 `unsafe_first_broker_login_flow` while the realm's default first broker login flow links existing accounts automatically.
 
+## Finding an existing connection
+
+To open an update for a known provider, send its immutable ID. The direct request and the picker both check that the caller can manage the target. Supply `organizationId` for an organization-scoped lookup. A platform administrator can omit it for realm-wide lookup.
+
+```http
+GET /admin/realms/northstar/idp-setup-links/targets/2e5c4699-5c03-49b1-baff-778ac7f99ebc?organizationId=org-id
+Authorization: Bearer <access-token>
+```
+
+An eligible target returns HTTP 200 with its ID, alias, display name, provider type, organization associations and provisioning status. An unavailable target in an authorized scope returns HTTP 404.
+
+Use `GET .../targets?organizationId=org-id&search=northstar&max=25` to search. The response is a JSON array. For the next page, pass the last result's `id` as `after` and keep the same scope and search. The organization and profile pickers also support `search`, `max` and `after` on `GET .../organizations` and `GET .../profiles`. A shared connection supports up to 50 distinct organizations across all updates.
+
 ## Optional settings
 
 ```json

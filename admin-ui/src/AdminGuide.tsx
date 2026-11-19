@@ -656,7 +656,7 @@ Content-Type: application/json
         </pre>
         <p>
           This adds associations directly; it does not issue a setup link or remove existing
-          associations. You need permission for every current and added organization. Native
+          associations. A connection supports up to 50 distinct organizations in total. You need permission for every current and added organization. Native
           Keycloak membership settings stay in control.
         </p>
         <h2>List active setup links</h2>
@@ -673,13 +673,17 @@ Content-Type: application/json
         <pre className="guide-code">
           <code>{`GET /organizations?search=northstar&first=0&max=20
 GET /connections?organizationId=<org-id>&first=0&max=50
-GET /profiles?organizationId=<org-id>&first=0&max=50`}</code>
+GET /targets?organizationId=<org-id>&search=northstar&max=20
+GET /targets/<provider-id>?organizationId=<org-id>
+GET /profiles?organizationId=<org-id>&search=northstar&max=20`}</code>
         </pre>
         <p>
-          Organizations return their <code>id</code>. Connections are in <code>items</code>; use
-          their <code>id</code> for updates. Profiles return <code>id</code> and
-          <code> revision</code> (the latest). Only authorized results are returned; follow
-          pagination to find later entries. Organization search matches names, aliases and IDs.
+          Organizations return their <code>id</code>. Connections appear in <code>items</code>.
+          Use a connection’s <code>id</code> with <code>/targets/&lt;provider-id&gt;</code> to check
+          whether you can update it in the selected scope. Profiles return <code>id</code> and the
+          latest <code>revision</code>. For the next organization, target or profile page, send the
+          last returned <code>id</code> as <code>after</code> with the same search and scope.
+          Leave <code>first</code> at zero when using <code>after</code>.
         </p>
         <details>
           <summary>Realm-approved custom fields</summary>

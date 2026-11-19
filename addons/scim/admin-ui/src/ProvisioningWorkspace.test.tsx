@@ -54,7 +54,7 @@ it("creates realm-wide connections only for a realm-wide identity provider", asy
   expect(createConnection.mock.calls[0][0]).toBeUndefined();
   expect(createConnection.mock.calls[0][1]).toMatchObject({ targetProviderInternalId: "p1" });
   expect(createConnection.mock.calls[0][1]).not.toHaveProperty("organizationId");
-  expect(api.listProviders).toHaveBeenCalledWith(undefined, 0, expect.any(Number));
+  expect(api.listProviders).toHaveBeenCalledWith(undefined, 0, 20, "");
 });
 
 it("can abandon a draft after issuing its discovery credential", async () => {

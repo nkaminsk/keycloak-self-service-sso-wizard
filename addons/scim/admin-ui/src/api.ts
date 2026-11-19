@@ -88,9 +88,9 @@ export class AdminApi {
  constructor(serverBaseUrl: string, realm: string, keycloak: Keycloak) { this.#base = `${serverBaseUrl}/admin/realms/${encodeURIComponent(realm)}/scim-provisioning`; this.#keycloak = keycloak; }
  private request<T>(path: string, method = "GET", body?: unknown): Promise<T> { return authedFetch<T>(this.#keycloak, this.#base + path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
  getAccess(): Promise<{ organizationsAvailable: boolean }> { return this.request("/access"); }
- listOrganizations(first = 0, max = 100): Promise<OrganizationSummary[]> { return this.request(`/organizations?first=${first}&max=${max}`); }
+ listOrganizations(first = 0, max = 100, search = ""): Promise<OrganizationSummary[]> { return this.request(`/organizations?first=${first}&max=${max}${search ? `&search=${encodeURIComponent(search)}` : ""}`); }
  /** An undefined organization addresses the realm's realm-wide connections. */
- listProviders(org: string | undefined, first = 0, max = 100): Promise<IdentityProviderTargetSummary[]> { return this.request(`${this.provisionPath(org)}/providers?first=${first}&max=${max}`); }
+ listProviders(org: string | undefined, first = 0, max = 100, search = ""): Promise<IdentityProviderTargetSummary[]> { return this.request(`${this.provisionPath(org)}/providers?first=${first}&max=${max}${search ? `&search=${encodeURIComponent(search)}` : ""}`); }
   private provisionPath(org: string | undefined): string { return org === undefined ? "/realm" : `/organizations/${encodeURIComponent(org)}`; }
   listConnections(org: string | undefined, first = 0, max = 100): Promise<ProvisioningConnection[]> { return this.request(`${this.provisionPath(org)}/connections?first=${first}&max=${max}`); }
   createConnection(org: string | undefined, body: { organizationId?: string; clientInternalId?: string; targetProviderInternalId?: string; externalIdIsBrokerSubject: boolean; usersAllowed: boolean; groupsAllowed: boolean }): Promise<ProvisioningConnection> {

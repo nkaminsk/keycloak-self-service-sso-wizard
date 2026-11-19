@@ -46,8 +46,12 @@ public final class OidcConfigurationPolicy implements ProtocolConfigurationPolic
         }
 
         Map<String, String> config = new LinkedHashMap<>();
-        config.put("issuer", endpoint(reconcile(request.getIssuer(),
-                discovery == null ? null : discovery.issuer(), "issuer")));
+        String issuer = reconcile(request.getIssuer(), discovery == null ? null : discovery.issuer(), "issuer");
+        // The broker compares iss literally and treats a literal comma as a list separator.
+        if (networkPolicy.validateHttpsEndpoint(issuer).uri().getRawQuery() != null || issuer.contains(",")) {
+            throw ProtocolValidationException.invalid("issuer");
+        }
+        config.put("issuer", issuer);
         config.put("authorizationUrl", endpoint(reconcile(request.getAuthorizationUrl(),
                 discovery == null ? null : discovery.authorizationUrl(), "authorizationUrl")));
         config.put("tokenUrl", endpoint(reconcile(request.getTokenUrl(),

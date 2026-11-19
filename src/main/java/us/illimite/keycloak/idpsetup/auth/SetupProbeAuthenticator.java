@@ -32,10 +32,6 @@ import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticato
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.broker.oidc.mappers.AbstractClaimMapper;
-import org.keycloak.broker.oidc.OIDCIdentityProvider;
-import org.keycloak.representations.JsonWebToken;
-import org.keycloak.utils.JsonUtils;
-import org.keycloak.util.JsonSerialization;
 import org.keycloak.broker.saml.SAMLIdentityProviderConfig;
 import org.keycloak.broker.saml.SAMLEndpoint;
 import org.keycloak.dom.saml.v2.assertion.AssertionType;
@@ -231,7 +227,6 @@ public class SetupProbeAuthenticator implements Authenticator {
                 if (selection.source().kind() != SetupPolicy.SourceKind.OIDC_CLAIM) continue;
                 String path = MappingSourceNames.nativeOidcClaim(selection.source().name());
                 Object value = AbstractClaimMapper.getClaimValue(brokerContext, path);
-                if (value == null) value = standardVerifiedIdClaim(brokerContext, path);
                 if (value != null) claims.put(selection.source().name(), value);
             }
             return RequiredClaimEvaluator.evaluate(selections, claims, null);
@@ -245,17 +240,6 @@ public class SetupProbeAuthenticator implements Authenticator {
                     attribute.getFriendlyName(), attribute.getAttributeValue()));
         }));
         return RequiredClaimEvaluator.evaluate(selections, null, attributes);
-    }
-
-    private static Object standardVerifiedIdClaim(BrokeredIdentityContext brokerContext, String claim) {
-        Object token = brokerContext.getContextData().get(OIDCIdentityProvider.VALIDATED_ID_TOKEN);
-        if (!(token instanceof JsonWebToken verified)) return null;
-        Object current = JsonSerialization.mapper.convertValue(verified, Map.class);
-        for (String part : JsonUtils.splitClaimPath(claim)) {
-            if (!(current instanceof Map<?, ?> values)) return null;
-            current = values.get(part);
-        }
-        return current;
     }
 
     /** Match Keycloak's identity source, rejecting ambiguous values rather than accepting its first match. */

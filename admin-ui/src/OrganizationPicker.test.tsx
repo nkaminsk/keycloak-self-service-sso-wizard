@@ -48,9 +48,11 @@ it("searches a large directory remotely and keeps selected names removable betwe
   const directory = Array.from({ length: 5000 }, (_, index) => ({
     id: `org-${index}`, name: `Organization ${index}`, alias: `customer-${index}`, domains: [],
   }));
-  const listOrganizations = vi.fn(async (first: number, max: number, search: string) =>
-    directory.filter((org) => `${org.name} ${org.alias}`.includes(search)).slice(first, first + max),
-  );
+  const listOrganizations = vi.fn(async (first: number, max: number, search: string, after?: string) => {
+    const matches = directory.filter(org => `${org.name} ${org.alias}`.includes(search));
+    const start = after ? matches.findIndex(org => org.id === after) + 1 : first;
+    return matches.slice(start, start + max);
+  });
   const api = { listOrganizations } as unknown as AdminApi;
   function Harness() {
     const [ids, setIds] = useState<string[]>([]);

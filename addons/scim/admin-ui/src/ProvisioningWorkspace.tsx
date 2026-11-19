@@ -4,7 +4,7 @@ import { ContextHelp } from "./ContextHelp";
 import { Alert, Button, Modal, ModalVariant, Title } from "@patternfly/react-core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeAdminError, type AdminApi } from "./api";
-import { loadAllPages } from "./pagination";
+import { CatalogueControls, PAGE_SIZE, useCataloguePage } from "../../../../shared-ui/CataloguePage";
 import type { IdentityProviderTargetSummary, ProvisioningConnection, ProvisioningCredential, RevealedCredential } from "./types";
 
 const expiryEpoch = (days: number) => Math.floor(Date.now() / 1000) + Math.round(days * 86400);
@@ -22,7 +22,12 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
   const [credentialLoadingFor, setCredentialLoadingFor] = useState<string>();
   const [revealed, setRevealed] = useState<RevealedCredential>();
   const [clientId, setClientId] = useState("");
-  const [providerId, setProviderId] = useState("");
+  const providerPage = useCataloguePage();
+  const connectionPage = useCataloguePage();
+  const [chosenProvider, setChosenProvider] = useState<IdentityProviderTargetSummary>();
+  const providerId = chosenProvider?.id ?? "";
+  const providerOptions = chosenProvider && !providers.some(row => row.id === providerId)
+    ? [chosenProvider, ...providers] : providers;
   const [brokerSubject, setBrokerSubject] = useState(false);
   const [users, setUsers] = useState(true);
   const [groups, setGroups] = useState(false);
@@ -30,6 +35,14 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setProviders([]);
+    api.listProviders(organizationId, providerPage.index * PAGE_SIZE, PAGE_SIZE, providerPage.search)
+      .then(rows => { if (current) setProviders(rows); })
+      .catch(reason => { if (current) setError(safeAdminError(reason, "Could not load identity providers.")); });
+    return () => { current = false; };
+  }, [api, organizationId, providerPage.index, providerPage.search]);
   const creationValidation = useOwnerValidation({
     "provisioning-client": clientId.trim().length > 36 ? "Native client internal ID must contain at most 36 characters." : undefined,
     "provisioning-provider": realmWide && !providerId ? "Select the realm-wide identity provider this connection belongs to."
@@ -56,13 +69,9 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
   const load = useCallback(async () => {
     const version = ++request.current;
     try {
-      const [rows, targets] = await Promise.all([
-        loadAllPages((first, max) => api.listConnections(organizationId, first, max), () => version === request.current),
-        loadAllPages((first, max) => api.listProviders(organizationId, first, max), () => version === request.current),
-      ]);
+      const rows = await api.listConnections(organizationId, connectionPage.index * PAGE_SIZE, PAGE_SIZE);
       if (version !== request.current) return;
       setConnections(rows);
-      setProviders(targets);
       setSelected(current => rows.find(row => row.id === current?.id));
       if (selectedConnection.current && !rows.some(row => row.id === selectedConnection.current)) {
         selectedConnection.current = undefined;
@@ -71,7 +80,7 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
         setCredentialLoadingFor(undefined);
       }
     } catch (reason) { if (version === request.current) setError(safeAdminError(reason, "Could not load provisioning connections.")); }
-  }, [api, organizationId]);
+  }, [api, organizationId, connectionPage.index]);
   useEffect(() => { void load(); const activeRequest = request; return () => { activeRequest.current++; }; }, [load]);
   const action = async (work: () => Promise<unknown>, message: string) => {
     const version = request.current;
@@ -154,7 +163,8 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
     <details className="sso-top"><summary>Create provisioning connection</summary><OwnerErrorSummary validation={creationValidation} /><p>Allow only the resource types this external system needs. You can issue a discovery credential before activating writes.</p><fieldset><legend>Connection scope</legend>
       <label className="sso-field">Native service-account client ID (internal; optional for a static connection)<input {...creationValidation.props("provisioning-client", "provisioning-client-hint")} className="sso-input" placeholder="123e4567-e89b-42d3-a456-426614174000" value={clientId} onChange={event => setClientId(event.target.value)} /></label>
       <OwnerFieldError id="provisioning-client" errors={creationValidation.errors} /><p id="provisioning-client-hint" className="sso-field-hint">For OAuth client credentials, enter the native client's internal ID (at most 36 characters), not its display name. It must be enabled, confidential and have an enabled service account with no realm-management roles. Leave empty for a static secret.</p>
-      <label className="sso-field">{realmWide ? "Realm-wide identity provider (required)" : "Existing organization identity provider (optional)"}<select {...creationValidation.props("provisioning-provider")} className="sso-input" value={providerId} onChange={event => setProviderId(event.target.value)}><option value="">{realmWide ? "Select an identity provider" : "None (static connection)"}</option>{providers.map(provider => <option key={provider.id} value={provider.id}>{provider.displayName || provider.alias}</option>)}</select></label><OwnerFieldError id="provisioning-provider" errors={creationValidation.errors} />
+      <label className="sso-field">{realmWide ? "Realm-wide identity provider (required)" : "Existing organization identity provider (optional)"}<select {...creationValidation.props("provisioning-provider")} className="sso-input" value={providerId} onChange={event => setChosenProvider(providerOptions.find(row => row.id === event.target.value))}><option value="">{realmWide ? "Select an identity provider" : "None (static connection)"}</option>{providerOptions.map(provider => <option key={provider.id} value={provider.id}>{provider.displayName || provider.alias}</option>)}</select></label><OwnerFieldError id="provisioning-provider" errors={creationValidation.errors} />
+      <CatalogueControls page={providerPage} rows={providers} label="identity providers" disabled={busy || !!revealed} />
       <label className="sso-field"><input type="checkbox" checked={brokerSubject} onChange={event => setBrokerSubject(event.target.checked)} /> External ID is the broker subject</label><p>Enable this only when SCIM externalId matches the selected identity provider’s stable user identifier.</p>
       <label className="sso-field"><input {...creationValidation.props("provisioning-resources", "provisioning-resources-hint")} type="checkbox" checked={users} onChange={event => setUsers(event.target.checked)} /> Users</label>
       <label className="sso-field"><input type="checkbox" checked={groups} onChange={event => setGroups(event.target.checked)} /> Groups</label>
@@ -170,6 +180,7 @@ export function ProvisioningWorkspace({ api, organizationId, organizationName, e
         {["DRAFT", "ACTIVE", "RECOVERY_REQUIRED", "DISABLING"].includes(connection.state) &&
           <Button variant="secondary" onClick={() => connection.state === "DISABLING" ? disable(connection) : setRetiring(connection)} isDisabled={busy}>{connection.state === "RECOVERY_REQUIRED" ? "Disable / reconcile" : connection.state === "DISABLING" ? "Resume disable" : "Disable"}</Button>}
       </div>)}
+      <CatalogueControls page={connectionPage} rows={connections} label="provisioning connections" disabled={busy || !!revealed} searchable={false} />
       {!connections.length && <p>No provisioning connections.</p>}
     </div>
     {selected && <div className="sso-top"><Title headingLevel="h3" size="lg">Credentials for {selected.id}</Title>

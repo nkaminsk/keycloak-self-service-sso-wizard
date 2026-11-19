@@ -7,7 +7,8 @@ import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeAdminError, type AdminApi } from "./api";
 import { blankPolicy, newCustomMapping, policyFieldErrors } from "./profilePolicy";
-import { loadAllPages } from "./pagination";
+import { CatalogueControls } from "../../shared-ui/CataloguePage";
+import { useOwnerProfilePage } from "./ownerProfilePage";
 import {
   MAINTENANCE_CAPABILITIES,
   type MaintenanceCapability,
@@ -58,7 +59,6 @@ export function ProfileWorkspace(props: ProfileWorkspaceProps) {
   return <ProfileWorkspaceForm key={workspaceScopes.get(props.api)} {...props} />;
 }
 function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
-  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [settings, setSettings] = useState<ProfileSettings>();
   const [draft, setDraft] = useState<ProfileView | "new">();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -72,10 +72,10 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
   const [discoveryError, setDiscoveryError] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [profilesLoading, setProfilesLoading] = useState(true);
+  const directory = useOwnerProfilePage(api, settings?.defaultProfileId);
+  const { rows: profiles, setRows: setProfiles, loading: profilesLoading, pinned: configuredDefault } = directory;
   const instanceScope = api.profileScope === "INSTANCE";
   const readOnly = !!draft && draft !== "new" && draft.scope === "INSTANCE" && !instanceScope;
-  const configuredDefault = profiles.find((profile) => profile.id === settings?.defaultProfileId);
   const staleDefault =
     !!settings?.defaultProfileId &&
     (configuredDefault
@@ -141,24 +141,14 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
   const lifetime = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++discoveryRequest.current;
-    setProfilesLoading(true);
     setDiscoveryError(undefined);
     try {
-      const [list, ownerSettings] = await Promise.all([
-        loadAllPages(
-          (first, max) => api.listProfiles(undefined, true, first, max),
-          () => version === discoveryRequest.current,
-        ),
-        api.getProfileSettings(),
-      ]);
+      const ownerSettings = await api.getProfileSettings();
       if (version !== discoveryRequest.current) return;
-      setProfiles(list);
       setSettings(ownerSettings);
     } catch (reason) {
       if (version === discoveryRequest.current)
         setDiscoveryError(safeAdminError(reason, "Could not load profiles."));
-    } finally {
-      if (version === discoveryRequest.current) setProfilesLoading(false);
     }
   }, [api]);
   useEffect(() => {
@@ -253,6 +243,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
           : [summary, ...current],
       );
       void refresh();
+      void directory.reload();
       // A stale editor response must not close the current dialog.
       if (version !== request.current) return;
       setEditorOpen(false);
@@ -443,11 +434,11 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
           </p>
         </Alert>
       )}
-      {discoveryError && (
+      {(discoveryError || directory.error) && (
         <Alert
           variant="danger"
           isInline
-          title={discoveryError}
+          title={discoveryError ?? directory.error}
           role="alert"
           className="sso-bottom"
         />
@@ -464,6 +455,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
         <Title headingLevel="h3" size="lg">
           Saved profiles
         </Title>
+        <CatalogueControls label="saved profiles" page={directory.page} rows={profilesLoading ? undefined : profiles} />
         {profilesLoading && <p role="status">Loading saved profiles…</p>}
         {profiles.length ? (
           <Table role="table" aria-label="Saved setup profiles" variant="compact">
@@ -496,7 +488,7 @@ function ProfileWorkspaceForm({ api }: ProfileWorkspaceProps) {
           </Table>
         ) : (
           !profilesLoading && (
-            <p>No saved profiles yet. Choose New profile to create reusable invitation rules.</p>
+            <p>{directory.page.search || directory.page.index > 0 ? "No matching profiles." : "No saved profiles yet. Choose New profile to create reusable invitation rules."}</p>
           )
         )}
       </div>

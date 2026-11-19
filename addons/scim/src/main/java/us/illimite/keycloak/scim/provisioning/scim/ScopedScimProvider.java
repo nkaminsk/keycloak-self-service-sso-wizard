@@ -17,6 +17,7 @@ import jakarta.persistence.criteria.*;
 public final class ScopedScimProvider<R extends ResourceTypeRepresentation> extends AbstractScimResourceTypeProvider<ScimProjection,R> implements ScimAttributeJpaExpressionResolver {
     private boolean defaultGroupConflict;
     boolean defaultGroupConflict() { return defaultGroupConflict; }
+    ScopedScimBackend.WriteStatus writeStatus(){return backend.writeStatus();}
     private final Class<R> type;private final String kind;private final ScopedScimBackend backend;
     private SearchOptions lastOptions;private ScopedScimBackend.Page lastPage;
     // Native HTTP replaces Meta. Preserve only versions of these exact response objects, avoiding
@@ -44,7 +45,7 @@ public final class ScopedScimProvider<R extends ResourceTypeRepresentation> exte
     @Override public R update(R resource){clearReadState();backend.authorize(kind,true);var old=getModel(resource.getId());if(old==null)throw new org.keycloak.scim.protocol.ForbiddenException();validate(resource);var model=new ScimProjection(old.id);model.version=old.version;model.put("projection_externalId",old.values.get("projection_externalId"));populate(model,resource);return represent(backend.update(kind,model));}
     protected R onUpdate(ScimProjection model,R resource){clearReadState();return represent(backend.update(kind,model));}
     @Override public void patch(R resource,List<PatchOperation> operations){clearReadState();backend.authorize(kind,true);if(operations==null)throw new ModelValidationException("Missing PATCH operations");if(operations.size()>MAX_PATCH_OPERATIONS)throw new ScimPatchException("PATCH exceeds 100 operations");var old=getModel(resource.getId());if(old==null)throw new org.keycloak.scim.protocol.ForbiddenException();var staged=new ScimProjection(old.id);staged.values.putAll(old.values);staged.version=old.version;applyPatch(resource,staged,operations);backend.update(kind,staged);}
-    protected boolean onDelete(ScimProjection model){clearReadState();backend.delete(kind,model);return true;}
+    protected boolean onDelete(ScimProjection model){clearReadState();backend.delete(kind,model);return writeStatus()!=ScopedScimBackend.WriteStatus.MORE_MEMBERSHIPS;}
     private R represent(ScimProjection model){lastOptions=null;return createResourceTypeInstance(model,null,null);}
     @Override protected R createResourceTypeInstance(ScimProjection model,List<String> attrs,List<String> excluded){R result=super.createResourceTypeInstance(model,attrs,excluded);var meta=new org.keycloak.scim.resource.common.Meta();meta.setVersion(model.etag());result.setMeta(meta);renderedVersions.put(result,meta.getVersion());return result;}
     String consumeRenderedVersion(ResourceTypeRepresentation resource){return renderedVersions.remove(resource);}
@@ -53,8 +54,16 @@ public final class ScopedScimProvider<R extends ResourceTypeRepresentation> exte
     public void close(){clearReadState();}
     public Expression<?> getAttributeExpression(Attribute<?,?> attribute,CriteriaBuilder cb,Root<?> root,Subquery<?> subquery){
         String name=attribute.getModelAttributeName();
-        if("projection_id".equals(name))return root.get("id");
-        if("projection_externalId".equals(name))return root.get("externalId");
+        if("projection_id".equals(name)||"projection_externalId".equals(name)){
+            var value=root.<String>get("projection_id".equals(name)?"id":"externalId");
+            // MySQL VARCHAR equality may fold case or pad trailing spaces. Opaque SCIM identifiers
+            // have byte-exact comparisons even on a database created with the default collation.
+            var em=session.getProvider(org.keycloak.connections.jpa.JpaConnectionProvider.class).getEntityManager();
+            var dialect=em.getEntityManagerFactory().unwrap(org.hibernate.engine.spi.SessionFactoryImplementor.class).getJdbcServices().getDialect();
+            if(dialect instanceof org.hibernate.dialect.MySQLDialect)
+                return ((org.hibernate.query.criteria.HibernateCriteriaBuilder)cb).sql("cast(? as binary)",String.class,value);
+            return value;
+        }
         if(kind.equals("USER")){
             String column=switch(name){case "userName"->"username";case "name.givenName"->"firstName";case "name.familyName"->"lastName";case "emails"->"email";case "projection_active"->"enabled";default->null;};
             if(column==null)return null;

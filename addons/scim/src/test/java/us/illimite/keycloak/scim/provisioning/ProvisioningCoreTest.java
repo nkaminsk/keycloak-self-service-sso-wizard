@@ -497,8 +497,60 @@ public class ProvisioningCoreTest {
         var created=service.createUser(realm,"subject-1",profile);
         var user=nativeUsers.users.get(created.nativeId());user.organizations.add("org-a");
         assertThrows(ProvisioningException.class,()->service.updateProfile(realm,created.id(),new ProvisioningService.UserProfile("renamed",null,null,null),created.version()));
-        assertEquals("membership_conflict",assertThrows(ProvisioningException.class,()->service.setActive(realm,created.id(),false,created.version())).getMessage());
+        assertEquals("realm_account_ownership_conflict",assertThrows(ProvisioningException.class,()->service.setActive(realm,created.id(),false,created.version())).getMessage());
         assertTrue(user.enabled);assertEquals("alice",user.username);
+    }
+    @Test public void highFanoutSuspensionResumesAfterInterruptionAndFencesCompetingGroupWrites() {
+        var created=service.createUser(scope,"alice",profile);
+        var user=nativeUsers.users.get(created.nativeId());
+        for(int i=0;i<5003;i++){
+            var group=ProvisioningService.newResource(scope,"GROUP","group-"+i,null,true,false);
+            store.insert(group);user.groups.add(group.nativeId);
+        }
+        var result=service.setActive(scope,created.id(),false,created.version());
+        assertTrue("a partial batch must keep the projection active",result.active());
+        assertEquals(4903,user.groups.size());
+        assertThrows(ProvisioningException.class,()->service.createGroup(scope,null,"Late",Set.of(created.id())));
+        assertThrows(ProvisioningException.class,()->service.setActive(scope,created.id(),true,created.version()));
+        // A different request can resume after the original caller disappears.
+        var resumed=new ProvisioningService(store,nativeUsers);
+        while(result.active()){
+            int previous=user.groups.size();
+            result=resumed.setActive(scope,created.id(),false,created.version());
+            assertEquals(Math.max(0,previous-100),user.groups.size());
+        }
+        assertEquals(created.version()+1,result.version());
+        assertTrue(user.organizations.isEmpty());
+    }
+    @Test public void realmWideLeaverRequiresExclusiveAccountForBothSuspendAndDelete() {
+        var realm=realmWide();
+        var created=service.createUser(realm,"subject-1",profile);
+        var group=service.createGroup(realm,"staff","Staff",Set.of(created.id()));
+        var user=nativeUsers.users.get(created.nativeId());
+        nativeUsers.exclusive=false;
+        for (Runnable operation : List.<Runnable>of(
+                () -> service.setActive(realm,created.id(),false,created.version()),
+                () -> service.deleteUser(realm,created.id(),created.version()))) {
+            assertEquals("realm_account_ownership_conflict",assertThrows(ProvisioningException.class,operation::run).getMessage());
+            assertEquals(created,service.getUser(realm,created.id()));
+            assertTrue(user.enabled);
+            assertEquals(Set.of(group.nativeId()),user.groups);
+            assertEquals("provider:subject-1",user.broker);
+        }
+        nativeUsers.exclusive=true;
+        service.deleteUser(realm,created.id(),created.version());
+        assertFalse(user.enabled);
+        assertTrue(store.bindings.get(created.id()).deleted);
+    }
+    @Test public void oldInactiveRealmProjectionStillChecksALiveNativeAccountOnOffboarding() {
+        var realm=realmWide();
+        var created=service.createUser(realm,"subject-1",profile);
+        store.bindings.get(created.id()).active=false;
+        nativeUsers.exclusive=false;
+        assertThrows(ProvisioningException.class,()->service.setActive(realm,created.id(),false,created.version()));
+        assertThrows(ProvisioningException.class,()->service.deleteUser(realm,created.id(),created.version()));
+        assertFalse(store.bindings.get(created.id()).deleted);
+        assertTrue(nativeUsers.users.get(created.nativeId()).enabled);
     }
     @Test public void realmWideGroupMembersMustBeOwnedUsersOutsideOrganizations() {
         var realm=realmWide();
@@ -735,6 +787,7 @@ public class ProvisioningCoreTest {
         public void removeMember(ProvisioningScope scope,String id) {if(scope.realmWide())return;if(users.get(id).managed)throw new AssertionError("native managed removal deletes user");users.get(id).organizations.remove(scope.organizationId());}
         public void leaveGroup(ProvisioningScope scope,String userId,String groupId) {users.get(userId).groups.remove(groupId);}
         public void update(String id,ProvisioningService.UserProfile profile) {User u=users.get(id);u.username=profile.username();u.email=profile.email();u.firstName=profile.firstName();u.lastName=profile.lastName();}
+        public void validateProfile(String id,ProvisioningService.UserProfile profile) {}
         public void linkBrokerSubject(ProvisioningScope scope,String userId,String providerId,String subject) {users.get(userId).broker=providerId+":"+subject;}
         public ProvisioningService.UserProfile userProfile(String id) {User u=users.get(id);return new ProvisioningService.UserProfile(u.username,u.email,u.firstName,u.lastName);}
         boolean exclusive=true;

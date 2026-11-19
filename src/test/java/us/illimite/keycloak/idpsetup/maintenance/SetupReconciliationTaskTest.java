@@ -12,15 +12,15 @@ public class SetupReconciliationTaskTest {
 
     @Test
     public void ownedDraftCanBeSafelyResetForRetry() {
-        assertEquals(SetupReconciliationTask.Decision.RESET,
-                SetupReconciliationTask.decide(true, false));
+        assertEquals(SetupMaintenance.Decision.RESET,
+                SetupMaintenance.decide(true, false));
     }
 
     @Test
     public void completionCanBeFinalizedButAmbiguousMissingDraftFailsClosed() {
-        assertEquals(SetupReconciliationTask.Decision.FINALIZE,
-                SetupReconciliationTask.decide(false, true));
-        assertEquals(SetupReconciliationTask.Decision.FAIL,
-                SetupReconciliationTask.decide(false, false));
+        assertEquals(SetupMaintenance.Decision.FINALIZE,
+                SetupMaintenance.decide(false, true));
+        assertEquals(SetupMaintenance.Decision.FAIL,
+                SetupMaintenance.decide(false, false));
     }
 }

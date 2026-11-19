@@ -18,27 +18,32 @@ public final class ScimAdminResource {
  public ScimAdminResource(KeycloakSession session,AdminPermissionEvaluator auth,AdminEventBuilder events){this.session=session;this.auth=auth;this.events=events;}
  private void owner(){ScimOwnerAuthorization.require(auth);if(!new ScimRateLimiter(session,"owner",ProvisioningPolicy.forSession(session).ownerRateLimit()).tryAcquire(session.getContext().getRealm().getId(),Time.currentTime()))throw new ScimApiException("rate_limit_exceeded","Too many requests",Response.Status.TOO_MANY_REQUESTS);}
  @GET @Path("access") public Response access(){return handle(()->{owner();return Response.ok(Map.of("organizationsAvailable",organizations()!=null)).build();});}
- @GET @Path("organizations") public Response organizations(@QueryParam("first") @DefaultValue("0") int first,@QueryParam("max") @DefaultValue("100") int max){return handle(()->{
-  owner();page(first,max);var provider=organizations();
-  return Response.ok(provider==null?List.of():provider.getAllStream().filter(OrganizationModel::isEnabled)
-   .sorted(Comparator.comparing(OrganizationModel::getName).thenComparing(OrganizationModel::getId)).skip(first).limit(max)
-   .map(org->new Organization(org.getId(),org.getName())).toList()).build();
- });}
- @GET @Path("organizations/{organizationId}/providers") public Response providers(@PathParam("organizationId") String org,@QueryParam("first") @DefaultValue("0") int first,@QueryParam("max") @DefaultValue("100") int max){return handle(()->{
-  owner();requireOrganization(org);page(first,max);
-  var scope=ManagementScope.owner(session.getContext().getRealm().getId(),org,true);
-  return Response.ok(session.identityProviders().getByOrganization(org,null,null)
-   .filter(p->ProvisioningManagementOperations.providerInScope(scope,p)).sorted(Comparator.comparing(IdentityProviderModel::getAlias).thenComparing(IdentityProviderModel::getInternalId))
-   .skip(first).limit(max).map(p->new Provider(p.getInternalId(),p.getAlias(),p.getDisplayName())).toList()).build();
- });}
- /** Enabled providers outside every organization: the only targets for realm-wide connections. */
- @GET @Path("realm/providers") public Response realmProviders(@QueryParam("first") @DefaultValue("0") int first,@QueryParam("max") @DefaultValue("100") int max){return handle(()->{
-  owner();page(first,max);
-  var scope=ManagementScope.realmOwner(session.getContext().getRealm().getId());
-  return Response.ok(session.identityProviders().getAllStream(Map.of(),null,null)
-   .filter(p->ProvisioningManagementOperations.providerInScope(scope,p)).sorted(Comparator.comparing(IdentityProviderModel::getAlias).thenComparing(IdentityProviderModel::getInternalId))
-   .skip(first).limit(max).map(p->new Provider(p.getInternalId(),p.getAlias(),p.getDisplayName())).toList()).build();
- });}
+ @GET @Path("organizations") public Response organizations(@QueryParam("first") @DefaultValue("0") int first,
+         @QueryParam("max") @DefaultValue("100") int max, @QueryParam("search") String search) {
+  return handle(() -> {
+   owner(); page(first,max);
+   return Response.ok(organizations()==null ? List.of() : catalogue().organizations(search, first, max)).build();
+  });
+ }
+ @GET @Path("organizations/{organizationId}/providers") public Response providers(@PathParam("organizationId") String org,
+         @QueryParam("first") @DefaultValue("0") int first, @QueryParam("max") @DefaultValue("100") int max,
+         @QueryParam("search") String search) {
+  return handle(() -> {
+   owner(); requireOrganization(org); page(first,max);
+   return Response.ok(catalogue().providers(org, search, first, max)).build();
+  });
+ }
+ @GET @Path("realm/providers") public Response realmProviders(@QueryParam("first") @DefaultValue("0") int first,
+         @QueryParam("max") @DefaultValue("100") int max, @QueryParam("search") String search) {
+  return handle(() -> {
+   owner(); page(first,max);
+   return Response.ok(catalogue().providers(null, search, first, max)).build();
+  });
+ }
+ private ScimOwnerCatalogue catalogue() {
+  return new ScimOwnerCatalogue(session.getProvider(org.keycloak.connections.jpa.JpaConnectionProvider.class).getEntityManager(),
+          session.getContext().getRealm().getId());
+ }
  /** Realm-wide connections (no organization), managed with the same native owner authority. */
  @Path("realm") public ProvisioningScopedResource realmScoped(){
   return new ProvisioningScopedResource(session,()->{owner();return new ProvisioningScopedResource.Bound(ManagementScope.realmOwner(session.getContext().getRealm().getId()));},this::handle,events);

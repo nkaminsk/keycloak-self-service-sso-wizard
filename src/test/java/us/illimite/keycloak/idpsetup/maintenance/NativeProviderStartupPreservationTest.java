@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 import java.lang.reflect.*;
 import java.util.*;
 import org.junit.Test;
+import org.keycloak.executors.ExecutorsProvider;
 import org.keycloak.models.*;
 import org.keycloak.models.utils.PostMigrationEvent;
 import org.keycloak.provider.ProviderEventListener;
@@ -25,12 +26,13 @@ public class NativeProviderStartupPreservationTest {
         var context = proxy(KeycloakContext.class, (p,m,a) -> "getRealm".equals(m.getName()) ? realm : null);
         var transaction = proxy(KeycloakTransactionManager.class, (p,m,a) -> m.getReturnType() == boolean.class ? false : null);
         var timer = proxy(TimerProvider.class, (p,m,a) -> null);
+        var workers = proxy(ExecutorsProvider.class, (p,m,a) -> java.util.concurrent.ForkJoinPool.commonPool());
         var session = proxy(KeycloakSession.class, (p,m,a) -> switch(m.getName()) {
             case "realms" -> realms;
             case "identityProviders" -> storage;
             case "getContext" -> context;
             case "getTransactionManager" -> transaction;
-            case "getProvider" -> a[0] == TimerProvider.class ? timer : null;
+            case "getProvider" -> a[0] == TimerProvider.class ? timer : a[0] == ExecutorsProvider.class ? workers : null;
             default -> null;
         });
         var listeners = new ArrayList<ProviderEventListener>();

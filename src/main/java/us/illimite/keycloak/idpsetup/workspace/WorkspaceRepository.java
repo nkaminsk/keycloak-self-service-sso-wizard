@@ -15,6 +15,7 @@ import java.util.function.Predicate;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 
+import org.keycloak.authorization.fgap.AdminPermissionsSchema;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.util.JsonSerialization;
@@ -84,8 +85,10 @@ public final class WorkspaceRepository {
         long total = filter.bind(em.createQuery("select count(p)" + from + filter.where(), Long.class)).getSingleResult();
         if (rows.isEmpty()) return new Page<>(List.of(), total, first, limit(max));
 
-        Set<String> providerIds = new LinkedHashSet<>(); Set<String> realmIds = new LinkedHashSet<>();
-        rows.forEach(row -> { providerIds.add((String) row[0]); realmIds.add((String) row[1]); });
+        Map<String,String> providerRealms = new LinkedHashMap<>();
+        rows.forEach(row -> providerRealms.put((String) row[0], (String) row[1]));
+        Set<String> providerIds = providerRealms.keySet();
+        Set<String> realmIds = new LinkedHashSet<>(providerRealms.values());
         Map<String, Realm> realms = new HashMap<>(); Map<String, Boolean> availability = new HashMap<>();
         em.createQuery("select r.id,r.name,r.displayName from RealmEntity r where r.id in :ids", Object[].class)
                 .setParameter("ids", realmIds).setMaxResults(limit(max)).getResultList()
@@ -100,11 +103,14 @@ public final class WorkspaceRepository {
                 .setParameter("ids", providerIds).getResultList();
         associations.forEach(row -> {
             String provider = (String) row[0]; String orgRealm = (String) row[4];
-            if (!Objects.equals(orgRealm, row[5])) { invalidAssociations.add(provider); return; }
+            if (!Objects.equals(orgRealm, row[5]) || !Objects.equals(orgRealm, providerRealms.get(provider))) {
+                invalidAssociations.add(provider);
+                return;
+            }
             organizations.computeIfAbsent(provider, id -> new ArrayList<>()).add(new Organization(
                     (String) row[1], (String) row[2], (String) row[3], realms.get(orgRealm)));
         });
-        Map<String, Provisioning> provisioned = provisioning(providerIds);
+        Map<String, Provisioning> provisioned = provisioning(providerRealms);
         List<Connection> items = rows.stream().map(row -> {
             String id = (String) row[0]; String providerRealm = (String) row[1];
             List<Organization> orgs = List.copyOf(organizations.getOrDefault(id, List.of()));
@@ -125,22 +131,65 @@ public final class WorkspaceRepository {
     private record Provisioning(String connectionId, String state, Long tokenExpiresAt) {}
 
     /** The current provisioning reservation, or the latest disabled record, with its newest live token expiry. */
-    private Map<String, Provisioning> provisioning(Set<String> providerIds) {
+    private Map<String, Provisioning> provisioning(Map<String, String> providerRealms) {
+        Set<String> providerIds = providerRealms.keySet();
         if (!provisioning || providerIds.isEmpty()) return Map.of();
         Map<String, Object[]> latest = new LinkedHashMap<>();
-        em.createQuery("select c.targetProviderId,c.id,c.state from ProvisioningConnectionEntity c"
-                        + " where c.targetProviderId in :ids order by case when c.state='DISABLED' then 1 else 0 end,c.stateChangedAt desc,c.id", Object[].class)
-                .setParameter("ids", providerIds).setMaxResults(10_000).getResultList()
-                .forEach(row -> latest.putIfAbsent((String) row[0], row));
+        // A retained directory may refer to an internal ID that was later imported in another realm.
+        // Choose a single winning row per live, realm-scoped provider before limiting the results.
+        em.createQuery("select ranked.provider,ranked.directory,ranked.state,ranked.realm from ("
+                        + "select c.targetProviderId as provider,c.id as directory,c.state as state,c.realmId as realm,"
+                        + "row_number() over (partition by c.realmId,c.targetProviderId"
+                        + " order by case when c.state='DISABLED' then 1 else 0 end,"
+                        + "coalesce(c.stateChangedAt,-1) desc,c.id) as position"
+                        + " from ProvisioningConnectionEntity c join IdentityProviderEntity p"
+                        + " on p.internalId=c.targetProviderId and p.realmId=c.realmId"
+                        + " where p.internalId in :ids) ranked where ranked.position=1", Object[].class)
+                .setParameter("ids", providerIds).setMaxResults(providerIds.size()).getResultList()
+                .forEach(row -> {
+                    String provider = (String) row[0];
+                    if (Objects.equals(providerRealms.get(provider), row[3])) latest.put(provider, row);
+                });
         if (latest.isEmpty()) return Map.of();
         Map<String, Long> expiry = new HashMap<>();
         em.createQuery("select c.connectionId,max(c.expiresAt) from ProvisioningCredentialEntity c"
+                        + " join ProvisioningConnectionEntity directory on directory.id=c.connectionId and directory.realmId=c.realmId"
                         + " where c.connectionId in :ids and c.revoked=false group by c.connectionId", Object[].class)
                 .setParameter("ids", latest.values().stream().map(row -> (String) row[1]).toList()).getResultList()
                 .forEach(row -> expiry.put((String) row[0], (Long) row[1]));
         Map<String, Provisioning> result = new HashMap<>();
         latest.forEach((provider, row) -> result.put(provider, new Provisioning((String) row[1], (String) row[2], expiry.get((String) row[1]))));
         return result;
+    }
+
+    /** SQL filters native scope and setup markers before applying the stable candidate page. */
+    public List<String> targetChoices(String realmId, String organizationId, boolean nativeIdpManager,
+            String search, int first, int max, String afterAlias, String afterId) {
+        var filter = new Filter(new Scope(Set.of(realmId)), "p.realmId");
+        filter.add("p.providerId in ('oidc','saml')");
+        filter.add("not exists (select 1 from IdentityProviderEntity d join d.config cfg"
+                + " where d.internalId=p.internalId and key(cfg)=:draft)");
+        filter.params.put("draft", IdentityProviderSetupLink.SETUP_LINK_ID_CONFIG_KEY);
+        if (!nativeIdpManager) {
+            filter.add("exists (select 1 from IdentityProviderEntity d join d.config cfg"
+                    + " where d.internalId=p.internalId and key(cfg)=:managed and value(cfg)='true')");
+            filter.params.put("managed", IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY);
+        }
+        String association = "select 1 from OrganizationIdentityProviderEntity a where a.identityProviderId=p.internalId";
+        if (organizationId == null) filter.add("not exists (" + association + ")");
+        else {
+            filter.add("exists (" + association + " and a.organization.id=:org and a.organization.realmId=p.realmId)");
+            filter.add("not exists (" + association + " and a.organization.realmId<>p.realmId)");
+            filter.params.put("org", organizationId);
+        }
+        if (afterId != null) {
+            filter.add("(p.alias>:afterAlias or (p.alias=:afterAlias and p.internalId>:afterId))");
+            filter.params.put("afterAlias", afterAlias);
+            filter.params.put("afterId", afterId);
+        }
+        filter.search(search, "p.alias", "p.displayName", "p.internalId");
+        return filter.bind(em.createQuery("select p.internalId from IdentityProviderEntity p" + filter.where()
+                + " order by p.alias,p.internalId", String.class)).setFirstResult(first).setMaxResults(max).getResultList();
     }
 
     public Page<Realm> realms(Scope scope, String search, int first, int max) {
@@ -160,8 +209,38 @@ public final class WorkspaceRepository {
     }
 
     /** Existing per-realm discovery retains its established 200-item ceiling. */
-    public List<Organization> organizationChoices(String realmId, String search, int first, int max) {
-        return organizationItems(organizationFilter(new Scope(Set.of(realmId)), realmId, search), first, Math.min(200, Math.max(1, max)));
+    public record OrganizationChoice(String id, String name) {}
+
+    public List<OrganizationChoice> organizationChoices(String realmId, String search, int first, int max,
+            String afterName, String afterId, KeycloakSession delegatedSession) {
+        var builder = em.getCriteriaBuilder();
+        var query = builder.createQuery(OrganizationChoice.class);
+        var org = query.from(em.getMetamodel().entity("OrganizationEntity"));
+        var id = org.<String>get("id");
+        var name = org.<String>get("name");
+        var sortName = builder.lower(name);
+        List<jakarta.persistence.criteria.Predicate> conditions = new ArrayList<>();
+        conditions.add(builder.equal(org.get("realmId"), realmId));
+        if (delegatedSession != null && delegatedSession.getContext().getRealm().isAdminPermissionsEnabled()) {
+            // Apply the same native FGAP query visibility as OrganizationProvider.getAllStream().
+            // Per-organization manage permission is still checked before returning each result.
+            conditions.addAll(AdminPermissionsSchema.SCHEMA.applyAuthorizationFilters(
+                    delegatedSession, AdminPermissionsSchema.ORGANIZATIONS,
+                    delegatedSession.getContext().getRealm(), builder, query, org));
+        }
+        if (search != null) {
+            String pattern = likePattern(search);
+            conditions.add(builder.or(builder.like(sortName, pattern, '!'),
+                    builder.like(builder.lower(org.get("alias")), pattern, '!'), builder.like(builder.lower(id), pattern, '!')));
+        }
+        if (afterId != null) {
+            var previousName = builder.lower(builder.literal(afterName));
+            conditions.add(builder.or(builder.greaterThan(sortName, previousName),
+                    builder.and(builder.equal(sortName, previousName), builder.greaterThan(id, afterId))));
+        }
+        query.select(builder.construct(OrganizationChoice.class, id, name))
+                .where(conditions.toArray(jakarta.persistence.criteria.Predicate[]::new)).orderBy(builder.asc(sortName), builder.asc(id));
+        return em.createQuery(query).setFirstResult(first).setMaxResults(Math.min(200, Math.max(0, max))).getResultList();
     }
 
     private static Filter organizationFilter(Scope scope, String realmId, String search) {
@@ -322,6 +401,10 @@ public final class WorkspaceRepository {
         }
     }
 
+    private static String likePattern(String search) {
+        return "%" + search.strip().toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
     private static final class Filter {
         final List<String> predicates = new ArrayList<>();
         final Map<String, Object> params = new LinkedHashMap<>();
@@ -342,7 +425,7 @@ public final class WorkspaceRepository {
             List<String> clauses = new ArrayList<>();
             for (String field : fields) clauses.add("lower(" + field + ") like :search escape '!'");
             add("(" + String.join(" or ", clauses) + ")");
-            params.put("search", "%" + search.trim().toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+            params.put("search", likePattern(search));
         }
         String where() { return predicates.isEmpty() ? "" : " where " + String.join(" and ", predicates); }
         <T> TypedQuery<T> bind(TypedQuery<T> query) { params.forEach(query::setParameter); return query; }

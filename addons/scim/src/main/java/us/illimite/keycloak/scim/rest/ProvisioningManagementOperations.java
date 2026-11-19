@@ -128,9 +128,9 @@ final class ProvisioningManagementOperations {
         if(request.organizationId()!=null||request.targetProviderInternalId()==null)throw new ManagementException("invalid_request");
         return null;
     }
-    private static final java.util.Set<String> ENTERPRISE_TYPES=java.util.Set.of("oidc","keycloak-oidc","saml");
+    static final java.util.Set<String> ENTERPRISE_TYPES=java.util.Set.of("oidc","keycloak-oidc","saml");
     /** The SSO wizard marks providers it has not finished; they are never provisioning targets. */
-    private static final String SETUP_DRAFT_KEY="kc.setup.link.id";
+    static final String SETUP_DRAFT_KEY="kc.setup.link.id";
     /** An enabled, finished OIDC or SAML connection. Social providers have no directory to provision from. */
     static boolean selectable(IdentityProviderModel provider) {
         return provider!=null&&provider.isEnabled()&&ENTERPRISE_TYPES.contains(provider.getProviderId())

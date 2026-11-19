@@ -6,6 +6,7 @@ import java.util.TreeSet;
 
 /** Canonical, bounded organization selection shared by issuance, preview and association requests. */
 public final class OrganizationScopes {
+    public static final int MAX_ORGANIZATIONS = 50;
     private OrganizationScopes() {}
     public static Set<String> requested(String legacy, List<String> ids) {
         if (legacy != null && ids != null) throw new IllegalArgumentException("Supply organizationId or organizationIds, not both");
@@ -13,7 +14,7 @@ public final class OrganizationScopes {
         return validate(ids);
     }
     public static Set<String> validate(List<String> ids) {
-        if (ids == null || ids.isEmpty() || ids.size() > 50)
+        if (ids == null || ids.isEmpty() || ids.size() > MAX_ORGANIZATIONS)
             throw new IllegalArgumentException("Select between 1 and 50 organizations");
         Set<String> result = new TreeSet<>();
         for (String id : ids) {

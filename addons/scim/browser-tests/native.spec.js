@@ -209,7 +209,7 @@ test('native directory pages use exact identifiers and honor roles from another 
  }
  await hidden();
  if (stack.database === 'mysql') {
-  // A tree deeper than the MySQL translator supports forces a stock cached-model fallback.
+  // Put the user below a role-bearing ancestor outside the connection's organization.
   let parent = foreign.id;
   for (let depth = 0; depth < 9; depth++) {
    const child = randomUUID();
@@ -217,10 +217,62 @@ test('native directory pages use exact identifiers and honor roles from another 
     SELECT ${literal(child)},'Subgroup',REALM_ID,ID,TYPE,ORG_ID FROM KEYCLOAK_GROUP WHERE ID=${literal(parent)}`);
    parent = child;
   }
+  await stack.sql(`UPDATE USER_GROUP_MEMBERSHIP SET GROUP_ID=${literal(parent)}
+   WHERE USER_ID=${literal(local.id)} AND GROUP_ID=${literal(foreign.id)}`);
+  await f.call(`${nativeBase(f)}/clear-user-cache`, { method: 'POST', status: 204 });
   await hidden();
-  const visible = byExternal.get('northstar');
-  expect((await find('Users', `id eq "${visible.id}"`)).body)
-   .toMatchObject({ totalResults: 1, Resources: [{ id: visible.id }] });
+  await stack.sql(`DELETE FROM GROUP_ROLE_MAPPING WHERE GROUP_ID=${literal(foreign.id)} AND ROLE_ID=${literal(role.id)}`);
+  await f.call(`${nativeBase(f)}/clear-realm-cache`, { method: 'POST', status: 204 });
+  await f.call(`${nativeBase(f)}/clear-user-cache`, { method: 'POST', status: 204 });
+  expect((await find('Users', `id eq "${user.id}"`)).body)
+   .toMatchObject({ totalResults: 1, Resources: [{ id: user.id }] });
+  expect((await find('Groups', `id eq "${team.body.id}"`)).body)
+   .toMatchObject({ totalResults: 1, Resources: [{ id: team.body.id, members: [{ value: user.id }] }] });
+  // A deep branch must not turn an unrelated connection-scoped page into one SELECT per user.
+  const realmId = literal((await f.call(nativeBase(f))).id);
+  const tag = randomUUID().slice(0, 8);
+  await stack.sql(`BEGIN;
+   CREATE TEMPORARY TABLE deep_directory_users AS WITH RECURSIVE seq(i) AS
+      (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<384)
+      SELECT concat('${tag}-user-',lpad(i,4,'0')) uid,concat('${tag}-scim-',lpad(i,4,'0')) sid FROM seq;
+   INSERT INTO USER_ENTITY (ID,USERNAME,REALM_ID,ENABLED,EMAIL_VERIFIED,NOT_BEFORE)
+      SELECT uid,uid,${realmId},true,false,0 FROM deep_directory_users;
+   INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
+      SELECT uid,o.GROUP_ID,'UNMANAGED' FROM deep_directory_users,ORG o WHERE o.ID=${literal(f.org.id)};
+   INSERT INTO IDP_PROVISION_RESOURCE (ID,REALM_ID,CONNECTION_ID,KIND,NATIVE_ID,EXTERNAL_ID,EXTERNAL_ID_HASH,CREATED_BY_CONNECTOR,MEMBERSHIP_OWNED)
+      SELECT sid,${realmId},${literal(row.id)},'USER',uid,uid,SHA2(concat('external:',uid),256),true,true FROM deep_directory_users;
+   COMMIT;`);
+  await f.call(`${nativeBase(f)}/clear-user-cache`, { method: 'POST', status: 204 });
+  const selectCount = async () => Number((await stack.sql("SHOW GLOBAL STATUS LIKE 'Com_select'")).split(/\s+/)[1]);
+  const before = await selectCount();
+  const began = performance.now();
+  const page = await find('Users', `userName sw "${tag}-user-"`, 300);
+  const elapsedMs = Math.round(performance.now() - began);
+  const selects = await selectCount() - before;
+  expect(page.body).toMatchObject({ totalResults: 384, startIndex: 300, Resources: [{ id: `${tag}-scim-0300` }] });
+  console.log(`MySQL deep hierarchy: 384 visible users, page 300, ${selects} SELECTs in ${elapsedMs} ms`);
+  // Allows normal Keycloak authorization and timer queries on this test's private database.
+  expect(selects).toBeLessThan(128);
+
+  // A fixed number of queries must not hide a scan of unrelated groups elsewhere in the realm.
+  const rowReads = async () => (await stack.sql("SHOW GLOBAL STATUS WHERE Variable_name IN ('Handler_read_key','Handler_read_next','Handler_read_rnd_next')"))
+   .trim().split(/\r?\n/).reduce((sum, line) => sum + Number(line.split(/\s+/)[1]), 0);
+  async function readsForLookups() {
+   const prior = await rowReads();
+   for (const id of [`${tag}-scim-0300`, user.id]) {
+    const match = await find('Users', `id eq "${id}"`);
+    expect(match.body).toMatchObject({ totalResults: 1, Resources: [{ id }] });
+   }
+   return await rowReads() - prior;
+  }
+  const beforeGrowth = await readsForLookups();
+  await stack.sql(`INSERT INTO KEYCLOAK_GROUP (ID,NAME,REALM_ID,PARENT_GROUP,TYPE,ORG_ID)
+   WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM seq WHERE i<63)
+   SELECT concat('${tag}-other-',a.i,'-',b.i),concat('Department ',a.i,'-',b.i),g.REALM_ID,g.ID,g.TYPE,g.ORG_ID
+   FROM seq a JOIN seq b ON b.i<32 JOIN KEYCLOAK_GROUP g ON g.ID=${literal(foreign.id)}`);
+  const afterGrowth = await readsForLookups();
+  console.log(`MySQL shallow and nested user lookups: ${beforeGrowth} row reads before adding 2048 unrelated groups, ${afterGrowth} after`);
+  expect(afterGrowth).toBeLessThan(beforeGrowth + 1024);
  }
 });
 
@@ -316,6 +368,8 @@ test('native directory pages more than a thousand visible users and populated gr
    SELECT uid,concat('employee-',label),${realm},true,false,0 FROM directory_fixture;
   INSERT INTO KEYCLOAK_GROUP (ID,NAME,REALM_ID,PARENT_GROUP,TYPE,ORG_ID)
    SELECT gid,concat('Team ',label),${realm},o.GROUP_ID,1,${org} FROM directory_fixture,ORG o WHERE o.ID=${org};
+  ${mysql ? `UPDATE KEYCLOAK_GROUP g JOIN directory_fixture d ON d.gid=g.ID
+    SET g.PARENT_GROUP=concat(${prefix},'-g-',lpad(d.i-1,4,'0')) WHERE d.i BETWEEN 2 AND 12;` : ''}
   INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
    SELECT uid,o.GROUP_ID,'UNMANAGED' FROM directory_fixture,ORG o WHERE o.ID=${org} AND i<>502;
   INSERT INTO USER_GROUP_MEMBERSHIP (USER_ID,GROUP_ID,MEMBERSHIP_TYPE)
@@ -351,6 +405,19 @@ test('native directory pages more than a thousand visible users and populated gr
  const narrow = await scim(f,row,secret,`/Groups?${first}`);
  expect(narrow.status).toBe(200);expect(narrow.body.totalResults).toBe(1);
 
+ if (mysql) {
+  // With the organization root at depth 1, team 0255 is the last allowed level.
+  await stack.sql(`UPDATE KEYCLOAK_GROUP SET PARENT_GROUP=concat(${prefix},'-g-',lpad(cast(right(ID,4) AS unsigned)-1,4,'0'))
+   WHERE REALM_ID=${realm} AND ID BETWEEN concat(${prefix},'-g-0002') AND concat(${prefix},'-g-0256')`);
+  for (const [label, total] of [['0255', 1], ['0256', 0]]) {
+   for (const [collection, filter] of [['Users', `userName eq "employee-${label}"`], ['Groups', `displayName eq "Team ${label}"`]]) {
+    const result = await scim(f,row,secret,`/${collection}?${new URLSearchParams({ filter, count: 1 })}`);
+    expect(result.status).toBe(200);
+    expect(result.body.totalResults).toBe(total);
+    expect(result.body.Resources.map(resource => resource.externalId)).toEqual(total ? [label] : []);
+   }
+  }
+ }
 });
 
 test('native disabled organizations deny provisioning while retaining ownership and global accounts', { tag: '@server' }, async ({ f, stack }) => {

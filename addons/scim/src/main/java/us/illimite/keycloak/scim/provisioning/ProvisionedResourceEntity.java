@@ -19,6 +19,7 @@ public class ProvisionedResourceEntity {
     @Column(name="MEMBERSHIP_OWNED",nullable=false,updatable=false) public boolean membershipOwned;
     @Column(name="ACTIVE",nullable=false) public boolean active=true;
     @Column(name="DELETED",nullable=false) public boolean deleted;
+    @Column(name="OFFBOARDING",nullable=false) public boolean offboarding;
     // Set only when this connection disabled the account, so reactivation never overrides an administrator.
     @Column(name="VERSION",nullable=false) public long version;
     @Version @Column(name="LOCK_VERSION",nullable=false) public long lockVersion;

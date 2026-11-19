@@ -210,6 +210,29 @@ public class OidcConfigurationPolicyTest {
         assertTrue(lookups.isEmpty());
     }
 
+    @Test public void discoveryPreservesTheExactSingleIssuerForTokensAndClientAssertions() {
+        var request = validOidc();
+        String issuer = "https://Issuer.Example/Customers/%7EAcme";
+        request.setIssuer(issuer);
+        request.setDiscoveryJson("""
+                {"issuer":"https://Issuer.Example/Customers/%7EAcme","authorization_endpoint":"https://issuer.example/authorize",
+                 "token_endpoint":"https://issuer.example/token","jwks_uri":"https://issuer.example/jwks"}
+                """);
+        request.setClientAuthMethod("client_secret_jwt");
+        request.setClientSecret("x".repeat(32));
+        request.setJwtAudience("ISSUER");
+        var config = policy().create(request);
+        assertEquals(issuer, config.get("issuer"));
+        assertEquals(issuer, config.get("clientAssertionAudience"));
+        request.setIssuer(issuer.toLowerCase(java.util.Locale.ROOT));
+        assertThrows(ProtocolValidationException.class, () -> policy().create(request));
+        request.setDiscoveryJson(null);
+        for (String invalid : java.util.List.of("https://issuer.example/one,two", "https://issuer.example/?query=x")) {
+            request.setIssuer(invalid);
+            assertThrows(ProtocolValidationException.class, () -> policy().create(request));
+        }
+    }
+
     static OidcConfigurationRequest validOidc() {
         OidcConfigurationRequest request = new OidcConfigurationRequest();
         request.setIssuer("https://issuer.example");

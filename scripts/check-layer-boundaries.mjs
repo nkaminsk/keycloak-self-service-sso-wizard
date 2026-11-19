@@ -12,7 +12,7 @@ export const layerPolicy = {
     'jpa/SetupLinkRepository.java': {
       owner: 'service/IdentityProviderSetupService.java',
       consumers: ['probe/ProbeActivityRecorder.java', 'security/SetupSessionService.java',
-        'auth/SetupProbeAuthenticator.java', 'broker/DraftBrokerGuard.java', 'maintenance/ExpiredSetupLinkCleanupTask.java',
+        'auth/SetupProbeAuthenticator.java', 'broker/DraftBrokerGuard.java', 'maintenance/SetupMaintenance.java',
         'maintenance/IdpSetupMaintenanceListenerFactory.java'],
     },
     'workspace/WorkspaceRepository.java': {

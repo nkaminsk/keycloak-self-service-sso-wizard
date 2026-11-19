@@ -40,7 +40,7 @@ In **Advanced**, the optional single logout service URL fills in a missing metad
 
 A **draft** is the saved test version of a connection. It stays inactive until activation. When updating a connection, the current version stays live until you apply the tested changes. **Back** preserves edits; **Cancel editing** restores the saved draft. Saving changes clears earlier test results. Complete the tests required by the invitation before activation.
 
-When two sign-ins are required, use the same provider account for both. The second requests fresh authentication. Both responses must contain the same user ID; these checks compare returned identities rather than attesting how the provider authenticated the person.
+When two sign-ins are required, use the same provider account for both. The second requests fresh authentication. The wizard checks the identities returned by the provider and records a completed test after both responses have identified the same user and satisfied the required claim checks. For OIDC, enter the issuer exactly as it appears in the provider’s discovery document, including capitalization and path.
 
 For SAML, **First sign-in received** means the first response arrived and the second sign-in is the next step. **Stable identifier confirmed** means both sign-ins returned the same ID.
 

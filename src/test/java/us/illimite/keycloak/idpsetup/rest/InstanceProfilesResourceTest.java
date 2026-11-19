@@ -74,7 +74,7 @@ public class InstanceProfilesResourceTest {
                 var workspace=workspace(db,master,false);
                 assertFalse(((SetupWorkspaceResource.Access)workspace.access().getEntity()).instanceAdmin());
                 var profiles=workspace.profiles();
-                assertThrows(SetupLinkActor.AccessDeniedException.class,()->profiles.list(null,false,0,50));
+                assertThrows(SetupLinkActor.AccessDeniedException.class,()->profiles.list(null,false,null,null,0,50));
                 assertThrows(SetupLinkActor.AccessDeniedException.class,()->profiles.get("id"));
                 assertThrows(SetupLinkActor.AccessDeniedException.class,profiles::settings);
                 assertThrows(SetupLinkActor.AccessDeniedException.class,()->profiles.create(unreadable()));

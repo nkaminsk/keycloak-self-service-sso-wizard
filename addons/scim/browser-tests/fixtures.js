@@ -30,6 +30,7 @@ export async function scim(f, row, secret, path = '/ServiceProviderConfig', { me
  const response = await fetch(`${f.scimBase}/${row.id}/scim/v2${path}`, { method, signal: AbortSignal.timeout(25_000), headers: {
   Authorization: `Bearer ${secret}`, 'Content-Type': 'application/scim+json', ...headers,
  }, body: data === undefined ? undefined : JSON.stringify(data) });
- const text = await response.text(); return { status: response.status, body: text ? JSON.parse(text) : null, etag: response.headers.get('etag') };
+ const text = await response.text(); return { status: response.status, body: text ? JSON.parse(text) : null,
+  etag: response.headers.get('etag'), retryAfter: response.headers.get('retry-after') };
 }
 export function literal(value) { if (!/^[a-zA-Z0-9-]+$/.test(value)) throw new Error('Unexpected disposable fixture identifier'); return `'${value}'`; }

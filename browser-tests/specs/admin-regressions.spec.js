@@ -30,6 +30,16 @@ test('admin discovery continues beyond 100 organizations and eligible rotation t
   expect(second).toHaveLength(1);
   expect(first.every(target => target.alias.startsWith('z-target'))).toBe(true);
   expect(new Set([...first, ...second].map(target => target.id)).size).toBe(101);
+  const auth = { token: f.delegatedToken };
+  const scopedTargets = `${f.links}/targets?organizationId=${f.org.id}`;
+  expect(await f.call(`${scopedTargets}&after=${first.at(-1).id}&max=100`, auth)).toEqual(second);
+  expect(await f.call(`${scopedTargets}&search=${second[0].alias}`, auth)).toEqual(second);
+  expect(await f.call(`${f.links}/targets/${second[0].id}?organizationId=${f.org.id}`, auth)).toEqual(second[0]);
+  expect(await f.call(`${f.links}/organizations?max=0`, auth)).toEqual([]);
+  const visibleOrgs = await f.call(`${f.links}/organizations?max=20`, auth);
+  expect(visibleOrgs.map(org => org.id)).toEqual([f.org.id]);
+  expect(await f.call(`${f.links}/organizations?search=${f.other.id}`, auth)).toEqual([]);
+  expect(await f.call(`${f.links}/organizations?after=${f.org.id}`, auth)).toEqual([]);
   await issuerPanel(page, f, true);
   await page.getByTestId('create-link').click();
   const selection = page.getByRole('dialog', { name: 'Create setup link', exact: true });
@@ -49,14 +59,20 @@ test('admin discovery continues beyond 100 organizations and eligible rotation t
   await expect(page.getByRole('button', { name: 'Create update link', exact: true })).toHaveCount(20);
   await page.getByRole('textbox', { name: 'Search connections' }).fill(second[0].alias);
   await expect(page.getByRole('button', { name: 'Create update link', exact: true })).toHaveCount(1);
+  const targetRequests = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path === `${f.links}/targets` || path === `${f.links}/targets/${second[0].id}`) targetRequests.push(path);
+  });
   await page.getByTestId(`update-connection-${second[0].id}`).click();
   const modal = page.getByRole('dialog', { name: 'Create setup link', exact: true });
   const targetPicker = modal.getByRole('combobox', { name: 'Existing connection' });
-  // The bound target is shown immediately, before the complete paginated catalogue reloads.
-  await expect(targetPicker.locator('option')).toHaveCount(first.length + second.length + 1);
+  // A bound update resolves only the chosen native provider in its authorized realm.
+  await expect(targetPicker.locator('option')).toHaveCount(2);
   await expect(targetPicker).toHaveAttribute('aria-busy', 'false');
   await expect(targetPicker).toBeEnabled();
   await expect(targetPicker).toHaveValue(second[0].id);
+  expect(targetRequests).toEqual([`${f.links}/targets/${second[0].id}`]);
   const created = page.waitForResponse(response => response.url().endsWith(f.links) && response.request().method() === 'POST');
   await modal.getByRole('button', { name: 'Create', exact: true }).click();
   const response = await created;

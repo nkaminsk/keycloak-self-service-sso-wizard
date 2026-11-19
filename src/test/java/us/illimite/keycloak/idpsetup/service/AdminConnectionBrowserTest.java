@@ -261,6 +261,22 @@ public class AdminConnectionBrowserTest {
         assertEquals(0, storageScans);
     }
 
+    private us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture catalogue;
+    @org.junit.After public void closeCatalogue() { if (catalogue != null) catalogue.close(); }
+
+    @Test public void directTargetLookupChecksScopeAndDelegatedAuthorityWithoutEnumeratingProviders() {
+        var target = provider("chosen", "Chosen", "oidc", Set.of("org-a","org-b"));
+        var service = service(false);
+        assertEquals("chosen", service.target(owner, "org-a", "chosen").id());
+        assertThrows(IdentityProviderSetupException.class, () -> service.target(delegate, "org-a", "chosen"));
+        target.setOrganizationIds(Set.of("org-a"));
+        assertThrows(IdentityProviderSetupException.class, () -> service.target(delegate, "org-a", "chosen"));
+        target.getConfig().put(us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink.DELEGATED_UPDATES_CONFIG_KEY, "true");
+        assertEquals("chosen", service.target(delegate, "org-a", "chosen").id());
+        assertThrows(IdentityProviderSetupException.class, () -> service.target(owner, null, "chosen"));
+        assertEquals(0, storageScans);
+    }
+
     private AdminSetupLinksResource resource(boolean owner, boolean permitted) {
         var realm = session.getContext().getRealm();
         var user = proxy(org.keycloak.models.UserModel.class, (p, m, a) -> "issuer");
@@ -316,7 +332,7 @@ public class AdminConnectionBrowserTest {
             case "getById" -> organizations.stream().filter(org -> org.getId().equals(a[0])).findFirst().orElse(null);
             default -> throw new AssertionError(m.getName());
         });
-        var realm = proxy(RealmModel.class, (p, m, a) -> m.getName().equals("isOrganizationsEnabled") ? organizationsEnabled : "realm");
+        var realm = proxy(RealmModel.class, (p, m, a) -> m.getName().equals("isOrganizationsEnabled") ? organizationsEnabled : m.getName().equals("isAdminPermissionsEnabled") ? false : "realm");
         var context = proxy(KeycloakContext.class, (p, m, a) -> realm);
         var mapperQuery = proxy(TypedQuery.class, (p, m, a) -> m.getName().equals("getResultList") ? List.of() : p);
         var em = proxy(EntityManager.class, (p, m, a) -> switch (m.getName()) {
@@ -325,7 +341,19 @@ public class AdminConnectionBrowserTest {
                 entity.setRealmId("realm"); entity.setAlias("shared"); yield entity;
             }
             case "refresh" -> null;
-            case "createQuery" -> mapperQuery;
+            case "getCriteriaBuilder", "getMetamodel" -> {
+                if (catalogue == null) catalogue = new us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture(providers, organizations);
+                yield m.invoke(catalogue.em(), a);
+            }
+            case "createQuery" -> {
+                if (a[0] instanceof jakarta.persistence.criteria.CriteriaQuery<?> query) yield catalogue.em().createQuery(query);
+                String hql = (String) a[0];
+                if (hql.contains(" from OrganizationEntity o") || hql.startsWith("select p.internalId from IdentityProviderEntity")) {
+                    if (catalogue == null) catalogue = new us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture(providers, organizations);
+                    yield catalogue.em().createQuery(hql, (Class<?>) a[1]);
+                }
+                yield mapperQuery;
+            }
             default -> throw new AssertionError("Browser must not persist data: " + m.getName());
         });
         var jpa = proxy(JpaConnectionProvider.class, (p, m, a) -> em);

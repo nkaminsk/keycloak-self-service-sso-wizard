@@ -20,7 +20,8 @@ public final class ScopedScimHttpResource<R extends ResourceTypeRepresentation> 
     private static final ObjectReader REPLACEMENT = JsonSerialization.mapper.readerFor(JsonNode.class)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private final KeycloakSession session;private final ScopedScimProvider<R> provider;private final String collection;
-    public ScopedScimHttpResource(KeycloakSession session,ScopedScimProvider<R> provider,AdminEventBuilder events,String collection){super(session,provider,events);this.session=session;this.provider=provider;this.collection=collection;}
+    public ScopedScimHttpResource(KeycloakSession session,ScopedScimProvider<R> provider,AdminEventBuilder events,String collection){super(session,provider,events);this.session=session;this.provider=provider;this.collection=collection;
+        if(events instanceof ScopedScimAdminEvents scoped)scoped.userWriteComplete(()->provider.writeStatus()!=ScopedScimBackend.WriteStatus.MORE_MEMBERSHIPS);}
     @Override @POST @Consumes({"application/scim+json","application/json"}) @Produces("application/scim+json")
     public Response create(InputStream body){
         var response=invoke(()->finish(super.create(bounded(body))));
@@ -73,7 +74,16 @@ public final class ScopedScimHttpResource<R extends ResourceTypeRepresentation> 
         var builder=Response.fromResponse(response).type("application/scim+json");if(version!=null)builder.header("ETag",version);if(response.getStatus()==201&&location!=null)builder.header("Location",location);return builder.build();
     }
     private void decorate(ResourceTypeRepresentation r){if(r.getId()==null)return;String version=provider.consumeRenderedVersion(r);if(version!=null)r.getMeta().setVersion(version);r.getMeta().setLocation(collection+"/"+r.getId());}
-    private Response invoke(Supplier<Response> work){try{return headers(work.get());}catch(WebApplicationException e){session.getTransactionManager().setRollbackOnly();return headers(e.getResponse());}catch(org.keycloak.scim.protocol.ForbiddenException e){session.getTransactionManager().setRollbackOnly();return error(403,null,"Forbidden");}}
+    private Response invoke(Supplier<Response> work){try{
+        var response=headers(work.get());
+        // Native error messages may contain submitted identifiers. These fixed details are safe for the directory client.
+        if(provider.writeStatus()==ScopedScimBackend.WriteStatus.REALM_OWNERSHIP_CONFLICT && response.getStatus()==409)
+            return Response.fromResponse(response).entity(new ErrorResponse("Ask a realm administrator to reconcile independent credentials, broker links, or memberships before retrying this account's offboarding.",409)).build();
+        if(provider.writeStatus()==ScopedScimBackend.WriteStatus.MORE_MEMBERSHIPS)
+            return Response.status(503).type("application/scim+json").header("Retry-After","1").header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff")
+                    .entity(new ErrorResponse("Group membership cleanup is in progress. Retry this request to continue offboarding.",503)).build();
+        return response;
+    }catch(WebApplicationException e){session.getTransactionManager().setRollbackOnly();return headers(e.getResponse());}catch(org.keycloak.scim.protocol.ForbiddenException e){session.getTransactionManager().setRollbackOnly();return error(403,null,"Forbidden");}}
     static InputStream bounded(InputStream input){try{byte[] bytes=input.readNBytes(MAX_BODY_BYTES+1);if(bytes.length>MAX_BODY_BYTES)throw new WebApplicationException(error(413,"tooMany","Request exceeds 1 MiB"));return new ByteArrayInputStream(bytes);}catch(IOException e){throw new WebApplicationException(error(400,"invalidSyntax","Could not read request"));}}
     public static Response headers(Response response){var builder=Response.fromResponse(response).header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff");
         if(response.getEntity() instanceof ErrorResponse original){String detail="tooMany".equals(original.getScimType())?"SCIM request exceeds the supported limit":switch(response.getStatus()){case 401->"Unauthorized";case 403->"Forbidden";case 404->"Resource not found";case 412->"Resource version changed";default->"SCIM request rejected";};var safe=new ErrorResponse(detail,response.getStatus());safe.setScimType(original.getScimType());builder.entity(safe);}

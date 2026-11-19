@@ -1,0 +1,24 @@
+services:
+  keycloak:
+    depends_on:
+      smoke-upstream:
+        condition: service_started
+    environment:
+      KC_IDP_SETUP_ALLOWED_HOSTS: smoke-upstream
+      KC_TRUSTSTORE_PATHS: /smoke-trust/upstream.crt
+    volumes:
+      - '${RELEASE_SMOKE_CERT_DIR}/upstream.crt:/smoke-trust/upstream.crt:ro'
+  smoke-upstream:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b
+    command: [start-dev]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: browser-fixture-only
+      KC_HOSTNAME: 'https://LoCaLhOsT:${RELEASE_SMOKE_UPSTREAM_PORT}'
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      KC_HTTPS_CERTIFICATE_FILE: /smoke-tls/upstream.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /smoke-tls/upstream.key
+    volumes:
+      - '${RELEASE_SMOKE_CERT_DIR}:/smoke-tls:ro'
+    ports:
+      - '127.0.0.1:${RELEASE_SMOKE_UPSTREAM_PORT}:8443'

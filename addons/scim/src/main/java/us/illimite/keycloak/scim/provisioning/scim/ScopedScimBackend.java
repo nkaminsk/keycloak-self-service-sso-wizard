@@ -3,6 +3,8 @@ import java.util.List;
 import org.keycloak.scim.resource.spi.SearchOptions;
 /** A scoped transaction boundary, with all candidates validated before paging/count. */
 public interface ScopedScimBackend {
+    enum WriteStatus { COMPLETE, MORE_MEMBERSHIPS, REALM_OWNERSHIP_CONFLICT }
+    default WriteStatus writeStatus(){return WriteStatus.COMPLETE;}
     void authorize(String kind,boolean write);
     ScimProjection get(String kind,String id);
     record Page(List<ScimProjection> resources, long total) {

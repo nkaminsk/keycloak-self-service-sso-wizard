@@ -86,16 +86,20 @@ export async function issueScopedUi(page, f, provider, { purpose = 'CREATE', tar
   return link;
 }
 
-async function strictPair(page, f, before) {
+async function strictPair(page, f, before, linkId) {
+  const completions = async () => (await f.call(`${f.links}/integrations/events?max=100`))
+    .filter(event => event.resourceId === linkId && event.category === 'SETUP' && event.status === 'COMPLETED');
   expect((await sessionRequest(page, f, '/activate', { acceptUntestedRisk: true })).status).toBe(409);
   await expect(page.getByTestId('activate')).toBeDisabled();
   await (await probe(page, 1)).close();
+  expect(await completions()).toHaveLength(0);
   expect((await sessionRequest(page, f, '/activate', { acceptUntestedRisk: true })).status).toBe(409);
   await page.reload();
   await expect(page.getByTestId('probe-1-result')).toBeVisible();
   await (await probe(page, 2)).close();
   expect((await sessionRequest(page, f, '/probe-result')).body).toMatchObject({
     run: 2, verdict: 'STABLE_CONFIRMED', subjectStable: true, sameUser: true });
+  expect(await completions()).toHaveLength(1);
   const afterProof = await f.federation();
   expect(afterProof).toEqual(before);
   return afterProof;
@@ -149,7 +153,7 @@ export async function runCreation({ owner, wizard, browser, f, provider, nativeO
   const context = (await sessionRequest(wizard, f, '')).body;
   expect(context.organizationScoped).toBe(Boolean(f.org));
   expect(context).not.toHaveProperty('provisioning');
-  const afterProof = await strictPair(wizard, f, before);
+  const afterProof = await strictPair(wizard, f, before, link.id);
   await applyChanges(wizard, f, 'CREATE');
   const afterActivation = await f.federation();
   expect(afterActivation).toEqual(before);
@@ -237,7 +241,7 @@ export async function runUpdate({ owner, wizard, browser, f, provider, purpose, 
     await f.pin(provider, (await created.json()).redirectUri);
   } else await wizardDraft(wizard, f, provider, { rotation: true, ...await replacementCredential(f, provider) });
   expect(await liveProvider(f, target.alias)).toEqual(target);
-  const afterProof = await strictPair(wizard, f, before);
+  const afterProof = await strictPair(wizard, f, before, link.id);
   expect(await liveProvider(f, target.alias)).toEqual(target);
   await applyChanges(wizard, f, purpose);
   const after = await liveProvider(f, target.alias);

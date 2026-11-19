@@ -29,7 +29,13 @@ public final class OrgScimAuthentication {
     static Authorized authenticate(KeycloakSession session,String connectionId,boolean discoveryOnly,Runnable admission){
         admission.run();
         try{
-            var realm=session.getContext().getRealm();var store=new JpaProvisioningStore(session);var probe=new KeycloakProvisioningNativeAccess(session);
+            var context=session.getContext();
+            var realm=context.getRealm();
+            var request=context.getHttpRequest();
+            String verb=KeycloakScopedScimBackend.operation(request.getHttpMethod(),request.getUri()==null?null:request.getUri().getPath());
+            var mode="GET".equals(verb)?jakarta.persistence.LockModeType.PESSIMISTIC_READ:jakarta.persistence.LockModeType.PESSIMISTIC_WRITE;
+            var store=new JpaProvisioningStore(session,mode);
+            var probe=new KeycloakProvisioningNativeAccess(session,null,mode,context.getPermissions());
             String authorization=session.getContext().getRequestHeaders().getHeaderString("Authorization");
             if(authorization==null||!authorization.regionMatches(true,0,"Bearer ",0,7))throw denied();
             String bearer=authorization.substring(7);ProvisioningScope scope;String clientId=null,userId=null,method;
@@ -49,7 +55,7 @@ public final class OrgScimAuthentication {
                 current.state="RECOVERY_REQUIRED";current.stateChangedAt=java.time.Instant.now().getEpochSecond();store.flush();throw denied();
             }
             probe.requireOrganization(scope);
-            var events=new ScopedScimAdminEvents(session,connectionId,method,clientId,userId);var nativeAccess=new KeycloakProvisioningNativeAccess(session,events);
+            var events=new ScopedScimAdminEvents(session,connectionId,method,clientId,userId);var nativeAccess=new KeycloakProvisioningNativeAccess(session,events,mode,context.getPermissions());
             return new Authorized(scope,current,store,nativeAccess,new ProvisioningService(store,nativeAccess),events);
         }catch(ProvisioningException|org.keycloak.scim.protocol.ForbiddenException denied){throw denied();}
     }

@@ -113,7 +113,7 @@ it("waits for configuration access before presenting an initial scope", async ()
 it("opens the exact connection and realm from a global row with duplicate aliases", async () => {
  const { fetcher } = setup(); const original = fetcher.getMockImplementation()!;
  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
-  if (url.includes("/targets?")) return json([{ ...connection, id: "native-two", organizationIds: [] }]);
+  if (url.endsWith("/targets/native-two")) return json({ ...connection, id: "native-two", organizationIds: [] });
   if (url.endsWith("/idp-setup-links") && init?.method === "POST") return json({ ...link, setupUrl: "https://sso.test/setup/issued" });
   return original(url);
  });
@@ -168,7 +168,7 @@ it("prefills every association name from the chosen connection even beyond the f
  const sharedOrg = { ...org, id: "shared-org-id", name: "Faraway organization", alias: "faraway" };
  fetcher.mockImplementation(async url => {
   if (url.includes("/workspace/connections?")) return json({ items: [{ connection, realm, organizations: [org, sharedOrg], organizationsEnabled: true }], total: 1, first: 0, max: 20 });
-  if (url.includes("/targets?")) return json([connection]);
+  if (url.includes("/targets/native-one?")) return json(connection);
   if (url.includes("/organizations?")) return json([{ id: org.id, name: org.name, alias: org.alias, domains: [] }]);
   return original(url);
  });

@@ -269,6 +269,7 @@ public class RealmWideScopeTest {
         final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->"getEntityManager".equals(name)?em:null);
         final KeycloakSession session=proxy(KeycloakSession.class,(name,args)->switch(name){
             case "getContext"->context;
+            case "getKeycloakSessionFactory"->proxy(KeycloakSessionFactory.class,(n,a)->null);
             case "getProvider"->{Class<?> type=(Class<?>)args[0];yield type==OrganizationProvider.class?organizations:type==JpaConnectionProvider.class?jpa:null;}
             case "users"->users;case "groups"->groupProvider;case "identityProviders"->providers;
             default->null;

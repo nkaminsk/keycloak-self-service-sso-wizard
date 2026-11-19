@@ -27,7 +27,7 @@ import us.illimite.keycloak.scim.provisioning.ProvisioningScope;
 
 /** Read-only relational counterpart of the native ownership checks. No directory entities enter the
  * persistence context. The same filtered relation supplies the count and the ordered resource page. */
-final class ScopedDirectoryQuery {
+public final class ScopedDirectoryQuery {
     private static final String SCOPE = "p.realmId=:realm and p.connectionId=:connection and p.kind=:kind and p.deleted=false";
     private static final String USERS = " from ProvisionedResourceEntity p join UserEntity u on u.id=p.nativeId and u.realmId=p.realmId ";
     private static final String GROUPS = " from ProvisionedResourceEntity p join GroupEntity g on g.id=p.nativeId and g.realm=p.realmId ";
@@ -55,6 +55,26 @@ final class ScopedDirectoryQuery {
         this.em=em; this.session=session; this.scope=scope; this.kind=kind; this.options=options; this.provider=provider;
     }
 
+    /** Reuse the hierarchy plan for this request. Memberships, role mappings and the current default
+     * role are checked again in each call, including after a native group change. */
+    public static java.util.function.Function<String,Optional<Boolean>> userVisibility(
+            EntityManager em,KeycloakSession session,ProvisioningScope scope) {
+        var directory=new ScopedDirectoryQuery(em,session,scope,"USER",SearchOptions.builder().build(),null);
+        if(!directory.supportsNativeTables())return id->Optional.empty();
+        return nativeId->{
+            var context=session.getContext();
+            if(context.getPermissions()==null||context.getPermissions().getClass()!=DefaultPermissions.class)return Optional.empty();
+            directory.resolveDefaultRole();
+            String hql="select p.id"+USERS+" where "+SCOPE+" and p.nativeId=:user and "+directory.visibleUser("p","u");
+            return Optional.of(!directory.query(hql,String.class).setParameter("user",nativeId).setMaxResults(1).getResultList().isEmpty());
+        };
+    }
+
+    private void resolveDefaultRole() {
+        var role=session.getContext().getRealm().getDefaultRole();
+        allowedRole=role!=null&&!AdminRoles.isAdminRoleOrComposite(role)?role.getId():null;
+    }
+
     boolean supportsNativeTables() {
         var context=session.getContext();
         var realm=context.getRealm();
@@ -62,10 +82,9 @@ final class ScopedDirectoryQuery {
         // Federated providers can contribute live group members that are absent from native JPA tables.
         if(kind.equals("GROUP") && realm.getComponentsStream(realm.getId(),UserStorageProvider.class.getName()).findAny().isPresent())
             return false;
-        var role=realm.getDefaultRole();
-        if(role!=null && !AdminRoles.isAdminRoleOrComposite(role)) allowedRole=role.getId();
+        resolveDefaultRole();
+        if(!usesNativeOrganizationStorage(session.getKeycloakSessionFactory()))return false;
         if(!scope.realmWide()) {
-            if(!usesNativeOrganizationStorage(session.getKeycloakSessionFactory()))return false;
             var orgs=session.getProvider(OrganizationProvider.class);
             rootGroup=orgs.getOrganizationGroup(orgs.getById(scope.organizationId())).getId();
         }
@@ -87,7 +106,7 @@ final class ScopedDirectoryQuery {
         return !deep && (supportsRecursiveGroups(dialect) || dialect==org.hibernate.dialect.MySQLDialect.class);
     }
 
-    static boolean usesNativeOrganizationStorage(KeycloakSessionFactory factories) {
+    public static boolean usesNativeOrganizationStorage(KeycloakSessionFactory factories) {
         var selected=factories.getProviderFactory(OrganizationProvider.class);
         if(selected==null)return false;
         if(selected.getClass()==JpaOrganizationProviderFactory.class)return true;
@@ -154,23 +173,27 @@ final class ScopedDirectoryQuery {
     ScopedScimBackend.Page page() {
         if(kind.equals("USER")) {
             String relation=USERS+" where "+SCOPE+" and "+visibleUser("p","u");
-            long total=query("select count(p.id)"+relation,Long.class).getSingleResult();
-            if(!needsPage(total))return new ScopedScimBackend.Page(List.of(),total);
-            var rows=pageRows("select p.id,p.externalId,p.version,u.username,u.firstName,u.lastName,u.email,"
-                    +"p.active,u.enabled"+relation);
-            return new ScopedScimBackend.Page(rows.stream().map(ScopedDirectoryQuery::userProjection).toList(),total);
+            // Include the first ranked row as a count carrier, even for count=0 or an offset past the end.
+            String ranked="RankedUsers as (select p.id as sid,p.externalId as externalId,p.version as version,"
+                    +"u.username as username,u.firstName as givenName,u.lastName as familyName,u.email as email,"
+                    +"p.active as active,u.enabled as enabled,count(*) over(order by p.id rows unbounded preceding) as pos,"
+                    +"count(*) over() as total"+relation+") ";
+            String hql="select r.sid,r.externalId,r.version,r.username,r.givenName,r.familyName,r.email,r.active,r.enabled,r.pos,r.total "
+                    +"from RankedUsers r where r.pos=1 or (r.pos>:offset and r.pos<=:last) order by r.pos";
+            var rows=filteredCteQuery(ranked+hql,"RankedUsers")
+                    .setParameter("offset",(long)ScopedScimBackend.offset(options))
+                    .setParameter("last",(long)ScopedScimBackend.offset(options)+ScopedScimBackend.limit(options)).getResultList();
+            long total=rows.isEmpty()?0:((Number)rows.get(0)[10]).longValue();
+            var page=rows.stream().filter(r->((Number)r[9]).longValue()>ScopedScimBackend.offset(options))
+                    .limit(ScopedScimBackend.limit(options)).map(ScopedDirectoryQuery::userProjection).toList();
+            return new ScopedScimBackend.Page(page,total);
         }
 
         // Reject oversized native groups before expanding their user visibility graph, even for a count-only search.
         String oversized="select p.id"+GROUPS+" join UserGroupMembershipEntity edge on edge.groupId=g.id where "+visibleGroup()
                 +" group by p.id having count(edge.user.id)>"+KeycloakScopedScimBackend.MAX_GROUP_MEMBERS;
         if(!query(oversized,String.class).setMaxResults(1).getResultList().isEmpty())throw new ModelValidationException("invalid_members");
-        var summary=groupQuery("select sum(case when state.failure=0 then 1L else 0L end),max(state.failure)"
-                +" from MemberState state",Object[].class,false).getSingleResult();
-        if(Integer.valueOf(3).equals(summary[1]))throw new ModelValidationException("invalid_members");
-        if(Integer.valueOf(2).equals(summary[1]))throw new ForbiddenException();
-        long total=summary[0]==null?0:((Number)summary[0]).longValue();
-        return new ScopedScimBackend.Page(needsPage(total)?groupPage():List.of(),total);
+        return groupPage();
     }
 
     /** Filter the groups first, then classify their members once, even when one person is in many groups.
@@ -191,19 +214,30 @@ final class ScopedDirectoryQuery {
                 +" from MemberEdges e left join VisibleUsers v on v.sid=e.sid group by e.groupSid) ";
     }
 
-    private List<ScimProjection> groupPage() {
-        // Page group IDs before expanding edges. Both visibility and member representations come from one statement.
-        String hql="select p.id,p.externalId,p.version,g.name,owned.id from PageGroups pg"
-                +" join ProvisionedResourceEntity p on p.id=pg.sid join GroupEntity g on g.id=p.nativeId"
+    private ScopedScimBackend.Page groupPage() {
+        // A summary always has one row. Its left join carries the total and any validation failure even
+        // when the requested slice is empty. Count, projected member IDs and page share one SQL snapshot.
+        String page=memberStates()+", Summary as (select sum(case when state.failure=0 then 1L else 0L end) as total,"
+                +"max(state.failure) as failure from MemberState state), "
+                +"PageGroups as (select state.sid as sid from MemberState state where state.failure=0"
+                +" order by state.sid offset :offset rows fetch first :pageSize rows only) ";
+        String hql="select p.id,p.externalId,p.version,g.name,owned.id,s.total,s.failure from Summary s"
+                +" left join PageGroups pg on 1=1 left join ProvisionedResourceEntity p on p.id=pg.sid"
+                +" left join GroupEntity g on g.id=p.nativeId"
                 +" left join UserGroupMembershipEntity m on m.groupId=g.id"+MEMBER_OWNERSHIP+" order by p.id,owned.id";
-        var rows=groupQuery(hql,Object[].class,true)
+        var rows=filteredCteQuery(page+hql,"MatchingGroups")
                 .setParameter("offset",ScopedScimBackend.offset(options)).setParameter("pageSize",ScopedScimBackend.limit(options))
                 .setMaxResults(KeycloakScopedScimBackend.MAX_GROUP_EDGES+ScopedScimBackend.limit(options)+1).getResultList();
+        Object[] summary=rows.get(0);
+        if(Integer.valueOf(3).equals(summary[6]))throw new ModelValidationException("invalid_members");
+        if(Integer.valueOf(2).equals(summary[6]))throw new ForbiddenException();
+        long total=summary[5]==null?0:((Number)summary[5]).longValue();
         Map<String,ScimProjection> groups=new LinkedHashMap<>();
         List<Member> members=null;
         int edges=0;
         for(var row:rows) {
             String id=(String)row[0];
+            if(id==null)continue;
             if(!groups.containsKey(id)) {
                 var group=projection(row); group.put("displayName",row[3]);
                 members=new ArrayList<>(); group.put("members",members); groups.put(id,group);
@@ -214,13 +248,7 @@ final class ScopedDirectoryQuery {
                 var member=new Member(); member.setValue((String)row[4]); member.setType("User"); members.add(member);
             }
         }
-        return List.copyOf(groups.values());
-    }
-
-    private boolean needsPage(long total) {return ScopedScimBackend.limit(options)>0 && ScopedScimBackend.offset(options)<total;}
-    private List<Object[]> pageRows(String hql) {
-        return query(hql+" order by p.id",Object[].class).setFirstResult(ScopedScimBackend.offset(options))
-                .setMaxResults(ScopedScimBackend.limit(options)).getResultList();
+        return new ScopedScimBackend.Page(List.copyOf(groups.values()),total);
     }
 
     private static ScimProjection projection(Object[] row) {
@@ -249,13 +277,11 @@ final class ScopedDirectoryQuery {
         return bind(em.createQuery(criteria));
     }
 
-    private <T> TypedQuery<T> groupQuery(String hql,Class<T> type,boolean paged) {
-        String definitions=(recursiveGroups?SAFE_TREE+", ":"with ")+memberStates();
-        if(paged)definitions+=", PageGroups as (select state.sid as sid from MemberState state where state.failure=0"
-                +" order by state.sid offset :offset rows fetch first :pageSize rows only) ";
+    private TypedQuery<Object[]> filteredCteQuery(String hql,String filteredRelation) {
         var cb=(HibernateCriteriaBuilder)em.getCriteriaBuilder();
-        var criteria=cb.createQuery(definitions+hql,type);
-        applyFilter(cb,(CriteriaQuery<?>)criteria.getCteCriteria("MatchingGroups").getCteDefinition());
+        String with=recursiveGroups?SAFE_TREE+", ":"with ";
+        var criteria=cb.createQuery(with+hql,Object[].class);
+        applyFilter(cb,(CriteriaQuery<?>)criteria.getCteCriteria(filteredRelation).getCteDefinition());
         return bind(em.createQuery(criteria));
     }
 

@@ -28,7 +28,7 @@ import {
   type MaintenanceCapability,
 } from "./types";
 import { providerTypeLabel } from "./format";
-import { loadAllPages } from "./pagination";
+import { CatalogueControls, PAGE_SIZE, useCataloguePage } from "../../shared-ui/CataloguePage";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
 import { ProvisioningScopesPicker } from "./ProvisioningScopesPicker";
@@ -170,8 +170,11 @@ export function CreateLinkModal({
   const [tokenDaysError, setTokenDaysError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const profilePage = useCataloguePage(organizationId);
+  const targetPage = useCataloguePage(organizationId);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
-  const [profileId, setProfileId] = useState("");
+  const [profileChoice, setProfileChoice] = useState<ProfileSummary>();
+  const profileId = profileChoice?.id ?? "";
   const [preview, setPreview] = useState<ProfilePreview>();
   const [readyContext, setReadyContext] = useState("");
   const [ruleSummary, setRuleSummary] = useState<{
@@ -192,7 +195,9 @@ export function CreateLinkModal({
   const [providers, setProviders] = useState<IdentityProviderTargetSummary[] | undefined>(
     connection ? [connection] : undefined,
   );
-  const [targetId, setTargetId] = useState<string>(connection?.id ?? "");
+  const [targetChoice, setTargetChoice] = useState<IdentityProviderTargetSummary>();
+  const [browseTargets, setBrowseTargets] = useState(!connection);
+  const targetId = targetChoice?.id ?? "";
   const [inspection, setInspection] = useState<TargetInspection>();
   const [inspectionTargetId, setInspectionTargetId] = useState("");
   const [inspectionError, setInspectionError] = useState<string>();
@@ -225,30 +230,26 @@ export function CreateLinkModal({
   const canPreviewDefault = typeof (api as Partial<AdminApi>).previewDefaultProfile === "function";
 
   useEffect(() => {
-    if (!api.listProfiles || !organizationId) {
-      setProfiles([]);
-      setProfileId("");
-      return;
-    }
+    setProfileChoice(undefined);
+    setTargetChoice(undefined);
+  }, [api, organizationId]);
+
+  useEffect(() => {
     let active = true;
     setProfiles([]);
-    setProfileId("");
-    loadAllPages(
-      (first, max) => api.listProfiles(orgScoped ? organizationId : undefined, false, first, max),
-      () => active,
-    )
-      .then((list) => {
-        if (active) setProfiles(list.filter((item) => item.enabled));
-      })
-      .catch((reason) => {
-        if (active) setPreviewError(safeAdminError(reason, "Could not load setup profiles."));
-      });
-    return () => {
-      active = false;
-    };
-  }, [api, organizationId, orgScoped]);
+    if (api.listProfiles && organizationId && !skipsRules) {
+      api.listProfiles(orgScoped ? organizationId : undefined, false, 0, PAGE_SIZE, profilePage.search, profilePage.after)
+        .then(list => { if (active) setProfiles(list); })
+        .catch(reason => { if (active) setPreviewError(safeAdminError(reason, "Could not load setup profiles.")); });
+    }
+    return () => { active = false; };
+  }, [api, organizationId, orgScoped, skipsRules, profilePage.search, profilePage.after]);
 
-  const selectedTarget = providers?.find((provider) => provider.id === targetId);
+  const selectedTarget = targetChoice;
+  const providerOptions = targetChoice && !providers?.some(row => row.id === targetChoice.id)
+    ? [targetChoice, ...(providers ?? [])] : providers;
+  const profileOptions = profileChoice && !profiles.some(row => row.id === profileChoice.id)
+    ? [profileChoice, ...profiles] : profiles;
   const targetOrganizationIds = useMemo(
     () => selectedTarget?.organizationIds ??
       (selectedTarget?.organizationId ? [selectedTarget.organizationId] : []),
@@ -275,7 +276,7 @@ export function CreateLinkModal({
     ],
     [api, organizations, organizationNames, filterOrganization, targetOrganizationNames, targetOrganizationContext],
   );
-  const selectedProfile = profiles.find((item) => item.id === profileId);
+  const selectedProfile = profileChoice;
   const ruleContext = JSON.stringify([
     profileId,
     selectedProfile?.revision,
@@ -407,35 +408,25 @@ export function CreateLinkModal({
   ]);
 
   useEffect(() => {
-    if (!targetsExisting) {
-      return;
-    }
-    if (!organizationId) {
-      setProviders([]);
-      setTargetId("");
-      return;
-    }
-    let cancelled = false;
+    if (!targetsExisting || !organizationId) return;
+    let active = true;
     setProviders(undefined);
-    setTargetId("");
-    loadAllPages(
-      (first, max) => api.listRotationTargets(orgScoped ? organizationId : undefined, first, max),
-      () => !cancelled,
-    )
-      .then((list) => {
-        if (cancelled) return;
-        setProviders(list);
-        setTargetId(list.some((item) => item.id === connection?.id) ? connection!.id : "");
-      })
-      .catch((reason: unknown) => {
-        if (cancelled) return;
-        setProviders([]);
-        setError(safeAdminError(reason, "Could not load identity providers."));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [targetsExisting, organizationId, orgScoped, api, connection]);
+    const scope = orgScoped ? organizationId : undefined;
+    const direct = connection && !browseTargets;
+    const result = direct ? api.getTarget(connection.id, scope).then(row => [row])
+      : api.listRotationTargets(scope, 0, PAGE_SIZE, targetPage.search, targetPage.after);
+    result.then(rows => {
+      if (!active) return;
+      setProviders(rows);
+      if (direct) setTargetChoice(rows[0]);
+    }).catch(reason => {
+      if (!active) return;
+      setProviders([]);
+      if (direct) setTargetChoice(undefined);
+      setError(safeAdminError(reason, "Could not load identity providers."));
+    });
+    return () => { active = false; };
+  }, [targetsExisting, organizationId, orgScoped, api, connection, browseTargets, targetPage.search, targetPage.after]);
 
   useEffect(() => {
     setInspection(undefined);
@@ -642,7 +633,10 @@ export function CreateLinkModal({
                   type="radio"
                   name="connection-purpose"
                   checked={!targetsExisting}
-                  onChange={() => setPurpose("CREATE")}
+                  onChange={() => {
+                    setTargetChoice(undefined);
+                    setPurpose("CREATE");
+                  }}
                 />{" "}
                 Set up a new connection
               </label>
@@ -679,6 +673,7 @@ export function CreateLinkModal({
                   }}
                   value={organizationId}
                   onChange={(value, organization) => {
+                    setBrowseTargets(true);
                     setOrganizationId(value);
                     setFilterOrganization(organization ? { api, organization } : undefined);
                     if (!value || value === UNSCOPED) setAdditionalOrganizationIds([]);
@@ -854,10 +849,10 @@ export function CreateLinkModal({
                   {...validation.props("target-idp")}
                   validated={validation.errors["target-idp"] ? "error" : "default"}
                   value={targetId}
-                  onChange={(_e, value) => setTargetId(value)}
+                  onChange={(_e, value) => setTargetChoice(providerOptions?.find(row => row.id === value))}
                   aria-label="Existing connection"
                   aria-busy={providers === undefined}
-                  isDisabled={!providers?.length}
+                  isDisabled={!providerOptions?.length}
                 >
                   <FormSelectOption
                     value=""
@@ -869,7 +864,7 @@ export function CreateLinkModal({
                           : "Select an existing connection"
                     }
                   />
-                  {providers?.map((idp) => (
+                  {providerOptions?.map((idp) => (
                     <FormSelectOption
                       key={idp.id}
                       value={idp.id}
@@ -877,6 +872,9 @@ export function CreateLinkModal({
                     />
                   ))}
                 </FormSelect>
+                {connection && !browseTargets
+                  ? <Button type="button" variant="link" onClick={() => setBrowseTargets(true)}>Choose another connection</Button>
+                  : <CatalogueControls label="connections" page={targetPage} rows={providers} />}
                 {selectedTarget && <div className="sso-labeled-context">
                   {selectedTarget.displayName && <span><span className="sso-context-label">Display name: </span>{selectedTarget.displayName}</span>}
                   <span><span className="sso-context-label">Alias: </span>{selectedTarget.alias}</span>
@@ -968,7 +966,7 @@ export function CreateLinkModal({
 
             {!skipsRules &&
               organizationId &&
-              (profiles.length > 0 || isMaintenance || canPreviewDefault) && (
+              (profileOptions.length > 0 || profilePage.input || profilePage.index > 0 || isMaintenance || canPreviewDefault) && (
                 <FormGroup
                   label="Setup profile"
                   fieldId="profile"
@@ -987,7 +985,7 @@ export function CreateLinkModal({
                     validated={validation.errors.profile ? "error" : "default"}
                     aria-label="Setup profile"
                     value={profileId}
-                    onChange={(_e, value) => setProfileId(value)}
+                    onChange={(_e, value) => setProfileChoice(profileOptions.find(row => row.id === value))}
                   >
                     <FormSelectOption
                       value=""
@@ -1005,7 +1003,7 @@ export function CreateLinkModal({
                                   : "Loading default profile…"
                       }
                     />
-                    {profiles.map((profile) => (
+                    {profileOptions.filter(row => row.enabled).map((profile) => (
                       <FormSelectOption
                         key={profile.id}
                         value={profile.id}
@@ -1013,12 +1011,13 @@ export function CreateLinkModal({
                       />
                     ))}
                   </FormSelect>
+                  <CatalogueControls label="setup profiles" page={profilePage} rows={profiles} />
                 </FormGroup>
               )}
             {!(
               organizationId &&
               !skipsRules &&
-              (profiles.length > 0 || isMaintenance || canPreviewDefault)
+              (profileOptions.length > 0 || profilePage.input || profilePage.index > 0 || isMaintenance || canPreviewDefault)
             ) && <span id="profile" tabIndex={-1} />}
             <OwnerFieldError id="profile" errors={validation.errors} />
             {previewError && <Alert variant="warning" isInline title={previewError} role="alert" />}

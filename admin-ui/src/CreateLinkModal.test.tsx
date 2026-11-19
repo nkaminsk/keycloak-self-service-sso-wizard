@@ -52,7 +52,7 @@ it.each([false, true])(
       updateAllowed: true,
     };
     const api = {
-      listRotationTargets: vi.fn(async (scope?: string) => (scope === "a" ? [target] : [])),
+      getTarget: vi.fn().mockResolvedValue(target), listRotationTargets: vi.fn(),
       createLink: vi.fn().mockResolvedValue({ id: "issued" }),
     } as unknown as AdminApi;
     const user = userEvent.setup();
@@ -85,6 +85,8 @@ it.each([false, true])(
         targetIdentityProviderId: "target",
       }),
     );
+    expect(api.getTarget).toHaveBeenCalledWith("target", "a");
+    expect(api.listRotationTargets).not.toHaveBeenCalled();
     expect(vi.mocked(api.createLink).mock.calls[0][0]).not.toHaveProperty("organizationIds");
   },
 );
@@ -276,24 +278,25 @@ it("keeps the same existing-connection picker while its scoped targets load", as
 });
 
 describe("create setup link dialog", () => {
-  it.each([false, true])("loads every profile page for issuance with realm-wide scope %s", async allowRealmWide => {
+  it.each([false, true])("searches a bounded profile page for issuance with realm-wide scope %s", async allowRealmWide => {
     const profiles = Array.from({ length: 205 }, (_, index) => ({ id: `profile-${index}`, name: `Profile ${index}`, enabled: index !== 203, version: 1, revision: 3 }));
     const api = {
-      listProfiles: vi.fn(async (_organizationId: string | undefined, _includeDisabled: boolean, first = 0, max = 100) => profiles.slice(first, first + max)),
+      listProfiles: vi.fn(async (_organizationId: string | undefined, _includeDisabled: boolean, first = 0, max = 20, search = "") => profiles.filter(p => p.name.includes(search)).slice(first, first + max)),
       previewProfile: vi.fn().mockResolvedValue({ profileId: "profile-204", profileRevision: 3, policyHash: "hash", ttlSeconds: 604800, policy: { allowedProtocols: ["saml", "oidc"], branding: { name: "Last setup" }, domains: { verificationRequired: false } } }),
       createLink: vi.fn().mockResolvedValue({ id: "link" }),
     } as unknown as AdminApi;
     const user = userEvent.setup();
     render(<CreateLinkModal api={api} organizations={[{ id: "org-a", name: "Acme", domains: [] }]} allowRealmWide={allowRealmWide} onCreated={vi.fn()} onClose={vi.fn()} />);
+    await screen.findByRole("option", { name: "Profile 0 · revision 3" });
+    expect(api.listProfiles).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByRole("searchbox", { name: "Search setup profiles" }), "Profile 20");
     await screen.findByRole("option", { name: "Profile 204 · revision 3" });
     expect(screen.queryByRole("option", { name: "Profile 203 · revision 3" })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Setup profile" }), "profile-204");
     await screen.findByText(/Last setup.*revision 3/i);
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(api.createLink).toHaveBeenCalledWith(expect.objectContaining({ organizationId: allowRealmWide ? undefined : "org-a", profileId: "profile-204", profileRevision: 3 }));
-    expect(api.listProfiles).toHaveBeenNthCalledWith(1, allowRealmWide ? undefined : "org-a", false, 0, 100);
-    expect(api.listProfiles).toHaveBeenNthCalledWith(2, allowRealmWide ? undefined : "org-a", false, 100, 100);
-    expect(api.listProfiles).toHaveBeenNthCalledWith(3, allowRealmWide ? undefined : "org-a", false, 200, 100);
+    expect(api.listProfiles).toHaveBeenLastCalledWith(allowRealmWide ? undefined : "org-a", false, 0, 20, "Profile 20", undefined);
   });
 
   it("uses a frozen profile preview and pins its revision at issuance", async () => {
@@ -394,13 +397,16 @@ describe("create setup link dialog", () => {
     expect(screen.getByText(/new setup.*revision 1/i)).toBeInTheDocument();
     expect(screen.queryByText(/old setup.*revision 1/i)).not.toBeInTheDocument();
   });
-  it("continues through every full target page and permits selecting a target beyond 100", async () => {
+  it("searches a bounded target page and selects a late match", async () => {
     const targets = Array.from({ length: 205 }, (_, index) => ({ id: `target-${index}`, alias: `Provider ${index}`, providerType: "oidc", organizationId: "org-a" }));
-    const api = { listRotationTargets: vi.fn(async (_org: string, first = 0, max = 100) => targets.slice(first, first + max)), createLink: vi.fn().mockResolvedValue({ id: "link" }) } as unknown as AdminApi;
+    const api = { listRotationTargets: vi.fn(async (_org: string, first = 0, max = 20, search = "") => targets.filter(t => t.alias.includes(search)).slice(first, first + max)), createLink: vi.fn().mockResolvedValue({ id: "link" }) } as unknown as AdminApi;
     const user = userEvent.setup();
     render(<CreateLinkModal mode="update" api={api} organizations={[{ id: "org-a", name: "Acme", domains: [] }]} onCreated={vi.fn()} onClose={vi.fn()} />);
     const target = await screen.findByRole("combobox", { name: "Existing connection" });
-    expect(target.querySelectorAll("option")).toHaveLength(206);
+    await waitFor(() => expect(target.querySelectorAll("option")).toHaveLength(21));
+    expect(api.listRotationTargets).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByRole("searchbox", { name: "Search connections" }), "Provider 204");
+    await waitFor(() => expect(target.querySelector('[value="target-204"]')).toBeTruthy());
     expect(target).toHaveValue("");
     await user.selectOptions(target, "target-204");
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -469,7 +475,7 @@ describe("create setup link dialog", () => {
       />,
     );
     await waitFor(() =>
-      expect(api.listRotationTargets).toHaveBeenCalledWith("org-a", 0, 100),
+      expect(api.listRotationTargets).toHaveBeenCalledWith("org-a", 0, 20, "", undefined),
     );
     await user.selectOptions(await screen.findByRole("combobox", { name: "Existing connection" }), "internal-id");
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -670,6 +676,7 @@ it("retains a context organization outside the directory page while searching up
   const api = {
     listProfiles: vi.fn().mockResolvedValue([]),
     listOrganizations: vi.fn(async (_first: number, _max: number, search: string) => search ? [{ id: "other", name: "Other customer", domains: [] }] : Array.from({ length: 20 }, (_, index) => ({ id: `org-${index}`, name: `Organization ${index}`, domains: [] }))),
+    getTarget: vi.fn().mockResolvedValue({ id: "shared", alias: "Shared SSO", providerType: "oidc", organizationIds: ["later", "other"] }),
     listRotationTargets: vi.fn().mockResolvedValue([{ id: "shared", alias: "Shared SSO", providerType: "oidc", organizationIds: ["later", "other"] }]),
     createLink: vi.fn().mockResolvedValue({ id: "issued" }),
   } as unknown as AdminApi;
@@ -690,7 +697,7 @@ it("retains a context organization outside the directory page while searching up
 it("keeps remotely selected organization names when switching connection modes", async () => {
   const api = {
     listOrganizations: vi.fn(async (_first: number, _max: number, search: string) => search ? [{ id: "later", name: "Later customer", domains: [] }] : []),
-    listRotationTargets: vi.fn().mockResolvedValue([]),
+    listRotationTargets: vi.fn().mockResolvedValue([{ id: "native", alias: "Company SSO", providerType: "oidc", organizationIds: ["later"] }]),
   } as unknown as AdminApi;
   const user = userEvent.setup();
   render(<CreateLinkModal api={api} organizations={[]} allowRealmWide onCreated={vi.fn()} onClose={vi.fn()} />);
@@ -698,8 +705,13 @@ it("keeps remotely selected organization names when switching connection modes",
   await user.click(await screen.findByRole("checkbox", { name: "Later customer" }));
   await user.click(screen.getByRole("radio", { name: "Update an existing connection" }));
   expect(screen.getByRole("option", { name: "Later customer" })).toBeInTheDocument();
+  const picker = () => screen.getByRole("combobox", { name: "Existing connection" });
+  await user.selectOptions(picker(), "native");
+  expect(picker()).toHaveValue("native");
   await user.click(screen.getByRole("radio", { name: "Set up a new connection" }));
   expect(screen.getByRole("button", { name: "Remove Later customer" })).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "Update an existing connection" }));
+  expect(picker()).toHaveValue("");
 });
 
 it("uses the bounded directory page to name every visible association of a shared update", async () => {
@@ -709,7 +721,7 @@ it("uses the bounded directory page to name every visible association of a share
     listOrganizations: vi.fn(async (_first: number, _max: number, search: string) => search
       ? [{ id: "other", name: "Other customer", domains: [] }]
       : [subsidiary, { id: "acme", name: "Acme Demo", domains: [] }]),
-    listRotationTargets: vi.fn().mockResolvedValue([connection]),
+    getTarget: vi.fn().mockResolvedValue(connection),
   } as unknown as AdminApi;
   const user = userEvent.setup();
   render(<CreateLinkModal mode="update" connection={connection} api={api} organizations={[subsidiary]} onCreated={vi.fn()} onClose={vi.fn()} />);
@@ -732,11 +744,11 @@ it("discards shared-association names and late directory pages when the API scop
   const oldApi = {
     listOrganizations: vi.fn().mockResolvedValueOnce([subsidiary, { id: "acme", name: "Acme Demo", domains: [] }])
       .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; })),
-    listRotationTargets: vi.fn().mockResolvedValue([connection]),
+    getTarget: vi.fn().mockResolvedValue(connection),
   } as unknown as AdminApi;
   const nextApi = {
     listOrganizations: vi.fn().mockReturnValue(new Promise((resolve) => { resolveNew = resolve; })),
-    listRotationTargets: vi.fn().mockResolvedValue([connection]),
+    getTarget: vi.fn().mockResolvedValue(connection),
   } as unknown as AdminApi;
   const user = userEvent.setup();
   const view = render(<CreateLinkModal mode="update" connection={connection} api={oldApi} organizations={[subsidiary]} onCreated={vi.fn()} onClose={vi.fn()} />);

@@ -38,10 +38,11 @@ public final class SetupProfilesResource {
     }
     @GET public Response list(@QueryParam("organizationId") String organization,
             @QueryParam("includeDisabled") @DefaultValue("false") boolean disabled,
+            @QueryParam("search") String search, @QueryParam("after") String after,
             @QueryParam("first") @DefaultValue("0") int first, @QueryParam("max") @DefaultValue("50") int max) {
         return run(() -> {
             var actor = actors.get();
-            return Response.ok(service().list(actor, organization, disabled, first, max)).build();
+            return Response.ok(service().list(actor, organization, disabled, first, max, search, after)).build();
         });
     }
     @POST @Consumes(MediaType.APPLICATION_JSON) public Response create(InputStream input) {

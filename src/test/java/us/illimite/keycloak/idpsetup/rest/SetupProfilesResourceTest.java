@@ -12,7 +12,7 @@ public class SetupProfilesResourceTest {
     }
     @Test public void reauthorizesEveryReadBeforePersistenceOrInput() {
         var resource = denied();
-        assertThrows(SetupLinkActor.AccessDeniedException.class, () -> resource.list("org", false, 0, 50));
+        assertThrows(SetupLinkActor.AccessDeniedException.class, () -> resource.list("org", false, null, null, 0, 50));
         assertThrows(SetupLinkActor.AccessDeniedException.class, () -> resource.get("profile"));
         assertThrows(SetupLinkActor.AccessDeniedException.class, resource::settings);
         assertThrows(SetupLinkActor.AccessDeniedException.class, () -> resource.preview("profile", unreadable()));
@@ -29,7 +29,7 @@ public class SetupProfilesResourceTest {
         boolean[] master={false};
         var resource=new SetupProfilesResource(null,()->new SetupLinkActor("owner",true,org->false),
                 action->action.get(),null,true,()->master[0]);
-        assertThrows(SetupLinkActor.AccessDeniedException.class,()->resource.list(null,false,0,50));
+        assertThrows(SetupLinkActor.AccessDeniedException.class,()->resource.list(null,false,null,null,0,50));
         assertThrows(SetupLinkActor.AccessDeniedException.class,()->resource.get("profile"));
         assertThrows(SetupLinkActor.AccessDeniedException.class,resource::settings);
         assertThrows(SetupLinkActor.AccessDeniedException.class,()->resource.create(unreadable()));

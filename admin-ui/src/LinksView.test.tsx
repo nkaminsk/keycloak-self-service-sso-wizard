@@ -140,7 +140,11 @@ it("opens from a later organization page with its name and association selected"
   const organizations = Array.from({ length: 21 }, (_, i) => ({ id: `org-${i}`, name: `Organization ${i}`, domains: [] }));
   const api = {
     getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }),
-    listOrganizations: vi.fn(async (first = 0, max = 20) => organizations.slice(first, first + max)),
+    listOrganizations: vi.fn(async (first = 0, max = 20, search = "", after?: string) => {
+      const matches = organizations.filter(row => row.name.includes(search));
+      const start = after ? matches.findIndex(row => row.id === after) + 1 : first;
+      return matches.slice(start, start + max);
+    }),
     listConnections: vi.fn().mockResolvedValue({ items: [], total: 0, first: 0, max: 20 }),
   } as unknown as AdminApi;
   const user = userEvent.setup();

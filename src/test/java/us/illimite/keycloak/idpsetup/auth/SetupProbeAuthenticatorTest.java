@@ -104,8 +104,8 @@ public class SetupProbeAuthenticatorTest {
         provider.setProviderId("oidc");
         provider.setEnabled(true);
         BrokeredIdentityContext broker = new BrokeredIdentityContext("subject", provider);
-        IDToken token = new IDToken();
-        token.setEmail("person-secret@example.invalid");
+        var token = new org.keycloak.representations.JsonWebToken();
+        token.setOtherClaims("email", "person-secret@example.invalid");
         broker.getContextData().put(OIDCIdentityProvider.VALIDATED_ID_TOKEN, token);
         var selection = java.util.List.of(new SetupMappingSelection.Selection("mail", "Work email", "email", true,
                 new SetupPolicy.MappingSource(SetupPolicy.SourceKind.OIDC_CLAIM, "email")));
@@ -113,6 +113,26 @@ public class SetupProbeAuthenticatorTest {
         assertTrue(result.passed());
         assertFalse(result.toString().contains("person-secret@example.invalid"));
     }
+    @Test public void requiredIssuerMappingMatchesTheNativeAttributeImporter() {
+        var broker = oidcBroker();
+        var token = new org.keycloak.representations.JsonWebToken();
+        token.issuer("https://issuer.example");
+        broker.getContextData().put(OIDCIdentityProvider.VALIDATED_ID_TOKEN, token);
+        var selection = java.util.List.of(new SetupMappingSelection.Selection("issuer", "Issuer", "sourceIssuer", true,
+                new SetupPolicy.MappingSource(SetupPolicy.SourceKind.OIDC_CLAIM, "iss")));
+        var mapping = new org.keycloak.models.IdentityProviderMapperModel();
+        mapping.setConfig(Map.of("claim", "iss", "user.attribute", "sourceIssuer"));
+        var mapper = new org.keycloak.broker.oidc.mappers.UserAttributeMapper();
+        mapper.preprocessFederatedIdentity(null, null, mapping, broker);
+        assertNull(broker.getUserAttribute("sourceIssuer"));
+        assertFalse(SetupProbeAuthenticator.evaluateRequiredClaims(selection, broker).passed());
+        broker.getContextData().put(OIDCIdentityProvider.USER_INFO,
+                org.keycloak.util.JsonSerialization.mapper.createObjectNode().put("iss", token.getIssuer()));
+        mapper.preprocessFederatedIdentity(null, null, mapping, broker);
+        assertEquals(token.getIssuer(), broker.getUserAttribute("sourceIssuer"));
+        assertTrue(SetupProbeAuthenticator.evaluateRequiredClaims(selection, broker).passed());
+    }
+
     @Test public void requiredOidcProbeMatchesNativeUriAndNestedSources() {
         String uri = "https://claims.example/user/email";
         var broker = oidcBroker();

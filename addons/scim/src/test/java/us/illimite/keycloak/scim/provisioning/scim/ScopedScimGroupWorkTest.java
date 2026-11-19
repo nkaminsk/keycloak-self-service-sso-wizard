@@ -16,7 +16,7 @@ public class ScopedScimGroupWorkTest {
     final ScopedScimJpaQueryTest db=new ScopedScimJpaQueryTest();
     final Map<String,Set<String>> memberships=new LinkedHashMap<>();
     final Set<String> privileged=new HashSet<>(),drifted=new HashSet<>();
-    int memberChecks,groupReads,groupProfiles,userProfiles;
+    int sessionBatches,memberChecks,groupReads,groupProfiles,userProfiles;
     ScopedScimProvider<Group> provider;
     KeycloakScopedScimBackend backend;
     @BeforeClass public static void database() throws Exception {ScopedScimJpaQueryTest.database();}
@@ -55,7 +55,10 @@ public class ScopedScimGroupWorkTest {
             return null;
         });
         var store=new JpaProvisioningStore(db.em);
-        backend=new KeycloakScopedScimBackend(db.session,db.scope,store,new ProvisioningService(store,access),access);
+        backend=new KeycloakScopedScimBackend(db.session,db.scope,store,new ProvisioningService(store,access),access,operation->{
+            sessionBatches++;
+            return operation.applyAsInt(new ScopedModelDirectory(db.session,db.scope,access));
+        });
         provider=new ScopedScimProvider<>(db.session,Group.class,backend);
     }
     @After public void cleanup(){db.cleanup();}
@@ -78,6 +81,7 @@ public class ScopedScimGroupWorkTest {
         var stats=ScopedScimJpaQueryTest.factory.getStatistics();stats.clear();
         var count=options("userName sw \"staff-\"",1,0);
         assertEquals(Long.valueOf(157),users.count(count,0));
+        assertEquals("A fresh session per 128 user candidates",2,sessionBatches);
         assertEquals(159,memberChecks);assertEquals(0,userProfiles);
         assertTrue("Scalar batches must not load each candidate entity",stats.getEntityLoadCount()<5);
         assertTrue("SQL reads must scale by batch",stats.getPrepareStatementCount()<20);
@@ -113,6 +117,7 @@ public class ScopedScimGroupWorkTest {
             assertEquals(count,provider.getAll(query).count());
             assertEquals(Long.valueOf(101),provider.count(query,count));
         }
+        assertEquals("Each 10,000 membership edges uses a new session",4,sessionBatches);
         assertEquals("Two validation batches per native query",400,memberChecks);
     }
     @Test public void nativeMembershipChecksSplitDistinctMemberBatches(){

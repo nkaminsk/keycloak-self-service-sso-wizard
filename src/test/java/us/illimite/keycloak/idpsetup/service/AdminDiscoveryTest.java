@@ -54,6 +54,8 @@ public class AdminDiscoveryTest {
             assertEquals("id-100", second.get(0).id());
             assertEquals(5, third.size());
             assertEquals("id-204", third.get(4).id());
+            assertEquals(second, service.listTargets(actor, scope, "target-", 0, 100, first.get(99).id()));
+            assertEquals(List.of(third.get(4)), service.listTargets(actor, scope, "TARGET-204", 0, 20, null));
         }
     }
 
@@ -92,7 +94,12 @@ public class AdminDiscoveryTest {
         assertEquals(5, service.listOrganizations(actor, 200, 100).size());
         assertEquals("org-204", service.listOrganizations(actor, 200, 100).get(4).id());
         assertTrue(service.listOrganizations(actor, 300, 100).isEmpty());
+        assertEquals("org-100", service.listOrganizations(actor, null, 0, 20, "org-099").get(0).id());
+        assertTrue(service.listOrganizations(actor, null, 0, 0, null).isEmpty());
     }
+
+    private final java.util.List<us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture> databases = new ArrayList<>();
+    @org.junit.After public void closeDatabases() { databases.forEach(us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture::close); }
 
     private static IdentityProviderModel provider(String id, String alias, String type) {
         var model = new IdentityProviderModel();
@@ -111,11 +118,15 @@ public class AdminDiscoveryTest {
         });
     }
 
-    private static IdentityProviderSetupService service(List<IdentityProviderModel> providers, List<OrganizationModel> organizations) {
+    private IdentityProviderSetupService service(List<IdentityProviderModel> providers, List<OrganizationModel> organizations) {
         return service(providers, organizations, true);
     }
-    private static IdentityProviderSetupService service(List<IdentityProviderModel> providers, List<OrganizationModel> organizations, boolean enabled) {
+    private IdentityProviderSetupService service(List<IdentityProviderModel> providers, List<OrganizationModel> organizations, boolean enabled) {
+        var database = new us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture(providers, organizations);
+        databases.add(database);
+        var jpa = proxy(org.keycloak.connections.jpa.JpaConnectionProvider.class, (p,m,a) -> database.em());
         var storage = proxy(IdentityProviderStorageProvider.class, (p, m, a) -> {
+            if (m.getName().equals("getById")) return providers.stream().filter(idp -> idp.getInternalId().equals(a[0])).findFirst().orElse(null);
             if (m.getName().equals("getAllStream") || m.getName().equals("getByOrganization")) {
                 int offset = a[1] == null ? 0 : (Integer) a[1];
                 int max = a[2] == null ? Integer.MAX_VALUE : (Integer) a[2];
@@ -129,12 +140,12 @@ public class AdminDiscoveryTest {
             case "isEnabled" -> enabled;
             default -> throw new UnsupportedOperationException(m.getName());
         });
-        var realm = proxy(RealmModel.class, (p, m, a) -> m.getName().equals("isOrganizationsEnabled") ? enabled : "realm");
+        var realm = proxy(RealmModel.class, (p, m, a) -> m.getName().equals("isOrganizationsEnabled") ? enabled : m.getName().equals("isAdminPermissionsEnabled") ? false : "realm");
         var context = proxy(KeycloakContext.class, (p, m, a) -> realm);
         var session = proxy(KeycloakSession.class, (p, m, a) -> switch (m.getName()) {
             case "getContext" -> context;
             case "identityProviders" -> storage;
-            case "getProvider" -> a[0] == OrganizationProvider.class ? orgProvider : null;
+            case "getProvider" -> a[0] == OrganizationProvider.class ? orgProvider : a[0] == org.keycloak.connections.jpa.JpaConnectionProvider.class ? jpa : null;
             default -> throw new UnsupportedOperationException(m.getName());
         });
         return new IdentityProviderSetupService(session, new DeploymentPolicy(false));

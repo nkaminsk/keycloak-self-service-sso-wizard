@@ -133,6 +133,20 @@ public class MultiOrganizationSupportTest {
         assertTrue(added.isEmpty());
     }
 
+    @Test public void additiveSelectionChecksTheCombinedDistinctSetUnderLock() {
+        var current = new HashSet<String>();
+        for (int i = 1; i <= 51; i++) {
+            String id = "org-" + i;
+            organizations.put(id, organization(id, true));
+            if (i < 50) current.add(id);
+        }
+        provider.setOrganizationIds(current);
+        assertEquals(50, service.addConnectionOrganizations("provider", List.of("org-50"), owner).organizationIds().size());
+        assertEquals(50, service.addConnectionOrganizations("provider", List.of("org-50"), owner).organizationIds().size());
+        assertThrows(IdentityProviderSetupException.class, () -> service.addConnectionOrganizations("provider", List.of("org-51"), owner));
+        assertEquals(List.of("org-50"), added);
+    }
+
     @Test public void additionsAreIdempotentAndPreserveExistingNativeSettings() {
         provider.getConfig().put("existing-routing-setting", "unchanged");
         // Organization issuers may extend only connections a setup link established.

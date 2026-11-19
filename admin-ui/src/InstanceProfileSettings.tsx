@@ -4,8 +4,9 @@ import { safeAdminError, type AdminApi } from "./api";
 import { ContextHelp } from "./ContextHelp";
 import { OwnerErrorSummary, OwnerFieldError } from "./OwnerFormErrors";
 import { completionUrlError, useOwnerValidation } from "./ownerValidation";
-import { loadAllPages } from "./pagination";
-import type { ProfileSettings, ProfileSummary } from "./types";
+import { CatalogueControls } from "../../shared-ui/CataloguePage";
+import { useOwnerProfilePage } from "./ownerProfilePage";
+import type { ProfileSettings } from "./types";
 
 const scopes = new WeakMap<AdminApi, number>();
 let nextScope = 0;
@@ -15,7 +16,8 @@ export function InstanceProfileSettings({ api }: { api: AdminApi }) {
 }
 function SettingsForm({ api }: { api: AdminApi }) {
   const [settings, setSettings] = useState<ProfileSettings>();
-  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const directory = useOwnerProfilePage(api, settings?.defaultProfileId);
+  const profiles = directory.options;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
@@ -26,17 +28,17 @@ function SettingsForm({ api }: { api: AdminApi }) {
   });
   useEffect(() => {
     const version = ++lifetime.current;
-    Promise.all([api.getProfileSettings(), loadAllPages((first, max) => api.listProfiles(undefined, true, first, max))])
-      .then(([value, list]) => {
+    api.getProfileSettings()
+      .then(value => {
         if (version !== lifetime.current) return;
-        setSettings(value); setProfiles(list);
+        setSettings(value);
       }).catch(reason => {
         if (version === lifetime.current) setError(safeAdminError(reason, "Could not load instance settings."));
       });
     const activeLifetime = lifetime;
     return () => { activeLifetime.current++; };
   }, [api]);
-  const selected = profiles.find(profile => profile.id === settings?.defaultProfileId);
+  const selected = directory.pinned;
   const unavailable = !!settings?.defaultProfileId && !selected?.enabled;
   const save = async () => {
     if (!settings || unavailable || busy || !validation.validate()) return;
@@ -79,6 +81,8 @@ function SettingsForm({ api }: { api: AdminApi }) {
           {profiles.filter(profile => profile.enabled).map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
         </select>
       </div>
+      <CatalogueControls label="default profiles" page={directory.page} rows={directory.rows} disabled={busy} />
+      {directory.error && <Alert variant="danger" isInline title={directory.error} />}
       {unavailable && <Alert variant="warning" isInline title="Instance default needs attention" className="sso-top">Choose an enabled instance profile or standard rules. New invitations cannot use the unavailable default.</Alert>}
       <details className="sso-instance-websites sso-top-lg" {...(Object.values(validation.errors).some(Boolean) ? { open: true } : {})}>
         <summary>After-setup links</summary>

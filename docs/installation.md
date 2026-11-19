@@ -63,6 +63,16 @@ Keep encryption and rate-limit keys in your deployment's secret store. Retain th
 
 `KC_IDP_SETUP_SESSION_TTL_SECONDS` controls the session inactivity window: 1,800 seconds by default, between 60 and 3,600. User interaction renews the session within the invitation's expiry; background polling does not. Reopening an inactive, unfinished invitation starts setup again with a fresh draft and tests.
 
+## Record retention
+
+Keycloak schedules expiry and reconciliation every five minutes. The worker selects due links in batches of 100 and commits each realm independently. Old audit records and terminal links are deleted in batches of 500. A full batch continues immediately, so large backlogs can drain within one sweep.
+
+| Setting | Default |
+| --- | --- |
+| `KC_IDP_SETUP_EXPIRED_RETENTION_DAYS` | 14 days |
+| `KC_IDP_SETUP_TERMINAL_RETENTION_DAYS` | 90 days |
+| `KC_IDP_SETUP_AUDIT_RETENTION_DAYS` | 365 days |
+
 ## Development snapshots
 
 The current snapshot installs the extension schema into a fresh database. Recreate disposable development databases from earlier snapshots. Keycloak manages native realms, organizations and connections.

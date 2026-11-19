@@ -32,11 +32,25 @@ public final class ProvisioningOwnership {
      * are owned by the realm itself; its removal deletes their metadata, so only existence is checked.
      */
     public static boolean lockOrganization(EntityManager em,ProvisioningScope scope){
+        return lockOrganization(em,scope,LockModeType.PESSIMISTIC_WRITE);
+    }
+    public static boolean lockOrganization(EntityManager em, ProvisioningScope scope, LockModeType mode) {
         if(scope.realmWide())return !em.createQuery("select r.id from RealmEntity r where r.id=:realm",String.class)
             .setParameter("realm",scope.realmId()).setMaxResults(1).getResultList().isEmpty();
         return !em.createQuery("select o.id from OrganizationEntity o where o.realmId=:realm and o.id=:id",String.class)
             .setParameter("realm",scope.realmId()).setParameter("id",scope.organizationId())
-            .setLockMode(LockModeType.PESSIMISTIC_WRITE).setMaxResults(1).getResultList().isEmpty();
+            .setLockMode(mode).setMaxResults(1).getResultList().isEmpty();
+    }
+
+    /** SCIM operations share the organization lifecycle fence. Its root group serializes directory writers
+     * in this organization independently of readers on other connections. Owner changes retain the exclusive fence. */
+    public static boolean lockDirectoryOrganization(EntityManager em, ProvisioningScope scope, LockModeType resourceMode) {
+        if(!lockOrganization(em,scope,LockModeType.PESSIMISTIC_READ))return false;
+        if(scope.realmWide()||resourceMode==LockModeType.PESSIMISTIC_READ)return true;
+        return !em.createQuery("select g.id from GroupEntity g where g.realm=:realm and g.id="
+                        +"(select o.groupId from OrganizationEntity o where o.realmId=:realm and o.id=:org)",String.class)
+                .setParameter("realm",scope.realmId()).setParameter("org",scope.organizationId())
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().isEmpty();
     }
     public static boolean bindingPresent(EntityManager em,ProvisioningConnectionEntity row){
         if(row.clientId!=null&&!exists(em,"ClientEntity",row.realmId,row.clientId))return false;

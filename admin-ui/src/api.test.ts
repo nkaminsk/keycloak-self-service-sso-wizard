@@ -77,6 +77,19 @@ describe("plugin administration API", () => {
     expect(url).not.toContain("/identity-provider/instances");
   });
 
+  it("resolves a selected target by immutable ID and encodes filtered catalogue cursors", async () => {
+    const fetcher = vi.fn<(url: string) => Promise<Response>>(async () => json([])); vi.stubGlobal("fetch", fetcher);
+    const api = new AdminApi("https://keycloak.example", "customer", keycloak);
+    await api.getTarget("provider/a", "org/a");
+    await api.listRotationTargets("org/a", 0, 20, "North & East", "last/id");
+    await api.listProfiles("org/a", false, 0, 20, "North & East", "last/id");
+    expect(new URL(fetcher.mock.calls[0][0]).pathname).toMatch(/\/targets\/provider%2Fa$/);
+    for (const [url] of fetcher.mock.calls.slice(1)) {
+      const params = new URL(url).searchParams;
+      expect(Object.fromEntries(params)).toMatchObject({ organizationId: "org/a", search: "North & East", after: "last/id", first: "0", max: "20" });
+    }
+  });
+
   it("loads passive target inspection within the selected organization", async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ providerType: "oidc", status: "READY", clientSecretRotationSupported: false, certificateChangesSupported: false, endpoints: {} }));
     vi.stubGlobal("fetch", fetchMock);

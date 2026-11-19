@@ -14,11 +14,13 @@ public final class ProbeActivityRecorder {
 
     public void record(IdentityProviderSetupLink link, ProbeScope scope, IdentityProviderSetupProbeResult result) {
         if (result == null || !result.isAvailable() || "second_login_required".equals(result.getMessageCode())) return;
-        boolean passed = ProbeActivationPolicy.isSuccessful(result);
+        boolean passed = ProbeActivationPolicy.isSuccessful(result, link.isRequireTwoSuccessfulTests());
+        // A valid first OIDC sign-in is intermediate for a two-sign-in policy.
+        if (!passed && result.getRun() == 1 && ProbeActivationPolicy.isSuccessful(result)) return;
         String category = passed ? null : failureCategory(result);
         var links = new SetupLinkRepository(session);
         if (!links.tryRecordProbeFeedback(scope, passed ? null : "probe_" + category)) return;
-        if (passed && ProbeActivationPolicy.isSuccessful(result, link.isRequireTwoSuccessfulTests())) links.tryMarkProbeSucceeded(scope);
+        if (passed && !links.tryMarkProbeSucceeded(scope)) return;
         new SetupAuditService(session).recordForLink(link,
                 passed ? SetupAuditEventType.TEST_SUCCEEDED : SetupAuditEventType.TEST_FAILED, null,
                 passed ? SetupAuditService.Outcome.SUCCESS : SetupAuditService.Outcome.FAILED, category);

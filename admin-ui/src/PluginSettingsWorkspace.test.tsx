@@ -49,7 +49,7 @@ it("keeps deployment information independently collapsible below optional realm 
 });
 const notification: RealmNotificationState = { configured: false, id: null, revision: 0, url: null, available: true };
 const config = (): PluginConfiguration => ({ schemaVersion: 1, keycloakVersion: "26.8.2", pluginVersion: "1.0-test", realmName: "customer", setupBaseUrl: "https://sso.example/setup", profileSettings: { completionOrigins: ["https://app.example"], defaultProfileId: null, defaultProfileRevision: null }, notification, deployment: { developmentMode: false, organizationsEnabled: true, publicHttps: true, sharedRateKeyConfigured: true, webhookEncryptionKeyConfigured: false, approvedNotificationOrigins: ["https://hooks.example"], rates: { exchangePerMinute: 20, sessionPerMinute: 60 }, outbox: { historyDays: 30, expiryDays: 7, enabledTargetLimit: 1, totalTargetLimit: 20, workers: 2, cleanupBatch: 100, maxAttemptsPerRun: 100, runBudgetSeconds: 10, cleanupIntervalSeconds: 60, dispatchIntervalSeconds: 5 } } });
-function mockApi(configuration = config()) { return { getConfiguration: vi.fn().mockResolvedValue(configuration), listProfiles: vi.fn<() => Promise<ProfileSummary[]>>().mockResolvedValue([]), saveProfileSettings: vi.fn().mockResolvedValue(undefined), saveNotification: vi.fn<AdminApi["saveNotification"]>().mockResolvedValue({ notification: { ...notification, configured: true, id: "new", revision: 1, url: "https://hooks.example/events" }, secret: "fresh-only-secret" }) }; }
+function mockApi(configuration = config()) { return { getProfile: vi.fn().mockRejectedValue(new AdminApiError("Missing", 404)), getConfiguration: vi.fn().mockResolvedValue(configuration), listProfiles: vi.fn<() => Promise<ProfileSummary[]>>().mockResolvedValue([]), saveProfileSettings: vi.fn().mockResolvedValue(undefined), saveNotification: vi.fn<AdminApi["saveNotification"]>().mockResolvedValue({ notification: { ...notification, configured: true, id: "new", revision: 1, url: "https://hooks.example/events" }, secret: "fresh-only-secret" }) }; }
 async function show(api = mockApi()) {
   const view = render(<PluginSettingsWorkspace api={api as unknown as AdminApi} />);
   await userEvent.setup().click(await screen.findByText("Optional realm settings"));
@@ -108,6 +108,21 @@ it("allows disable even when notification service is unavailable", async () => {
   await user.click(screen.getByRole("button", { name: "Disable notification" }));
   expect(api.saveNotification).toHaveBeenCalledWith({ expectedId: "old", expectedRevision: 3, url: null });
 });
+it("resolves a configured default outside the first page without traversing the catalogue", async () => {
+  const configuration = config();
+  configuration.profileSettings = { ...configuration.profileSettings, defaultProfileId: "late", defaultProfileRevision: 2 };
+  const api = mockApi(configuration);
+  api.listProfiles.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({
+    id: `profile-${i}`, name: `Profile ${i}`, enabled: true, revision: 1, version: 1,
+  })));
+  api.getProfile.mockResolvedValue({ id: "late", name: "Customer default", enabled: true, revision: 2, version: 1 });
+  await show(api);
+  await screen.findByRole("option", { name: "Customer default · revision 2" });
+  expect(screen.getByRole("combobox", { name: "Default profile" })).toHaveValue("late");
+  expect(api.listProfiles).toHaveBeenCalledTimes(1);
+  expect(api.getProfile).toHaveBeenCalledExactlyOnceWith("late");
+});
+
 it.each(["stale", "missing", "disabled"])("requires explicit recovery for a %s default profile", async kind => {
   const configuration = config(); configuration.profileSettings = { ...configuration.profileSettings, defaultProfileId: "profile", defaultProfileRevision: 1 };
   const api = mockApi(configuration); api.listProfiles.mockResolvedValue(kind === "missing" ? [] : [{ id: "profile", name: "Company", enabled: kind !== "disabled", revision: 2, version: 2 }]);

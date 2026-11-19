@@ -6,7 +6,7 @@ import { initKeycloak } from "./keycloak";
 import { AdminApi, listRealms, safeAdminError } from "./api";
 import { AppFrame } from "./AppFrame";
 import { ProvisioningWorkspace } from "./ProvisioningWorkspace";
-import { loadAllPages } from "./pagination";
+import { CatalogueControls, PAGE_SIZE, useCataloguePage } from "../../../../shared-ui/CataloguePage";
 import type { OrganizationSummary, RealmSummary } from "./types";
 export function App() {
  const env = useMemo(() => resolveEnvironment(), []);
@@ -31,16 +31,35 @@ function OrganizationPanel({ api, serverBaseUrl, realm, credentialPending, onCre
  const [organizations, setOrganizations] = useState<OrganizationSummary[]>(); const [available, setAvailable] = useState(true);
  // "realm" selects realm-wide connections; "org:<id>" selects an organization, so no organization ID can collide.
  const [selected, setSelected] = useState(""); const [error, setError] = useState(""); const [reload, setReload] = useState(0);
- useEffect(() => { let current = true; void Promise.all([api.getAccess(), loadAllPages((first, max) => api.listOrganizations(first, max), () => current)])
- .then(([access, values]) => { if (current) { setAvailable(access.organizationsAvailable); setOrganizations(values); setSelected(previous => previous === "realm" || values.some(org => `org:${org.id}` === previous) ? previous : values[0] ? `org:${values[0].id}` : "realm"); setError(""); } })
- .catch(reason => { if (current) setError(safeAdminError(reason, "Could not load organizations.")); }); return () => { current = false; }; }, [api, reload]);
+ const page = useCataloguePage();
+ const [selectedOrg, setSelectedOrg] = useState<OrganizationSummary>();
+ const options = selectedOrg && !organizations?.some(row => row.id === selectedOrg.id)
+   ? [selectedOrg, ...(organizations ?? [])] : organizations ?? [];
+ useEffect(() => { let current = true;
+   api.getAccess().then(access => { if (current) setAvailable(access.organizationsAvailable); })
+     .catch(reason => { if (current) setError(safeAdminError(reason, "Could not load organizations.")); });
+   return () => { current = false; };
+ }, [api, reload]);
+ useEffect(() => { let current = true;
+   api.listOrganizations(page.index * PAGE_SIZE, PAGE_SIZE, page.search).then(values => {
+     if (current) setOrganizations(values);
+   }).catch(reason => { if (current) setError(safeAdminError(reason, "Could not load organizations.")); });
+   return () => { current = false; };
+ }, [api, reload, page.index, page.search]);
+ useEffect(() => {
+   if (!selected && organizations) {
+     setSelected(organizations[0] ? `org:${organizations[0].id}` : "realm");
+     setSelectedOrg(organizations[0]);
+   }
+ }, [selected, organizations]);
  return <>{error && <Alert variant="danger" isInline title={error} />}
  {!organizations && !error && <Spinner aria-label="Loading organizations" />}
  {!available && <Alert variant="info" isInline title="Enable native Organizations for this realm to provision organization members. Realm-wide connections are available below." />}
- {available && organizations?.length === 0 && <p>Create an enabled organization in the native Keycloak console, then refresh.</p>}
- {organizations && <label className="sso-field">Connections for<select value={selected} disabled={credentialPending} onChange={event => setSelected(event.target.value)}><option value="realm">Realm-wide connections</option>{organizations.map(org => <option key={org.id} value={`org:${org.id}`}>{org.name}</option>)}</select></label>}
- <Button variant="link" isDisabled={credentialPending} onClick={() => { setOrganizations(undefined); setReload(value => value + 1); }}>Refresh organizations</Button>
+ {available && !page.input && page.index === 0 && organizations?.length === 0 && <p>Create an enabled organization in the native Keycloak console, then refresh.</p>}
+ {organizations && <label className="sso-field">Connections for<select value={selected} disabled={credentialPending} onChange={event => { setSelected(event.target.value); setSelectedOrg(options.find(org => `org:${org.id}` === event.target.value)); }}><option value="realm">Realm-wide connections</option>{options.map(org => <option key={org.id} value={`org:${org.id}`}>{org.name}</option>)}</select></label>}
+ {available && <CatalogueControls page={page} rows={organizations} label="organizations" disabled={credentialPending} />}
+ <Button variant="link" isDisabled={credentialPending} onClick={() => { setError(""); setOrganizations(undefined); setReload(value => value + 1); }}>Refresh organizations</Button>
  {organizations && selected && <ProvisioningWorkspace key={selected} api={api} onCredentialPending={onCredentialPending}
-   organizationId={selected === "realm" ? undefined : selected.slice(4)} organizationName={organizations.find(org => `org:${org.id}` === selected)?.name}
+   organizationId={selected === "realm" ? undefined : selected.slice(4)} organizationName={selectedOrg?.name}
    endpointBase={`${serverBaseUrl}/realms/${encodeURIComponent(realm)}/scim-provisioning/connections`} />}</>;
 }

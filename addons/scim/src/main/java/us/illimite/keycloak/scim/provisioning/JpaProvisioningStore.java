@@ -11,19 +11,30 @@ import org.keycloak.models.KeycloakSession;
  */
 public final class JpaProvisioningStore implements ProvisioningStore {
     private final EntityManager em;
+    private final LockModeType resourceLock;
     private java.util.function.Consumer<ProvisioningScope> lockScope=scope->{};
     private final java.util.function.Consumer<ProvisionedResourceEntity> events;
     public JpaProvisioningStore(KeycloakSession session) {
+        this(session,null);
+    }
+    /** Only SCIM resource requests choose a shared directory fence. Management retains its exclusive scope lock. */
+    public JpaProvisioningStore(KeycloakSession session,LockModeType directoryMode) {
         this(session.getProvider(JpaConnectionProvider.class).getEntityManager(),row ->
-                us.illimite.keycloak.scim.rest.ScimNativeEvents.resource(session,row));
+                us.illimite.keycloak.scim.rest.ScimNativeEvents.resource(session,row),
+                directoryMode==null?LockModeType.PESSIMISTIC_WRITE:directoryMode);
         lockScope = scope -> {
-            ProvisioningOwnership.lockProviderForConnection(em, scope);
-            if (!ProvisioningOwnership.lockOrganization(em, scope)) throw new ProvisioningException("not_found");
+            ProvisioningOwnership.lockProviderForConnection(em,scope);
+            boolean exists=directoryMode==null?ProvisioningOwnership.lockOrganization(em,scope)
+                    :ProvisioningOwnership.lockDirectoryOrganization(em,scope,directoryMode);
+            if(!exists)throw new ProvisioningException("not_found");
         };
     }
     public JpaProvisioningStore(EntityManager em) {this(em,row -> {});}
     public JpaProvisioningStore(EntityManager em,java.util.function.Consumer<ProvisionedResourceEntity> events) {
-        this.em=Objects.requireNonNull(em);this.events=Objects.requireNonNull(events);
+        this(em,events,LockModeType.PESSIMISTIC_WRITE);
+    }
+    private JpaProvisioningStore(EntityManager em,java.util.function.Consumer<ProvisionedResourceEntity> events,LockModeType resourceLock) {
+        this.em=Objects.requireNonNull(em);this.events=Objects.requireNonNull(events);this.resourceLock=resourceLock;
     }
     /** JPQL for "this connection's organization": realm-wide connections have none. */
     public static String organization(String alias,String organizationId) {
@@ -39,7 +50,7 @@ public final class JpaProvisioningStore implements ProvisioningStore {
                 + organization("c", scope.organizationId());
         Long version = bindOrganization(em.createQuery("select c.version" + predicate, Long.class)
                 .setParameter("connection", scope.connectionId()).setParameter("realm", scope.realmId()),
-                scope.organizationId()).setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+                scope.organizationId()).setLockMode(resourceLock).getSingleResultOrNull();
         if (version == null) return null;
 
         // Compare against the locked SQL revision before reusing an instance from the persistence context or snapshot.
@@ -49,11 +60,12 @@ public final class JpaProvisioningStore implements ProvisioningStore {
         if (row != null) em.detach(row);
         return bindOrganization(em.createQuery("select c" + predicate, ProvisioningConnectionEntity.class)
                 .setParameter("connection", scope.connectionId()).setParameter("realm", scope.realmId()),
-                scope.organizationId()).setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResult();
+                scope.organizationId()).setLockMode(resourceLock).getSingleResult();
     }
     @Override public ProvisionedResourceEntity lockResource(ProvisioningScope scope,String id) {
-        return refreshLocked(scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.id=:id")
-            .setParameter("id",id).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultStream().findFirst().orElse(null));
+        var resource=refreshLocked(scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.id=:id")
+            .setParameter("id",id).setLockMode(resourceLock).getResultStream().findFirst().orElse(null));
+        return resource!=null&&resource.id.equals(id)?resource:null;
     }
     @Override public ProvisionedResourceEntity findExternal(ProvisioningScope scope,String kind,String hash) {
         return refreshLocked(scoped(scope,"select r from ProvisionedResourceEntity r where r.realmId=:realm and r.connectionId=:connection and r.kind=:kind and r.externalIdHash=:hash")
@@ -72,7 +84,7 @@ public final class JpaProvisioningStore implements ProvisioningStore {
     @Override public ProvisioningCredentialEntity lockedCredential(ProvisioningScope scope,String id) {
         return em.createQuery("select c from ProvisioningCredentialEntity c where c.id=:id and c.realmId=:realm and c.connectionId=:connection",ProvisioningCredentialEntity.class)
             .setParameter("id",id).setParameter("realm",scope.realmId()).setParameter("connection",scope.connectionId())
-            .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+            .setLockMode(resourceLock).getSingleResultOrNull();
     }
     @Override public long otherUserBindings(ProvisioningScope scope,String userId) {
         // Terminally disabled connections retain history for cleanup without reserving ownership.
@@ -118,5 +130,5 @@ public final class JpaProvisioningStore implements ProvisioningStore {
     private TypedQuery<ProvisionedResourceEntity> scoped(ProvisioningScope scope,String query) {
         return em.createQuery(query,ProvisionedResourceEntity.class).setParameter("realm",scope.realmId()).setParameter("connection",scope.connectionId());
     }
-    private <T> T refreshLocked(T row) {if(row!=null)em.refresh(row,LockModeType.PESSIMISTIC_WRITE);return row;}
+    private <T> T refreshLocked(T row) {if(row!=null)em.refresh(row,resourceLock);return row;}
 }

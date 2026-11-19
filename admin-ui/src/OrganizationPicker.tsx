@@ -16,7 +16,9 @@ function useOrganizationDirectory(
   selectedIds: string[],
 ) {
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
+  const [anchors, setAnchors] = useState<string[]>([]);
+  const page = anchors.length;
+  const after = anchors.at(-1);
   const context = JSON.stringify([search, page]);
   const remote = typeof api?.listOrganizations === "function";
   const [result, setResult] = useState<{
@@ -27,13 +29,13 @@ function useOrganizationDirectory(
   }>();
   useEffect(() => {
     setSearch("");
-    setPage(0);
+    setAnchors([]);
   }, [api]);
   useEffect(() => {
     if (!remote || !api) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      api.listOrganizations(page * PAGE_SIZE, PAGE_SIZE, search.trim())
+      (after ? api.listOrganizations(0, PAGE_SIZE, search.trim(), after) : api.listOrganizations(0, PAGE_SIZE, search.trim()))
         .then((items) => {
           if (active) setResult({ api, context, items });
         })
@@ -48,7 +50,7 @@ function useOrganizationDirectory(
       active = false;
       window.clearTimeout(timer);
     };
-  }, [api, remote, context, page, search]);
+  }, [api, remote, context, after, search]);
   const current = result?.api === api && result?.context === context ? result : undefined;
   const matches = useMemo(() => remote ? undefined : organizations.filter((org) =>
     `${org.name} ${org.alias ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
@@ -76,9 +78,9 @@ function useOrganizationDirectory(
   return {
     search, page, items, selected, error: remote ? current?.error : undefined,
     hasNext: matches ? (page + 1) * PAGE_SIZE < matches.length : items?.length === PAGE_SIZE,
-    searchFor: (value: string) => { setSearch(value); setPage(0); },
-    previous: () => setPage((value) => Math.max(0, value - 1)),
-    next: () => setPage((value) => value + 1),
+    searchFor: (value: string) => { setSearch(value); setAnchors([]); },
+    previous: () => setAnchors(old => old.slice(0, -1)),
+    next: () => { if (items?.length) setAnchors(old => [...old, items[items.length - 1].id]); },
   };
 }
 

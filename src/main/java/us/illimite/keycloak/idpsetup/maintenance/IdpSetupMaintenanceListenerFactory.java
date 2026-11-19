@@ -39,7 +39,7 @@ import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
  *   extension and has no foreign key to the realm, so its rows are not cascaded when a realm is removed. A
  *   {@link RealmModel.RealmRemovedEvent} listener deletes them.</li>
  *   <li><b>Expired-draft cleanup</b> - a scheduled task expires abandoned links and removes their hidden draft
- *   providers (see {@link ExpiredSetupLinkCleanupTask}).</li>
+ *   providers (see {@link SetupMaintenance}).</li>
  *   <li><b>Abuse-control cleanup</b> - a frequent bounded task removes expired rate-limit buckets.</li>
  * </ul>
  * This is registered as an {@code EventListenerProviderFactory} purely to get the global {@code postInit} hook;
@@ -53,7 +53,7 @@ public class IdpSetupMaintenanceListenerFactory implements EventListenerProvider
     private java.util.concurrent.ExecutorService webhookRequests;
     public us.illimite.keycloak.idpsetup.integration.OutboxPolicy outboxPolicy() { return outboxPolicy; }
 
-    private static final long CLEANUP_INTERVAL_MILLIS = Duration.ofHours(6).toMillis();
+    private static final long CLEANUP_INTERVAL_MILLIS = Duration.ofMinutes(5).toMillis();
     private static final long RECONCILIATION_INTERVAL_MILLIS = Duration.ofMinutes(5).toMillis();
     private static final long RATE_LIMIT_CLEANUP_INTERVAL_MILLIS = Duration.ofMinutes(1).toMillis();
 
@@ -76,9 +76,12 @@ public class IdpSetupMaintenanceListenerFactory implements EventListenerProvider
 
         try (KeycloakSession session = factory.create()) {
             TimerProvider timer = session.getProvider(TimerProvider.class);
-            timer.scheduleTask(new ExpiredSetupLinkCleanupTask(), CLEANUP_INTERVAL_MILLIS, "idp-setup-link-cleanup");
-            timer.scheduleTask(new SetupReconciliationTask(), RECONCILIATION_INTERVAL_MILLIS,
-                    "idp-setup-activation-reconciliation");
+            var maintenance = new SetupMaintenance(factory);
+            var workers = session.getProvider(org.keycloak.executors.ExecutorsProvider.class).getExecutor("idp-setup-maintenance");
+            timer.schedule(SetupMaintenance.background(workers, maintenance::cleanup),
+                    CLEANUP_INTERVAL_MILLIS, "idp-setup-link-cleanup");
+            timer.schedule(SetupMaintenance.background(workers, maintenance::reconcile),
+                    RECONCILIATION_INTERVAL_MILLIS, "idp-setup-activation-reconciliation");
             timer.scheduleTask(new SetupRateLimitCleanupTask(), RATE_LIMIT_CLEANUP_INTERVAL_MILLIS,
                     "idp-setup-rate-limit-cleanup");
             timer.scheduleTask(new us.illimite.keycloak.idpsetup.integration.OutboxCleanupTask(outboxPolicy),

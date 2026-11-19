@@ -99,10 +99,20 @@ public final class SetupProfileService {
     }
 
     public List<ProfileSummary> list(SetupLinkActor actor, String organizationId, boolean includeDisabled, int first, int max) {
+        return list(actor, organizationId, includeDisabled, first, max, null, null);
+    }
+
+    public List<ProfileSummary> list(SetupLinkActor actor, String organizationId, boolean includeDisabled,
+            int first, int max, String search, String afterId) {
         requireScope(actor, organizationId);
         if (includeDisabled) actor.requirePlatformAdmin();
         if (first < 0 || first > 100000 || max < 1 || max > 100) throw SetupPolicy.invalid();
-        return store.catalogue(realmId, masterId(), instanceManagement, includeDisabled, first, max).stream().map(row -> new ProfileSummary(
+        if (search != null && (search.length() > 255 || search.chars().anyMatch(Character::isISOControl))) throw SetupPolicy.invalid();
+        var after = afterId == null ? null : required(afterId, false);
+        if (after != null && (!includeDisabled || after.isInstanceScope() && !instanceManagement) && !after.isEnabled())
+            throw new ProfileNotFoundException();
+        return store.catalogue(realmId, masterId(), instanceManagement, includeDisabled, first, max,
+                search == null || search.isBlank() ? null : search.strip(), after).stream().map(row -> new ProfileSummary(
                 row.getId(), row.getName(), row.isEnabled(), row.getLatestRevision(), row.getVersion(), scope(row))).toList();
     }
 

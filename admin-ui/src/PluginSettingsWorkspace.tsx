@@ -4,8 +4,9 @@ import { AdminApiError, safeAdminError, type AdminApi } from "./api";
 import { ContextHelp } from "./ContextHelp";
 import { OwnerErrorSummary, OwnerFieldError } from "./OwnerFormErrors";
 import { completionUrlError, useOwnerValidation, webhookUrlError } from "./ownerValidation";
-import { loadAllPages } from "./pagination";
-import type { PluginConfiguration, ProfileSettings, ProfileSummary } from "./types";
+import { CatalogueControls } from "../../shared-ui/CataloguePage";
+import { useOwnerProfilePage } from "./ownerProfilePage";
+import type { PluginConfiguration, ProfileSettings } from "./types";
 
 const scopeKeys = new WeakMap<AdminApi, number>();
 let nextScope = 0;
@@ -15,7 +16,6 @@ export function PluginSettingsWorkspace({ api }: { api: AdminApi }) {
 }
 function PluginSettingsForm({ api }: { api: AdminApi }) {
   const [configuration, setConfiguration] = useState<PluginConfiguration>();
-  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [settings, setSettings] = useState<ProfileSettings>();
   const [approvedFields, setApprovedFields] = useState<string[]>([]);
   const [pendingField, setPendingField] = useState("");
@@ -45,16 +45,9 @@ function PluginSettingsForm({ api }: { api: AdminApi }) {
     setSecret(undefined);
     setStatus(undefined);
     try {
-      const [config, list] = await Promise.all([
-        api.getConfiguration(),
-        loadAllPages(
-          (first, max) => api.listProfiles(undefined, true, first, max),
-          () => version === request.current,
-        ),
-      ]);
+      const config = await api.getConfiguration();
       if (version !== request.current) return;
       setConfiguration(config);
-      setProfiles(list);
       setSettings(config.profileSettings);
       setApprovedFields(config.profileSettings.approvedMappingFields ?? []);
       setPendingField("");
@@ -74,7 +67,8 @@ function PluginSettingsForm({ api }: { api: AdminApi }) {
       active.current++;
     };
   }, [reload]);
-  const pinned = profiles.find((profile) => profile.id === settings?.defaultProfileId);
+  const directory = useOwnerProfilePage(api, settings?.defaultProfileId);
+  const { pinned, options: profiles } = directory;
   const invalidDefault =
     !!settings?.defaultProfileId &&
     (!pinned?.enabled || (pinned.scope !== "INSTANCE" && pinned.revision !== settings.defaultProfileRevision));
@@ -181,6 +175,7 @@ function PluginSettingsForm({ api }: { api: AdminApi }) {
             defaultsValidation.reset();
             notificationValidation.reset();
             void reload();
+            void directory.reload();
           }}
           isDisabled={busy || loading}
         >
@@ -253,6 +248,8 @@ function PluginSettingsForm({ api }: { api: AdminApi }) {
                     ))}
                 </select>
               </label>
+              <CatalogueControls label="default profiles" page={directory.page} rows={directory.rows} disabled={busy} />
+              {directory.error && <Alert variant="danger" isInline title={directory.error} />}
               {invalidDefault && (
                 <div className="sso-notice sso-top">
                   <p>

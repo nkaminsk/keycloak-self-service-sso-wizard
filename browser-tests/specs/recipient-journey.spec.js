@@ -151,13 +151,17 @@ for (const provider of ['oidc', 'saml']) {
           [provider]: { ...email.defaultSourceByProtocol[provider], name: 'missing-required-email' } },
       }] },
     } });
-    await openLink(page, await f.issue(provider, { profileId: profile.id, profileRevision: profile.revision }));
+    const link = await f.issue(provider, { profileId: profile.id, profileRevision: profile.revision, requireTwoSuccessfulTests: true });
+    await openLink(page, link);
     await wizardDraft(page, f, provider);
     const before = await f.federation();
     await (await probe(page, 1)).close();
     await (await probe(page, 2)).close();
     const proof = (await sessionRequest(page, f, '/probe-result')).body;
     expect(proof).toMatchObject({ requiredClaimsPassed: false, messageCode: 'required_claims_missing' });
+    const events = (await f.call(`${f.links}/integrations/events?max=100`)).filter(event => event.resourceId === link.id);
+    expect(events.some(event => event.status === 'FAILED')).toBe(true);
+    expect(events.some(event => event.status === 'COMPLETED')).toBe(false);
     expect(proof.details.map(details => details.run)).toEqual([1, 2]);
     expect(JSON.stringify(proof.details)).toContain('person@acme.example');
     const failedDetails = page.locator('details.sso-test-details').last();

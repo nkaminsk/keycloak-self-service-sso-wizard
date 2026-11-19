@@ -38,11 +38,17 @@ public class SetupSchemaTest {
     public static final String CHANGELOG = "META-INF/idp-setup-changelog.xml";
 
     @Test
-    public void freshInstallIsOneChangeSetThatOnlyCreatesTablesAndIndexes() throws Exception {
+public void initialSchemaAndMaintenanceIndexesAreAdditive() throws Exception {
         withLiquibase(() -> {
             for (Database database : List.of(new PostgresDatabase(), new MySQLDatabase(), new MSSQLDatabase())) {
                 var changelog = parse(database);
-                assertEquals("Fresh installations have exactly one changeSet and no upgrade path", 1, changelog.getChangeSets().size());
+                var indexes = changelog.getChangeSets().stream().filter(set -> set.getId().equals("setup-maintenance-due-indexes"))
+                        .findFirst().orElseThrow().getChanges();
+                assertEquals(List.of("STATUS,EXPIRES_AT,ID", "STATUS,ACTIVATING_AT,ID"), indexes.stream().map(change -> {
+                    var index = (CreateIndexChange) change;
+                    assertEquals("IDENTITY_PROVIDER_SETUP_LINK", index.getTableName());
+                    return index.getColumns().stream().map(column -> column.getName()).collect(java.util.stream.Collectors.joining(","));
+                }).toList());
                 var initial = changelog.getChangeSets().get(0);
                 assertNull("Existing tables must fail rather than silently mark the schema installed", initial.getPreconditions());
                 for (var change : initial.getChanges())
@@ -95,11 +101,20 @@ public class SetupSchemaTest {
             try (var connection = DriverManager.getConnection("jdbc:h2:mem:v0_" + UUID.randomUUID())) {
                 var database = new H2Database();
                 database.setConnection(new JdbcConnection(connection));
+                var baseline = new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database);
+                baseline.update(1, new Contexts(), new LabelExpression());
+                try (var insert = connection.createStatement()) {
+                    insert.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,CREATED_AT,EXPIRES_AT,STATUS)"
+                            + " VALUES ('existing','existing-realm',1,100,'ACTIVE')");
+                }
                 for (int startup = 0; startup < 2; startup++)
                     new Liquibase(parse(database), new ClassLoaderResourceAccessor(), database).update(new Contexts(), new LabelExpression());
                 try (var statement = connection.createStatement()) {
                     try (var rows = statement.executeQuery("SELECT COUNT(*) FROM DATABASECHANGELOG")) {
-                        assertTrue(rows.next()); assertEquals(1, rows.getInt(1));
+                        assertTrue(rows.next()); assertEquals(parse(database).getChangeSets().size(), rows.getInt(1));
+                    }
+                    try (var rows = statement.executeQuery("SELECT STATUS FROM IDENTITY_PROVIDER_SETUP_LINK WHERE ID='existing'")) {
+                        assertTrue(rows.next()); assertEquals("ACTIVE", rows.getString(1));
                     }
                     for (String id : List.of("one", "two", "three"))
                         statement.executeUpdate("INSERT INTO IDENTITY_PROVIDER_SETUP_LINK (ID,REALM_ID,TOKEN_HASH,CREATED_AT,EXPIRES_AT,STATUS)"
@@ -109,7 +124,7 @@ public class SetupSchemaTest {
                     assertThrows(SQLException.class, () -> statement.executeUpdate("UPDATE IDENTITY_PROVIDER_SETUP_LINK SET TOKEN_HASH=NULL,SESSION_TOKEN_HASH='session-one' WHERE ID='two'"));
                     statement.executeUpdate("UPDATE IDENTITY_PROVIDER_SETUP_LINK SET TOKEN_HASH=NULL,SESSION_TOKEN_HASH='session-two' WHERE ID='two'");
                     statement.executeUpdate("UPDATE IDENTITY_PROVIDER_SETUP_LINK SET REALM_ID='another-realm',TOKEN_HASH=NULL,SESSION_TOKEN_HASH='session-one' WHERE ID='three'");
-                    try (var rows = statement.executeQuery("SELECT COUNT(*) FROM IDENTITY_PROVIDER_SETUP_LINK WHERE ROW_VERSION=0 AND DRAFT_REVISION=0 AND REQUIRE_TWO_SUCCESSFUL_TESTS=false")) {
+                    try (var rows = statement.executeQuery("SELECT COUNT(*) FROM IDENTITY_PROVIDER_SETUP_LINK WHERE REALM_ID <> 'existing-realm' AND ROW_VERSION=0 AND DRAFT_REVISION=0 AND REQUIRE_TWO_SUCCESSFUL_TESTS=false")) {
                         assertTrue(rows.next()); assertEquals(3, rows.getInt(1));
                     }
                 }

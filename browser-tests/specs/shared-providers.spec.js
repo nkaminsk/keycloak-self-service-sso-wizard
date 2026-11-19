@@ -24,6 +24,7 @@ test('shared providers cannot be listed, issued or rotated through a single-orga
     const unchanged = await f.providers();
     const targets = await f.call(`${f.links}/targets?organizationId=${f.org.id}`, { token: f.delegatedToken });
     expect(targets.some(item => item.id === target.internalId || item.alias === target.alias)).toBe(false);
+    await f.call(`${f.links}/targets/${target.internalId}?organizationId=${f.org.id}`, { token: f.delegatedToken, status: 404 });
     await f.call(f.links, { method: 'POST', token: f.delegatedToken, status: 403, data: issue });
     const sharedUpdate = await f.call(f.links, { method: 'POST', status: 201, data: issue });
     expect([...sharedUpdate.organizationIds].sort()).toEqual([f.org.id, f.other.id].sort());

@@ -164,6 +164,14 @@ public class InstanceProfilesTest {
             assertEquals(4,page.size());
             assertEquals("Only the requested page may be loaded",4,db.factory.getStatistics().getEntityLoadCount());
             assertEquals(16,db.service("a").list(owner,null,true,0,100).size());
+            var allLocal = db.service("a").list(owner,null,true,0,100,"local",null);
+            var firstLocal = db.service("a").list(owner,null,true,0,3,"LOCAL",null);
+            assertEquals(allLocal.subList(0,3), firstLocal);
+            assertEquals(allLocal.subList(3,6), db.service("a").list(owner,null,true,0,3,"local",firstLocal.get(2).id()));
+            assertTrue(db.service("a").list(owner,null,true,0,20,"%",null).isEmpty());
+            String foreign = db.service("b").list(owner,null,true,0,1,"Foreign",null).get(0).id();
+            assertThrows(SetupProfileService.ProfileNotFoundException.class,
+                    () -> db.service("a").list(owner,null,true,0,3,null,foreign));
             assertEquals(8,db.instance().list(owner,null,true,0,100).size());
         }
     }

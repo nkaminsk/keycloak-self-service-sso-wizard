@@ -91,7 +91,7 @@ it("browses organization IDs and all their connections without a global scope dr
 });
 it("searches organizations on the server and continues to the next page", async () => {
   const api = fixture(), user = userEvent.setup();
-  vi.mocked(api.listOrganizations).mockImplementation(async (first = 0, max = 20, search) => search ? [{ ...org, name: "Found", id: "found" }] : Array.from({ length: first ? 1 : max }, (_, i) => ({ ...org, id: `org-${first + i}`, name: `Org ${first + i}` })));
+  vi.mocked(api.listOrganizations).mockImplementation(async (first = 0, max = 20, search, after) => search ? [{ ...org, name: "Found", id: "found" }] : Array.from({ length: after ? 1 : max }, (_, i) => ({ ...org, id: `org-${(after ? max : first) + i}`, name: `Org ${(after ? max : first) + i}` })));
   render(<OrganizationConnectionsWorkspace api={api} organizationsEnabled allowRealmWide onNew={vi.fn()} onUpdate={vi.fn()} />);
   await user.click(await screen.findByRole("button", { name: "Next organizations" }));
   expect(await screen.findByText("org-20")).toBeInTheDocument();

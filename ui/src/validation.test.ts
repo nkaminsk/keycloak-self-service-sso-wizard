@@ -10,6 +10,13 @@ import { isStrictProbeConfirmed, validateActivateStep, validateIdentityProviderS
 import type { ProbeResult, SetupContext } from "./api";
 
 describe("recipient field validation", () => {
+  it("preserves a mixed-case issuer and rejects issuer lists and queries in manual setup", () => {
+    const data = { ...emptyWizardData, providerType: "oidc" as const, issuer: "https://Login.Example/acme" };
+    expect(validateIdentityProviderStep(data).issuer).toBeUndefined();
+    for (const suffix of ["/one,two", "?realm=acme"]) {
+      expect(validateIdentityProviderStep({ ...data, issuer: data.issuer + suffix }).issuer).toMatch(/single issuer/);
+    }
+  });
   it("accepts escaped literal dots only for OIDC mapping paths", () => {
     const field = (providerType: "saml" | "oidc", attributeName: string) => validateMappingStep({ ...emptyWizardData,
       providerType, mappers: [{ userAttribute: "email", attributeName }] });

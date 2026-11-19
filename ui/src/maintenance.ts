@@ -14,6 +14,7 @@ export const endpointsFor = (target: TargetInspection): MaintenanceEndpoint[] =>
 export type MaintenanceData = {
   displayNameSelected: boolean; displayName: string;
   endpoints: Partial<Record<MaintenanceEndpoint, string>>; selectedEndpoints: MaintenanceEndpoint[];
+  keepEndpoints: MaintenanceEndpoint[];
   mappers: DraftMapper[]; selectedMapperTargets: string[];
   clientSecretSelected: boolean; clientSecret: string;
   certificateOperation: "" | "ADD" | "REPLACE" | "RETIRE";
@@ -33,15 +34,16 @@ export function certificateOperationAvailable(operation: CertificateOperation, t
 }
 
 export function emptyMaintenance(target: TargetInspection): MaintenanceData {
-  return { displayNameSelected: false, displayName: target.displayName, endpoints: { ...target.endpoints },
-    selectedEndpoints: [], mappers: target.mappers.map(mapper => ({ ...mapper })), selectedMapperTargets: [],
+  return { displayNameSelected: false, displayName: target.displayName, endpoints: {},
+    selectedEndpoints: [], keepEndpoints: [], mappers: target.mappers.map(mapper => ({ ...mapper })), selectedMapperTargets: [],
     clientSecretSelected: false, clientSecret: "", certificateOperation: "", certificates: "" };
 }
 
 export function selectedMaintenance(target: TargetInspection, prior: MaintenanceRequest, clientSecretSelected = false): MaintenanceData {
   return { ...emptyMaintenance(target), displayNameSelected: prior.displayName !== undefined,
     displayName: prior.displayName ?? target.displayName,
-    endpoints: { ...target.endpoints, ...prior.endpoints }, selectedEndpoints: endpointsFor(target).filter(key => prior.endpoints?.[key] !== undefined),
+    endpoints: { ...prior.endpoints }, keepEndpoints: prior.keepEndpoints ?? [],
+    selectedEndpoints: endpointsFor(target).filter(key => prior.endpoints?.[key] != null || prior.keepEndpoints?.includes(key)),
     mappers: prior.mappers?.length ? [...target.mappers.filter(mapper => !prior.mappers?.some(selected => selected.userAttribute === mapper.userAttribute)), ...prior.mappers] : target.mappers,
     selectedMapperTargets: prior.mappers?.map(mapper => mapper.userAttribute) ?? [],
     clientSecretSelected, clientSecret: "", certificateOperation: prior.certificateOperation ?? "",
@@ -69,6 +71,7 @@ export function validateMaintenance(data: MaintenanceData, target: TargetInspect
     errors.displayName = "Enter an allowed display name (up to 100 visible characters).";
   if (data.selectedEndpoints.length && !allowed.has("ENDPOINTS")) errors.endpoints = "Endpoint changes are unavailable.";
   for (const key of data.selectedEndpoints) {
+    if (correcting && data.keepEndpoints.includes(key) && !data.endpoints[key]) continue;
     try {
       const endpoint = data.endpoints[key] ?? "";
       if (!isValidHttpUrl(endpoint)) throw Error();
@@ -116,7 +119,10 @@ export function buildMaintenancePayload(type: "oidc" | "saml", data: Maintenance
   correcting = false, replaceCredential = false): DraftRequest {
   const maintenance: MaintenanceRequest = {};
   if (data.displayNameSelected) maintenance.displayName = data.displayName.trim();
-  if (data.selectedEndpoints.length) maintenance.endpoints = Object.fromEntries(data.selectedEndpoints.map(key => [key, data.endpoints[key]?.trim()])) as MaintenanceRequest["endpoints"];
+  const keep = data.selectedEndpoints.filter(key => correcting && data.keepEndpoints.includes(key) && !data.endpoints[key]);
+  const replace = data.selectedEndpoints.filter(key => !keep.includes(key));
+  if (keep.length) maintenance.keepEndpoints = keep;
+  if (replace.length) maintenance.endpoints = Object.fromEntries(replace.map(key => [key, data.endpoints[key]?.trim()])) as MaintenanceRequest["endpoints"];
   if (data.selectedMapperTargets.length) maintenance.mappers = data.mappers.filter(mapper => data.selectedMapperTargets.includes(mapper.userAttribute));
   if (!correcting || replaceCredential) {
     if (data.clientSecretSelected) maintenance.clientSecret = data.clientSecret;

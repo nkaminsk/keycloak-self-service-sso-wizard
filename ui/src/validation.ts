@@ -148,25 +148,22 @@ function validateOidcStep(data: WizardData): FieldErrors {
 
   if (!hasMetadata) {
     if (isBlank(data.issuer)) {
-      errors.issuer = "Enter the issuer, or paste the discovery document above.";
+      errors.issuer = "Enter the issuer URL.";
     } else if (!isValidHttpUrl(data.issuer)) {
       errors.issuer = INVALID_URL;
     }
     if (isBlank(data.authorizationUrl)) {
-      errors.authorizationUrl =
-        "Enter the authorization URL, or paste the discovery document above.";
+      errors.authorizationUrl = "Enter the authorization URL.";
     } else if (!isValidHttpUrl(data.authorizationUrl)) {
       errors.authorizationUrl = INVALID_URL;
     }
     if (isBlank(data.tokenUrl)) {
-      errors.tokenUrl =
-        "Enter the token URL, or paste the discovery document above.";
+      errors.tokenUrl = "Enter the token URL.";
     } else if (!isValidHttpUrl(data.tokenUrl)) {
       errors.tokenUrl = INVALID_URL;
     }
     if (isBlank(data.jwksUrl)) {
-      errors.jwksUrl =
-        "Enter the JWKS URL, or paste the discovery document above.";
+      errors.jwksUrl = "Enter the JWKS URL.";
     } else if (!isValidHttpUrl(data.jwksUrl)) {
       errors.jwksUrl = INVALID_URL;
     }

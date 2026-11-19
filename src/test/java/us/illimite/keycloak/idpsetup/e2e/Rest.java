@@ -108,9 +108,13 @@ class Rest {
     }
 
     Resp putJson(String path, String token, String json) {
-        return send(auth(HttpRequest.newBuilder(uri(path)), token)
-                .header("Content-Type", "application/json")
-                .PUT(json == null ? BodyPublishers.noBody() : BodyPublishers.ofString(json)).build());
+        return putJson(path, token, json, Map.of());
+    }
+
+    Resp putJson(String path, String token, String json, Map<String, String> headers) {
+        var request = auth(HttpRequest.newBuilder(uri(path)), token).header("Content-Type", "application/json");
+        headers.forEach(request::header);
+        return send(request.PUT(json == null ? BodyPublishers.noBody() : BodyPublishers.ofString(json)).build());
     }
 
     Resp postBytes(String path, String token, String contentType, byte[] bytes) {

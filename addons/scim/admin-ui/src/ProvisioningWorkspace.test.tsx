@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { AdminApiError, type AdminApi } from "./api";
@@ -73,6 +73,11 @@ it("can abandon a draft after issuing its discovery credential", async () => {
  expect(await screen.findByText("draft-secret")).toBeVisible();
  await user.click(screen.getByRole("button", { name: "I have saved the secret" }));
  await user.click(screen.getByRole("button", { name: "Disable" }));
+ const confirmation = await screen.findByRole("dialog", { name: "Disable provisioning?" });
+ expect(confirmation).toHaveTextContent("Directory ID: directory");
+ expect(confirmation).toHaveTextContent("No identity provider");
+ expect(changeConnection).not.toHaveBeenCalled();
+ await user.click(within(confirmation).getByRole("button", { name: "Disable permanently" }));
  expect(await screen.findByText("Connection disabled.")).toBeVisible();
  expect(changeConnection).toHaveBeenCalledExactlyOnceWith("org", "directory", "disable", 1);
  expect(screen.getByText(/discovery · Retired/)).toBeVisible();
@@ -93,6 +98,7 @@ it("continues cleanup with the returned version and can resume after the owner r
  render(<ProvisioningWorkspace api={api} organizationId="org" />);
  await user.click(await screen.findByRole("button", { name: "Manage connection directory" }));
  await user.click(screen.getByRole("button", { name: "Disable" }));
+ await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disable permanently" }));
  expect(await screen.findByRole("alert")).toHaveTextContent(/Wait 60 seconds, then retry/);
  expect(changeConnection.mock.calls).toEqual([["org", "directory", "disable", 1], ["org", "directory", "disable", 2]]);
  expect(screen.getByRole("button", { name: "Issue credential" })).toBeDisabled();
@@ -210,7 +216,32 @@ it("retains recovery ownership and offers disable instead of activation or crede
   expect(screen.getByText(/native.*binding.*missing|binding.*reconcile/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Issue credential" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Disable / reconcile" }));
+  expect(api.changeConnection).not.toHaveBeenCalled();
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disable permanently" }));
   expect(api.changeConnection).toHaveBeenCalledWith("org", "broken", "disable", 3);
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.queryByText("Connection disabled.")).not.toBeInTheDocument();
+});
+
+it("identifies the provider and organization before retirement and distinguishes unbound directories", async () => {
+ const rows = [
+   { ...connection("bound-directory", "ACTIVE"), targetProviderId: "provider" },
+   connection("static-west", "ACTIVE"), connection("static-east", "ACTIVE"),
+ ];
+ const api = { listConnections: async () => rows, listProviders: async () => [{ id: "provider", alias: "northstar", displayName: "Northstar Directory" }],
+   changeConnection: vi.fn() } as unknown as AdminApi;
+ const user = userEvent.setup();
+ render(<ProvisioningWorkspace api={api} organizationId="org" organizationName="Northstar Engineering" />);
+ const listing = await screen.findByRole("region", { name: "Provisioning connections" });
+ for (const [index, row] of rows.entries()) {
+   const record = (await within(listing).findByRole("button", { name: `Manage connection ${row.id}` })).closest(".sso-record") as HTMLElement;
+   const provider = index ? "No identity provider" : "Northstar Directory";
+   expect(record).toHaveTextContent(provider);
+   expect(record).toHaveTextContent("Northstar Engineering");
+   await user.click(within(record).getByRole("button", { name: "Disable" }));
+   const confirm = screen.getByRole("dialog", { name: "Disable provisioning?" });
+   for (const detail of [provider, "Northstar Engineering", row.id, "permanently", "organization and group access"]) expect(confirm).toHaveTextContent(detail);
+   await user.keyboard("{Escape}");
+   expect(api.changeConnection).not.toHaveBeenCalled();
+ }
 });

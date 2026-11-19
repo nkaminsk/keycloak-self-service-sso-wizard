@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminApi, AdminApiError, safeAdminError, type WorkspaceApi } from "./api";
 import { AddConnectionOrganizationsModal } from "./AddConnectionOrganizationsModal";
 import { ContextHelp } from "./ContextHelp";
+import { DisableProvisioningButton } from "./DisableProvisioningButton";
 import { providerTypeLabel } from "./format";
 import { OrganizationContext, RealmContext } from "./WorkspaceScope";
 import type { WorkspaceConnection, WorkspacePage, WorkspaceQuery } from "./types";
@@ -12,7 +13,7 @@ import { provisioningConnectionSummary } from "./provisioning";
 export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refreshKey, provisioningApi, onUpdate, onDenied }: {
   api: WorkspaceApi; query: WorkspaceQuery; serverBaseUrl: string; keycloak: Keycloak; refreshKey: number;
   provisioningApi?: AdminApi;
-  onUpdate: (item: WorkspaceConnection) => void; onDenied?: () => void;
+  onUpdate: (item: WorkspaceConnection, trigger: HTMLElement) => void; onDenied?: () => void;
 }) {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
@@ -87,20 +88,22 @@ export function ConnectionsWorkspace({ api, query, serverBaseUrl, keycloak, refr
             </td>
             <td><RealmContext realm={realm} /><small>Realm ID: <code>{realm.id}</code></small></td>
             <td>{connection.organizationIds.length ? <details className="sso-connection-organizations">
-              <summary>{connection.organizationIds.length} {connection.organizationIds.length === 1 ? "organization" : "organizations"}{connection.shared ? " · Shared connection" : ""}</summary>
+              <summary>{connection.organizationIds.length === 1 ? known.get(connection.organizationIds[0])?.name || known.get(connection.organizationIds[0])?.alias || "1 organization" : `${connection.organizationIds.length} organizations`}{connection.shared ? " · Shared connection" : ""}</summary>
               {connection.organizationIds.map(id => <div key={id}>{known.has(id) ? <OrganizationContext organization={known.get(id)!} /> : <small>Organization ID: <code>{id}</code></small>}</div>)}
             </details> : <span>Realm Connection (no orgs)</span>}</td>
-            <td><div className="sso-connection-actions">{connection.updateAllowed ? <Button variant="secondary" data-testid={`update-connection-${connection.id}`} onClick={() => onUpdate(item)}>Create update link</Button> :
+            <td><div className="sso-connection-actions">{connection.updateAllowed ? <Button variant="secondary" data-testid={`update-connection-${connection.id}`} onClick={event => onUpdate(item, event.currentTarget)}>Create update link</Button> :
               <span className="sso-field-hint">Manage in Keycloak<ContextHelp label={`update permission for ${connection.displayName || connection.alias}`}>Update links are unavailable for this connection's permissions or settings. Shared updates require permission for every organization.</ContextHelp></span>}
               {item.organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="link" onClick={() => { setNotice(undefined); setAdding(item); }}>Add organizations</Button>}
               {provisioning?.disableAction && provisioningApi && realm.id === query.realmId &&
-                <Button variant="link" isDanger isDisabled={disabling} onClick={() => void disableProvisioning(provisioningApi, realm.id, connection.id, connection.provisioningConnectionId)}>{provisioning.disableAction}</Button>}
+                <DisableProvisioningButton key={connection.provisioningConnectionId} connection={connection}
+                  organizations={connection.organizationIds.map(id => known.get(id)?.name || known.get(id)?.alias || id)}
+                  action={provisioning.disableAction} busy={disabling} onDisable={() => void disableProvisioning(provisioningApi, realm.id, connection.id, connection.provisioningConnectionId)} />}
             </div></td>
           </tr>;
         })}</tbody>
       </table></div>
       {!current.page.items.length && <p className="sso-focused-empty">No matching connections.</p>}
-      <div className="sso-focused-pagination"><span>{current.page.total} connections</span><div>
+      <div className="sso-focused-pagination"><span>{current.page.total} {current.page.total === 1 ? "connection" : "connections"}</span><div>
         <Button variant="secondary" aria-label="Previous connections page" isDisabled={first === 0} onClick={() => setPosition({ context: filterContext, first: Math.max(0, first - 20) })}>Previous</Button>{" "}
         <Button variant="secondary" aria-label="Next connections page" isDisabled={first + 20 >= current.page.total} onClick={() => setPosition({ context: filterContext, first: first + 20 })}>Next</Button>
       </div></div>

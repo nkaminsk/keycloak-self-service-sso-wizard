@@ -1,6 +1,6 @@
 import { Alert, Button, FormSelect, FormSelectOption, Label, Modal, ModalVariant, PageSection, Spinner, Title } from "@patternfly/react-core";
 import type Keycloak from "keycloak-js";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminApi, AdminApiError, safeAdminError, type WorkspaceApi } from "./api";
 import { ActivityWorkspace } from "./ActivityWorkspace";
 import { ContextHelp } from "./ContextHelp";
@@ -50,6 +50,17 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
   const [selectedId, setSelectedId] = useState<string>();
   const [creating, setCreating] = useState<{ mode: ConnectionLinkMode; realm?: WorkspaceRealm; connection?: IdentityProviderTargetSummary; organization?: OrganizationSummary; organizations?: OrganizationSummary[] }>();
   const [created, setCreated] = useState<{ link: SetupLink; organizations: OrganizationSummary[] }>();
+  const createTrigger = useRef<HTMLElement>();
+  const openCreation = (trigger: HTMLElement, options: NonNullable<typeof creating>) => {
+    createTrigger.current = trigger;
+    setCreating(options);
+  };
+  useEffect(() => {
+    if (!creating && !created && createTrigger.current) {
+      createTrigger.current.focus();
+      createTrigger.current = undefined;
+    }
+  }, [creating, created]);
   const [revoking, setRevoking] = useState<WorkspaceLink>();
   const withdrawingProvisioning = revoking?.link.status === "ACTIVATED";
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -105,7 +116,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
     <PageSection variant="light" className="sso-focused-heading">
       <div><div className="sso-eyebrow">SSO administration</div><Title headingLevel="h1" size="2xl">{section}</Title>
         <p>{section === "Links" ? "Create and manage customer setup invitations." : section === "Activity" ? "Customer setup progress and failures." : section === "Connections" ? "Existing SSO connections and their organizations." : section === "Profiles" ? "Reusable rules copied into new invitations." : "Instance defaults and settings for each realm."}</p></div>
-      {(section === "Links" || section === "Connections") && <Button variant="primary" data-testid="create-link" onClick={() => setCreating({ mode: "new", realm })}>Create link</Button>}
+      {(section === "Links" || section === "Connections") && <Button variant="primary" data-testid="create-link" onClick={event => openCreation(event.currentTarget, { mode: "new", realm })}>Create link</Button>}
     </PageSection>
     <PageSection className="sso-sheet sso-focused-sheet">
       <nav className="sso-focused-nav" aria-label="Setup administration">{sections.map(name => <Button key={name} variant="plain" className={section === name ? "sso-focused-tab-active" : ""} aria-current={section === name ? "page" : undefined} onClick={() => { setSection(name); setSelectedId(undefined); }}>{name}</Button>)}</nav>
@@ -136,7 +147,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
           {!current && <Spinner size="lg" aria-label="Loading setup links" />}
           {current?.error && <Alert variant="danger" isInline title={current.error} />}
           {current?.page && <>
-            <div className="sso-table-wrap"><table className="pf-v5-c-table sso-focused-table" role="grid" aria-label="Setup links">
+            {current.page.items.length ? <div className="sso-table-wrap"><table className="pf-v5-c-table sso-focused-table" role="grid" aria-label="Setup links">
               <thead><tr><th>Connection / scope</th>{!selected && <th>Purpose</th>}<th>Progress</th>{!selected && <th>Expires</th>}<th /></tr></thead>
               <tbody>{current.page.items.map(item => <tr key={`${item.realm.id}-${item.link.id}`} className={selected?.link.id === item.link.id ? "sso-focused-selected" : ""}>
                 <td><strong>{item.link.targetIdentityProviderAlias || item.link.pendingIdentityProviderAlias || "Pending connection"}</strong>{(item.link.targetIdentityProviderAlias || item.link.pendingIdentityProviderAlias) && <small>Connection alias</small>}<RealmContext realm={item.realm} /><OrganizationScopeSummary organizations={item.organizations} /><small>{item.link.allowedProviderTypes.map(providerTypeLabel).join(" · ")}</small></td>
@@ -145,9 +156,8 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
                 {!selected && <td>{formatExpiry(item.link.expiresAt)}</td>}
                 <td><Button variant="link" isInline aria-label="View details" onClick={() => setSelectedId(item.link.id)}>View</Button></td>
               </tr>)}</tbody>
-            </table></div>
-            {!current.page.items.length && <p className="sso-focused-empty">No matching setup links.</p>}
-            <div className="sso-focused-pagination"><span>{current.page.total} links</span><div><Button variant="secondary" aria-label="Previous links page" isDisabled={first === 0} onClick={() => { setSelectedId(undefined); setFirst(Math.max(0, first - 20)); }}>Previous</Button>{" "}<Button variant="secondary" aria-label="Next links page" isDisabled={first + 20 >= current.page.total} onClick={() => { setSelectedId(undefined); setFirst(first + 20); }}>Next</Button></div></div>
+            </table></div> : <p className="sso-focused-empty">No matching setup links.</p>}
+            <div className="sso-focused-pagination"><span>{current.page.total} {current.page.total === 1 ? "link" : "links"}</span><div><Button variant="secondary" aria-label="Previous links page" isDisabled={first === 0} onClick={() => { setSelectedId(undefined); setFirst(Math.max(0, first - 20)); }}>Previous</Button>{" "}<Button variant="secondary" aria-label="Next links page" isDisabled={first + 20 >= current.page.total} onClick={() => { setSelectedId(undefined); setFirst(first + 20); }}>Next</Button></div></div>
           </>}
         </section>
         {selected && <aside aria-label="Setup progress" className="sso-focused-detail">
@@ -156,7 +166,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
           <LinkDetail link={selected.link} organizations={organizationsFor(selected)} serverBaseUrl={serverBaseUrl} realm={selected.realm.name} />
           <h3 className="sso-top">Setup activity</h3><ActivityWorkspace key={selected.link.id} api={api} query={{ realmId: selected.realm.id, setupLinkId: selected.link.id }} refreshKey={revision} compact />
           <div className="sso-row sso-top">
-            <Button variant="secondary" onClick={() => setCreating({ mode: "new", realm: selected.realm })}>Create another link</Button>
+            <Button variant="secondary" onClick={event => openCreation(event.currentTarget, { mode: "new", realm: selected.realm })}>Create another link</Button>
             {canWithdrawProvisioning(selected.link)
               ? <Button variant="danger" onClick={() => setRevoking(selected)}>Withdraw provisioning</Button>
               : <Button variant="danger" isDisabled={isTerminal(selected.link.status)} onClick={() => setRevoking(selected)}>Revoke link</Button>}
@@ -166,7 +176,7 @@ function Workspace({ api, serverBaseUrl, keycloak, onDenied }: {
       {section === "Activity" && <ActivityWorkspace api={api} query={{ realmId: realm?.id, organizationId: organization?.id, outcome }} refreshKey={revision} />}
       {section === "Connections" && <ConnectionsWorkspace key={connectionsReset} api={api} query={{ realmId: realm?.id, organizationId: organization?.id, realmOnly }} serverBaseUrl={serverBaseUrl} keycloak={keycloak} refreshKey={revision} onDenied={onDenied}
         provisioningApi={currentAccess?.value?.provisioningAvailable ? realmApi : undefined}
-        onUpdate={item => setCreating({ mode: "update", realm: item.realm, connection: { ...item.connection, organizationId: item.connection.organizationIds[0] }, organizations: item.organizations.map(org => ({ id: org.id, name: org.name || org.alias || "Deleted organization", alias: org.alias ?? undefined, domains: [] })) })} />}
+        onUpdate={(item, trigger) => openCreation(trigger, { mode: "update", realm: item.realm, connection: { ...item.connection, organizationId: item.connection.organizationIds[0] }, organizations: item.organizations.map(org => ({ id: org.id, name: org.name || org.alias || "Deleted organization", alias: org.alias ?? undefined, domains: [] })) })} />}
       {scoped && <>
         {(!currentInstanceAccess || !configurationReady) && <Spinner size="lg" aria-label="Checking instance access" />}
         {currentInstanceAccess?.error && <Alert variant="danger" isInline title={currentInstanceAccess.error} />}

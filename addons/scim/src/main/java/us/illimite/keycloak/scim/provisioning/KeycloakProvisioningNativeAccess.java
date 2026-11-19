@@ -53,6 +53,9 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
     @Override public boolean bindingPresent(ProvisioningConnectionEntity connection){return ProvisioningOwnership.bindingPresent(em,connection);}
     @Override public void requireOrganization(ProvisioningScope scope) {if(scope.realmWide())requireRealm(scope);else organization(scope);}
     @Override public String create(ProvisioningService.UserProfile profile) {
+        // Only a fresh account inherits realm defaults. Retries and adoption take a different lifecycle path.
+        if (realm.getDefaultGroupsStream().anyMatch(this::grantsAuthority))
+            throw new ProvisioningException("default_group_policy_conflict");
         var userProfile=session.getProvider(UserProfileProvider.class).create(UserProfileContext.SCIM,attributes(profile));
         userProfile.validate();var user=userProfile.create(false);user.setEnabled(true);return user.getId();
     }
@@ -62,8 +65,14 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         UserEntity row=em.find(UserEntity.class,id,LockModeType.PESSIMISTIC_WRITE);
         if(row==null||!realm.getId().equals(row.getRealmId()))throw new ProvisioningException("not_found");
         em.refresh(row,LockModeType.PESSIMISTIC_WRITE);
-        var user=user(id);
-        boolean local=row.getFederationLink()==null;
+        return modelUserState(scope,org,user(id),row.isEnabled(),row.getFederationLink()==null);
+    }
+    @Override public UserState readLocalUser(ProvisioningScope scope,String id,boolean enabled) {
+        requireRealm(scope);
+        var org=scope.realmWide()?null:organization(scope);
+        return modelUserState(scope,org,user(id),enabled,true);
+    }
+    private UserState modelUserState(ProvisioningScope scope,OrganizationModel org,UserModel user,boolean enabled,boolean local) {
         var defaultRole=realm.getDefaultRole();
         boolean authority=user.isServiceAccount()||user.getServiceAccountClientLink()!=null
             ||session.getContext().getPermissions().isAdminUser(user)
@@ -79,7 +88,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
                 else if(groupAuthority||!defaults.contains(group.getId()))groups.add(group.getId());
             }
             Set<String> orgIds=organizationsEnabled()?organizations.getByMember(user).map(OrganizationModel::getId).collect(Collectors.toSet()):orgGroups;
-            return new UserState(row.isEnabled(),local,privileged,false,Set.copyOf(orgIds),Set.copyOf(groups));
+            return new UserState(enabled,local,privileged,false,Set.copyOf(orgIds),Set.copyOf(groups));
         }
         Set<String> orgIds=organizations.getByMember(user).map(OrganizationModel::getId).collect(Collectors.toSet());
         var root=organizations.getOrganizationGroup(org);
@@ -87,7 +96,7 @@ public final class KeycloakProvisioningNativeAccess implements ProvisioningNativ
         boolean privileged=authority||user.getGroupsStream().anyMatch(group->outsideOrganizationProvisioning(group,defaults))
             ||(orgIds.contains(org.getId())&&grantsAuthority(root))||directoryGroups.stream().anyMatch(this::grantsAuthority);
         Set<String> groups=directoryGroups.stream().map(GroupModel::getId).filter(group->!root.getId().equals(group)).collect(Collectors.toSet());
-        return new UserState(row.isEnabled(),local,privileged,organizations.isManagedMember(org,user),Set.copyOf(orgIds),Set.copyOf(groups));
+        return new UserState(enabled,local,privileged,organizations.isManagedMember(org,user),Set.copyOf(orgIds),Set.copyOf(groups));
     }
     private boolean organizationsEnabled(){return organizations!=null&&organizations.isEnabled();}
     private Set<String> defaultGroupIds(){return realm.getDefaultGroupsStream().map(GroupModel::getId).collect(Collectors.toSet());}

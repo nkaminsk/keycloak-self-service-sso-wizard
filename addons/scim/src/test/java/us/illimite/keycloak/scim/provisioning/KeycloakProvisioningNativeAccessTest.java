@@ -42,6 +42,24 @@ public class KeycloakProvisioningNativeAccessTest {
         assertEquals(List.of("kept"),state.attributes.get("custom"));
     }
 
+    @Test public void readonlyUserVisibilityUsesCurrentProviderPermissionsAndMembershipWithoutRowLocks() {
+        var state=new State();
+        var access=state.access();
+        var visible=access.readLocalUser(SCOPE,"user",false);
+        assertFalse(visible.enabled());assertTrue(visible.local());
+        ProvisioningService.requireReadableUser(SCOPE,true,visible);
+        state.privileged=true;
+        var protectedUser=access.readLocalUser(SCOPE,"user",true);
+        assertEquals("user_not_manageable",assertThrows(ProvisioningException.class,
+                ()->ProvisioningService.requireReadableUser(SCOPE,true,protectedUser)).getMessage());
+        state.privileged=false;state.member=false;
+        var drifted=access.readLocalUser(SCOPE,"user",true);
+        assertEquals("membership_drift",assertThrows(ProvisioningException.class,
+                ()->ProvisioningService.requireReadableUser(SCOPE,true,drifted)).getMessage());
+        ProvisioningService.requireReadableUser(SCOPE,false,drifted);
+        assertEquals(0,state.jpaReads);
+    }
+
     @Test public void knownManagedMemberIsRejectedWithoutDetaching() {
         var state=new State();state.managed=true;
         assertThrows(ProvisioningException.class,()->state.access().removeMember(SCOPE,"user"));
@@ -61,14 +79,16 @@ public class KeycloakProvisioningNativeAccessTest {
     private static final class State {
         final Map<String,List<String>> attributes=new HashMap<>();
         final AtomicInteger managedChecks=new AtomicInteger();
-        boolean member=true,deletedUser,managed,foreignSubgroup;
-        int leaveEvents,adminEvents;
+        boolean member=true,deletedUser,managed,foreignSubgroup,privileged;
+        int leaveEvents,adminEvents,jpaReads;
         OrganizationModel contextOrganization;
-        final RealmModel realm=proxy(RealmModel.class,(name,args)->switch(name){case "getId"->"realm";default->null;});
+        final RealmModel realm=proxy(RealmModel.class,(name,args)->switch(name){case "getId"->"realm";case "getDefaultGroupsStream"->java.util.stream.Stream.empty();default->null;});
         final OrganizationModel org=proxy(OrganizationModel.class,(name,args)->switch(name){case "getId"->"org";case "isEnabled"->true;default->null;});
-        final GroupModel root=proxy(GroupModel.class,(name,args)->switch(name){case "getId"->"root";default->null;});
+        final GroupModel root=proxy(GroupModel.class,(name,args)->switch(name){case "getId"->"root";case "getRoleMappingsStream"->java.util.stream.Stream.empty();default->null;});
         final UserModel user=proxy(UserModel.class,(name,args)->switch(name){
             case "getId"->"user";
+            case "isServiceAccount"->false;
+            case "getRoleMappingsStream","getGroupsStream"->java.util.stream.Stream.empty();
             case "isMemberOf"->member&&args[0]==root;
             case "leaveGroup"->{member=false;yield null;}
             case "getAttributeStream"->attributes.getOrDefault(args[0],List.of()).stream();
@@ -78,6 +98,7 @@ public class KeycloakProvisioningNativeAccessTest {
         });
         final KeycloakContext context=proxy(KeycloakContext.class,(name,args)->switch(name){
             case "getRealm"->realm;
+            case "getPermissions"->proxy(Permissions.class,(n,a)->"isAdminUser".equals(n)&&privileged);
             case "getOrganization"->contextOrganization;
             case "setOrganization"->{contextOrganization=(OrganizationModel)args[0];yield null;}
             default->null;
@@ -85,6 +106,8 @@ public class KeycloakProvisioningNativeAccessTest {
         final OrganizationProvider organizations=proxy(OrganizationProvider.class,(name,args)->switch(name){
             case "isEnabled"->true;
             case "getById"->org;
+            case "getByMember"->member?java.util.stream.Stream.of(org):java.util.stream.Stream.empty();
+            case "getOrganizationGroupsByMember"->java.util.stream.Stream.empty();
             case "getOrganizationGroup"->root;
             case "isManagedMember"->{boolean wasManaged=managed;if(managedChecks.incrementAndGet()==1)managed=true;yield wasManaged;}
             case "removeMember"->{if(managed)deletedUser=true;member=false;foreignSubgroup=false;yield true;}
@@ -106,7 +129,11 @@ public class KeycloakProvisioningNativeAccessTest {
             default->null;
         });
         final KeycloakSessionFactory factory=proxy(KeycloakSessionFactory.class,(name,args)->switch(name){case "publish"->{leaveEvents++;yield null;}default->null;});
-        final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->switch(name){case "getEntityManager"->proxy(EntityManager.class,(n,a)->"find".equals(n)&&member?new org.keycloak.models.jpa.entities.UserGroupMembershipEntity():null);default->null;});
+        final JpaConnectionProvider jpa=proxy(JpaConnectionProvider.class,(name,args)->switch(name){
+            case "getEntityManager"->proxy(EntityManager.class,(n,a)->{
+                jpaReads++;return "find".equals(n)&&member?new org.keycloak.models.jpa.entities.UserGroupMembershipEntity():null;
+            });default->null;
+        });
         final KeycloakSession session=proxy(KeycloakSession.class,(name,args)->switch(name){
             case "getContext"->context;
             case "getProvider"->{Class<?> type=(Class<?>)args[0];yield type==OrganizationProvider.class?organizations:type==JpaConnectionProvider.class?jpa:type==UserProfileProvider.class?profiles:null;}

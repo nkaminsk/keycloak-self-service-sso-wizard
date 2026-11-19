@@ -16,31 +16,42 @@ public class ScopedScimGroupWorkTest {
     final ScopedScimJpaQueryTest db=new ScopedScimJpaQueryTest();
     final Map<String,Set<String>> memberships=new LinkedHashMap<>();
     final Set<String> privileged=new HashSet<>(),drifted=new HashSet<>();
-    int memberChecks,groupReads;
+    int memberChecks,groupReads,groupProfiles,userProfiles;
     ScopedScimProvider<Group> provider;
     KeycloakScopedScimBackend backend;
     @BeforeClass public static void database() throws Exception {ScopedScimJpaQueryTest.database();}
     @AfterClass public static void close(){ScopedScimJpaQueryTest.close();}
     @Before public void setup(){
-        db.setup();
+        db.localTables=false; db.setup();
         var original=db.session;
         var groups=ScopedScimJpaQueryTest.proxy(GroupProvider.class,(name,args)->{
             if(!name.equals("getGroupById"))return null;
             var group=db.em.find(GroupEntity.class,args[1]);
-            return group==null?null:ScopedScimJpaQueryTest.proxy(GroupModel.class,(n,a)->n.equals("getName")?group.getName():null);
+            return group==null?null:ScopedScimJpaQueryTest.proxy(GroupModel.class,(n,a)->{
+                if(n.equals("getName")){groupProfiles++;return group.getName();}
+                return null;
+            });
         });
         db.session=ScopedScimJpaQueryTest.proxy(KeycloakSession.class,(name,args)->{
             if(name.equals("groups"))return groups;
             if(name.equals("getProvider"))return original.getProvider((Class)args[0]);
             if(name.equals("getContext"))return original.getContext();
-            if(name.equals("users"))return original.users();
+            if(name.equals("users"))return ScopedScimJpaQueryTest.proxy(UserProvider.class,(n,a)->{
+                if(!n.equals("getUserById"))return null;
+                userProfiles++;return original.users().getUserById((RealmModel)a[0],(String)a[1]);
+            });
             if(name.equals("getKeycloakSessionFactory"))return original.getKeycloakSessionFactory();
             return null;
         });
         var access=ScopedScimJpaQueryTest.proxy(ProvisioningNativeAccess.class,(name,args)->{
-            if(name.equals("groupMembers")){groupReads++;return memberships.get(args[1]);}
+            if(name.equals("groupMembers")){
+                groupReads++;var members=memberships.get(args[1]);
+                if(members.size()>1000)throw new ProvisioningException("invalid_members");
+                return members;
+            }
             if(name.equals("bindingPresent"))return true;
-            if(name.equals("lockUser")){memberChecks++;var user=db.users.get(args[1]);return new ProvisioningNativeAccess.UserState(user.isEnabled(),true,privileged.contains(args[1]),false,drifted.contains(args[1])?Set.of():Set.of("org"),Set.of());}
+            if(name.equals("lockUser"))throw new AssertionError("Directory eligibility acquired a user write lock");
+            if(name.equals("readLocalUser")){memberChecks++;return new ProvisioningNativeAccess.UserState((boolean)args[2],true,privileged.contains(args[1]),false,drifted.contains(args[1])?Set.of():Set.of("org"),Set.of());}
             return null;
         });
         var store=new JpaProvisioningStore(db.em);
@@ -55,25 +66,59 @@ public class ScopedScimGroupWorkTest {
     }
     Set<String> users(int count){Set<String> ids=new LinkedHashSet<>();for(int i=0;i<count;i++){String id="member-"+i;db.row(id,id,true,true,"connection",id);ids.add("native-"+id);}return ids;}
     SearchOptions options(String filter,int start,int count){return SearchOptions.builder().withFilter(filter).withStartIndex(start).withCount(count).build();}
-    @Test public void denseGraphSmallAndZeroPagesFailBeforeAnyMemberLocks(){
+    @Test public void fallbackChecksProviderVisibilityAndReadsProfilesOnlyForReturnedUsers(){
+        for(int i=0;i<160;i++){
+            String id=String.format("staff-%03d",i);
+            db.row(id,id,true,i!=159,"connection",id);
+        }
+        db.users.get("native-staff-000").setFederationLink("external");
+        privileged.add("native-staff-001");drifted.add("native-staff-002");
+        db.em.flush();db.em.clear();
+        var users=new ScopedScimProvider<>(db.session,org.keycloak.scim.resource.user.User.class,backend);
+        var stats=ScopedScimJpaQueryTest.factory.getStatistics();stats.clear();
+        var count=options("userName sw \"staff-\"",1,0);
+        assertEquals(Long.valueOf(157),users.count(count,0));
+        assertEquals(159,memberChecks);assertEquals(0,userProfiles);
+        assertTrue("Scalar batches must not load each candidate entity",stats.getEntityLoadCount()<5);
+        assertTrue("SQL reads must scale by batch",stats.getPrepareStatementCount()<20);
+        var deep=options("userName sw \"staff-\"",156,2);
+        var selected=users.getAll(deep).toList();
+        assertEquals(List.of("staff-158","staff-159"),selected.stream().map(u->u.getId()).toList());
+        assertEquals(Boolean.FALSE,selected.get(1).getActive());assertEquals(2,userProfiles);
+        assertEquals(Long.valueOf(157),users.count(deep,2));
+    }
+    @Test public void fallbackReadsGroupProfilesOnlyOnTheRequestedPage(){
+        for(int i=0;i<8;i++)group("g"+i,"Group "+i,Set.of("native-a"));
+        assertEquals(Long.valueOf(8),provider.count(options(null,1,0),0));
+        assertEquals(0,groupProfiles);assertEquals(1,memberChecks);
+        var selected=provider.getAll(options(null,5,2)).toList();
+        assertEquals(List.of("g4","g5"),selected.stream().map(Group::getId).toList());
+        assertEquals(2,groupProfiles);assertEquals(2,memberChecks);
+    }
+    @Test public void oversizedGroupRejectedBeforeCountingOrPagingInFallback(){
+        group("a-small","Small",Set.of());
+        var members=new HashSet<String>();for(int i=0;i<=1000;i++)members.add("external-"+i);
+        group("z-large","Large",members);
+        for(int count:List.of(0,1)){
+            var query=options(null,1,count);
+            assertEquals("invalid_members",assertThrows(ModelValidationException.class,()->provider.count(query,0)).getMessage());
+        }
+        assertEquals(Long.valueOf(1),provider.count(options("id eq \"a-small\"",1,0),0));
+        assertEquals(0,groupProfiles);
+    }
+    @Test public void nativeMembershipChecksSplitDenseGraphsWithoutRejectingSmallOrCountOnlyPages(){
         var members=users(100);for(int i=0;i<101;i++)group("g"+i,"Dense "+i,members);
         for(int count:List.of(0,1)){
             var query=options(null,1,count);
-            assertThrows(ScimPatchException.class,()->provider.getAll(query).toList());
-            assertThrows(ScimPatchException.class,()->provider.count(query,0));
-            assertEquals("Over-budget graph must fail before user lifecycle checks",0,memberChecks);
+            assertEquals(count,provider.getAll(query).count());
+            assertEquals(Long.valueOf(101),provider.count(query,count));
         }
-        var atLimit=options("id ne \"g100\"",1,1);assertEquals(1,provider.getAll(atLimit).count());assertEquals(Long.valueOf(100),provider.count(atLimit,1));assertEquals(100,memberChecks);
-        var http=new ScopedScimHttpContractTest();http.setup();
-        var resource=new ScopedScimHttpResource<>(http.session,provider,new ScopedScimAdminEvents(http.session,"c","static-bearer",null,null),"https://host/Groups");
-        var response=resource.getAll(null,null,null,null,null,1,1);assertEquals(400,response.getStatus());
-        assertEquals("tooMany",((ErrorResponse)response.getEntity()).getScimType());assertEquals("no-store",response.getHeaderString("Cache-Control"));
-        assertEquals("Rejected HTTP search must not add member checks",100,memberChecks);
+        assertEquals("Two validation batches per native query",400,memberChecks);
     }
-    @Test public void distinctMemberBudgetFailsBeforeLocksEvenWithFewGroups(){
+    @Test public void nativeMembershipChecksSplitDistinctMemberBatches(){
         var all=new ArrayList<>(users(1001));group("g0","First",new LinkedHashSet<>(all.subList(0,501)));group("g1","Second",new LinkedHashSet<>(all.subList(501,1001)));
-        assertThrows(ScimPatchException.class,()->provider.count(options(null,1,0),0));assertEquals(0,memberChecks);
-        var narrowed=options("id eq \"g0\"",1,1);assertEquals(1,provider.getAll(narrowed).count());assertEquals(Long.valueOf(1),provider.count(narrowed,1));assertEquals(501,memberChecks);
+        assertEquals(Long.valueOf(2),provider.count(options(null,1,0),0));assertEquals(1001,memberChecks);
+        var narrowed=options("id eq \"g0\"",1,1);assertEquals(1,provider.getAll(narrowed).count());assertEquals(Long.valueOf(1),provider.count(narrowed,1));assertEquals(1502,memberChecks);
     }
     @Test public void sharedMembersAreValidatedOnceAndFilteredPagingHasExactCount(){
         var members=users(40);for(int i=0;i<8;i++)group("g"+i,"Selected "+i,members);group("other","Other",Set.of("native-foreign"));

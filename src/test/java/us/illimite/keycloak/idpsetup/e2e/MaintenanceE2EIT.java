@@ -48,6 +48,39 @@ public class MaintenanceE2EIT {
     @Test public void competingUntestedRotationLinksCannotChangeCredentials() throws Exception {
         for (int attempt = 0; attempt < 3; attempt++) competingRotationAttempt();
     }
+
+    @Test public void keepCorrectionPreservesTheFullEndpointWithoutSendingItsQueryToTheRecipient() {
+        String tokenUrl = "https://idp.example.com/token";
+        String liveUrl = tokenUrl + "?tenant=live";
+        String stagedUrl = tokenUrl + "?tenant=pending%2Fwest";
+        String alias = target(liveUrl);
+        String id = provider(alias).path("internalId").asText();
+        var rotation = browser(link(id, "ROTATE_CREDENTIALS").path("ticket").asText());
+        var inspection = rest.get(PUBLIC + "/session/target-inspection", null, rotation);
+        status(200, inspection);
+        assertEquals(0, inspection.json().path("endpoints").size());
+        var browser = browser(link(id, "MAINTAIN").path("ticket").asText());
+        inspection = rest.get(PUBLIC + "/session/target-inspection", null, browser);
+        status(200, inspection);
+        assertEquals(tokenUrl, inspection.json().path("endpoints").path("tokenUrl").asText());
+        var created = post(browser, "/draft", Map.of("providerType", "oidc",
+                "maintenance", Map.of("endpoints", Map.of("tokenUrl", stagedUrl))));
+        status(200, created);
+        String redirect = created.json().path("redirectUri").asText();
+        String pending = redirect.substring(redirect.indexOf("/broker/") + 8, redirect.lastIndexOf("/endpoint"));
+        var saved = rest.get(PUBLIC + "/session/draft", null, browser);
+        status(200, saved);
+        assertFalse(saved.body.contains("tenant="));
+        var edits = (ObjectNode) saved.json().path("maintenance");
+        assertEquals("tokenUrl", edits.path("keepEndpoints").path(0).asText());
+        edits.put("displayName", "Northstar Workforce");
+        var corrected = rest.putJson(PUBLIC + "/session/draft", null, Rest.json(Map.of(
+                "expectedDraftRevision", 1, "credentialAction", "KEEP", "draft", Map.of("providerType", "oidc", "maintenance", edits))), browser);
+        status(200, corrected);
+        assertFalse(corrected.body.contains("tenant="));
+        assertEquals(stagedUrl, provider(pending).path("config").path("tokenUrl").asText());
+        assertEquals(liveUrl, provider(alias).path("config").path("tokenUrl").asText());
+    }
     private void competingRotationAttempt() throws Exception {
         String alias=target();String id=provider(alias).path("internalId").asText();
         var first=browser(link(id,"ROTATE_CREDENTIALS").path("ticket").asText());
@@ -158,8 +191,11 @@ public class MaintenanceE2EIT {
         }
     }
     static String target(){
+        return target("https://idp.example.com/token");
+    }
+    static String target(String tokenUrl){
         String alias="maintenance-"+UUID.randomUUID();
-        status(201,rest.postJson(ADMIN+"/identity-provider/instances",admin,Rest.json(Map.of("alias",alias,"providerId","oidc","enabled",true,"displayName","Original","config",Map.of("issuer","https://idp.example.com","authorizationUrl","https://idp.example.com/authorize","tokenUrl","https://idp.example.com/token","jwksUrl","https://idp.example.com/jwks","clientId","fixed-client","clientSecret","old-secret","clientAuthMethod","client_secret_post","validateSignature","true","useJwksUrl","true")))));
+        status(201,rest.postJson(ADMIN+"/identity-provider/instances",admin,Rest.json(Map.of("alias",alias,"providerId","oidc","enabled",true,"displayName","Original","config",Map.of("issuer","https://idp.example.com","authorizationUrl","https://idp.example.com/authorize","tokenUrl",tokenUrl,"jwksUrl","https://idp.example.com/jwks","clientId","fixed-client","clientSecret","old-secret","clientAuthMethod","client_secret_post","validateSignature","true","useJwksUrl","true")))));
         status(204,rest.postJson(ADMIN+"/organizations/"+organization+"/identity-providers",admin,Rest.json(alias)));return alias;
     }
     static JsonNode provider(String alias){var response=rest.get(ADMIN+"/identity-provider/instances/"+alias,admin);status(200,response);return response.json();}

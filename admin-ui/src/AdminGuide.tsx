@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AppFrame } from "./AppFrame";
 import "./guide.css";
-import oidcRegistration from "./guide-images/oidc-registration.png";
-import connectionTypes from "./guide-images/connection-type-choices.png";
-import setupPageBranding from "./guide-images/setup-page-branding.png";
-import oidcConfiguration from "./guide-images/oidc-configuration.png";
-import oidcMappings from "./guide-images/oidc-mappings.png";
-import oidcTests from "./guide-images/oidc-tests.png";
-import samlRegistration from "./guide-images/saml-registration.png";
-import samlConfiguration from "./guide-images/saml-configuration.png";
-import samlMappings from "./guide-images/saml-mappings.png";
-import samlTests from "./guide-images/saml-tests.png";
-import testSignIn from "./guide-images/test-sign-in.png";
+import { guideImages, type GuideImageName } from "./guideImages";
 
-function GuideScreenshot({ src, caption, width, height }: { src: string; caption: string; width: number; height: number }) {
+function GuideScreenshot({ name, caption }: { name: GuideImageName; caption: string }) {
+  const image = guideImages[name];
+  const full = new URL(`./guide-images/${name}.png`, import.meta.url).href;
+  const detail = "detail" in image
+    ? new URL(`./guide-images/${name}-detail.png`, import.meta.url).href
+    : full;
+  const focusResult = name === "oidc-tests" || name === "saml-tests";
+  const inline = focusResult && "detail" in image ? image.detail : image.full;
   return <figure className="guide-screenshot">
-    <a href={src} target="_blank" rel="noopener"><img src={src} width={width} height={height} alt={caption} loading="lazy" /></a>
-    <figcaption>{caption} · <a href={src} target="_blank" rel="noopener">View full screenshot</a></figcaption>
+    <a href={full} target="_blank" rel="noopener">
+      <picture>
+        {"detail" in image && <source media="(max-width: 650px)" srcSet={detail} width={image.detail[0]} height={image.detail[1]} />}
+        <img src={focusResult ? detail : full} width={inline[0]} height={inline[1]} alt={caption} loading="lazy" />
+      </picture>
+    </a>
+    <figcaption>{caption} · <a href={full} target="_blank" rel="noopener">View full screenshot</a></figcaption>
   </figure>;
 }
 
@@ -27,11 +29,11 @@ function SignInGuide({ protocol }: { protocol: "oidc" | "saml" }) {
     <details>
       <summary>What does the sign-in window look like?</summary>
       <p>Your provider supplies this page. This example shows the same account being asked to sign in again.</p>
-      <GuideScreenshot src={testSignIn} caption="Example identity-provider sign-in" width={1440} height={1000} />
+      <GuideScreenshot name="test-sign-in" caption="Example identity-provider sign-in" />
     </details>
     <p>The test page shows missing required claims or a different account. Correct the settings or restart the check, then complete both sign-ins again. Closing the sign-in window lets you retry.</p>
     <p>Open <strong>Test details</strong> under either result to inspect the user ID and available verified claims, including when validation fails. Use <strong>Copy JSON</strong> to copy the displayed response. Tokens and credentials are hidden. Preview size limits can shorten values or omit claims. Each test's details expire after 15 minutes and stay out of activity logs and notifications. If no verified response was captured, no claim details are available.</p>
-    <GuideScreenshot src={protocol === "oidc" ? oidcTests : samlTests} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} width={1440} height={protocol === "oidc" ? 3386 : 3060} />
+    <GuideScreenshot name={protocol === "oidc" ? "oidc-tests" : "saml-tests"} caption={`${protocol.toUpperCase()}: two sign-ins returned the same user ID`} />
     <p>A <strong>draft</strong> is the saved test version created by <strong>Create connection</strong>. It stays inactive until you choose <strong>Activate connection</strong>. When updating a connection, the current version stays live until you apply the tested changes. The sign-in confirmation lasts 15 minutes; saving changes requires fresh tests. Test sign-ins do not create or link Keycloak user accounts.</p>
     <p>After activation, try an ordinary application sign-in. Optional Support and Return links appear on the success screen when configured.</p>
   </>;
@@ -128,6 +130,15 @@ const topics: {
           <li>When SCIM is enabled, authorized owners can offer provisioning for a realm or single-organization connection.</li>
           <li>Create the link. Copy it now and send it privately to the customer administrator.</li>
         </ol>
+        <GuideScreenshot name="login-page-setting" caption="The issuer chooses the connection’s login-page button. The recipient sees the saved choice." />
+        <h2>Offer SCIM for one directory</h2>
+        <p>Northstar East is a single-organization example. Select <strong>Include provisioning</strong>, choose user and group permissions, and set the token lifetime. A realm-wide connection is also eligible. Shared connections support SSO only.</p>
+        <GuideScreenshot name="scim-invitation" caption="Owner permission choices for the Northstar East directory" />
+        <p>After SSO activation, the recipient chooses <strong>Turn on provisioning</strong> or <strong>Skip</strong>. On acceptance, enter the SCIM base URL and one-time token in the directory. Its <code>externalId</code> must match the OIDC subject or the stable SAML identifier configured for sign-in.</p>
+        <GuideScreenshot name="scim-offer" caption="The recipient can turn on provisioning or skip the offer" />
+        <GuideScreenshot name="scim-complete" caption="The returning recipient sees a provisioning receipt" />
+        <p>The provisioning console shows the directory name, ID and current status. SCIM clients can page through more than 1,000 resources in batches of up to 100. Use the console to rotate a credential or confirm permanent retirement.</p>
+        <GuideScreenshot name="scim-owner" caption="The owner can identify the active directory by name, organization and ID" />
         <p>After SSO activates, you can still open the link details and choose <strong>Withdraw provisioning</strong>
           while the offer is pending. The SSO connection stays active.</p>
         <p>
@@ -166,9 +177,10 @@ const topics: {
           <strong>Updating a connection creates a new invitation.</strong>
           <p>
             Credential updates replace an OIDC client secret or SAML verification certificate.
-            Broader changes require a profile that permits them.
+            For broader changes, select a maintenance profile. The recipient selects an allowed change, signs in twice, and chooses Apply tested changes.
           </p>
         </div>
+        <GuideScreenshot name="maintenance-apply" caption="Apply the maintenance change after both required sign-ins pass" />
         <p>
           The recipient supplies settings, tests as required, then activates or updates the
           connection. Lost the URL? Revoke the invitation and create another; it is shown only once.
@@ -182,18 +194,18 @@ const topics: {
     description: "Register an application, supply its configuration, map claims and test sign-in.",
     content: <>
       <p>Open the invitation and choose <strong>Custom OIDC</strong>. You need access to the customer's identity-provider administration and an account there for testing. Screenshots use example HTTPS addresses; use your own provider's URLs.</p>
-      <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
+      <GuideScreenshot name="connection-type-choices" caption="Choose the connection type allowed by your invitation" />
       <h2>1. Create application</h2>
       <p>Create a confidential OpenID Connect application at your provider. Copy the exact <strong>Redirect URI / callback URL</strong> shown here into its allowed callbacks. Use Authorization Code; Keycloak exchanges the code on the server.</p>
-      <GuideScreenshot src={oidcRegistration} caption="OIDC: register the callback before entering credentials" width={1440} height={1000} />
+      <GuideScreenshot name="oidc-registration" caption="OIDC: register the callback before entering credentials" />
       <h2>2. Configure connection</h2>
       <p>Enter the <strong>OpenID configuration URL</strong>, <strong>Client ID</strong> and <strong>Client secret</strong>. If your invitation uses another authentication method, supply the credential it asks for. Fields marked <strong>*</strong> are required.</p>
       <p><strong>Automatic</strong> imports provider endpoints when you choose Next. You can upload or paste the configuration document instead. Most setups can leave <strong>Advanced</strong> closed.</p>
-      <GuideScreenshot src={oidcConfiguration} caption="OIDC: discovery URL and application credentials" width={1440} height={1380} />
+      <GuideScreenshot name="oidc-configuration" caption="OIDC: discovery URL and application credentials" />
       <details><summary>Manual configuration and optional settings</summary><p>Manual configuration uses the issuer, authorization URL, token URL and signing-key information supplied by your provider. The UserInfo URL is optional. Advanced contains client authentication settings. When editing a saved OIDC draft, its imported provider URLs are also under Advanced; leave them unchanged unless correcting an endpoint.</p></details>
       <h2>3. Map claims</h2>
       <p>OIDC uses <code>sub</code> as the account identifier. Mappings copy user details such as email and name. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved user field and <strong>Add mapping</strong>. Required mappings stay included.</p>
-      <GuideScreenshot src={oidcMappings} caption="OIDC: required user fields and an optional Employee ID mapping" width={1440} height={1545} />
+      <GuideScreenshot name="oidc-mappings" caption="OIDC: required user fields and an optional Employee ID mapping" />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. A saved client secret stays hidden and is kept unless you choose <strong>Replace saved client secret</strong>. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft.</p>
       <SignInGuide protocol="oidc" />
     </>,
@@ -204,18 +216,18 @@ const topics: {
     description: "Register the ACS and Audience URI, import metadata, map attributes and test sign-in.",
     content: <>
       <p>Open the invitation and choose <strong>Custom SAML</strong>. You need access to the customer's SAML provider administration and an account there for testing. Screenshots use example HTTPS addresses; use your own provider's URLs.</p>
-      <GuideScreenshot src={connectionTypes} caption="Choose the connection type allowed by your invitation" width={1440} height={1000} />
+      <GuideScreenshot name="connection-type-choices" caption="Choose the connection type allowed by your invitation" />
       <h2>1. Create application</h2>
       <p>Register a SAML application at your provider. Copy both the <strong>Assertion consumer service (ACS) URL</strong> and <strong>SP entity ID / Audience URI</strong> exactly as shown.</p>
-      <GuideScreenshot src={samlRegistration} caption="SAML: register the ACS URL and Audience URI first" width={1440} height={1000} />
+      <GuideScreenshot name="saml-registration" caption="SAML: register the ACS URL and Audience URI first" />
       <h2>2. Configure connection</h2>
       <p>Under <strong>Automatic</strong>, enter the provider's <strong>SAML metadata URL</strong>. You can upload or paste its metadata XML instead. Choose Next to import it. Fields marked <strong>*</strong> are required.</p>
-      <GuideScreenshot src={samlConfiguration} caption="SAML: automatic configuration from a metadata URL" width={1440} height={1028} />
+      <GuideScreenshot name="saml-configuration" caption="SAML: automatic configuration from a metadata URL" />
       <details><summary>Manual configuration and Advanced</summary><p>If your provider has no metadata, choose <strong>Manual</strong> and enter its entity ID, sign-on URL and public signing certificate. Under Advanced, you can select request signing and HTTP Redirect or POST when needed. Signing required by imported metadata stays enforced. Most setups can keep the defaults.</p></details>
       <h2>3. Map claims</h2>
       <p>Choose a stable <strong>Subject NameID</strong> or an identity attribute that uniquely identifies the same account across sign-ins. A transient NameID needs a separate stable identity attribute.</p>
       <p>Review the prefilled user fields. Edit permitted sources, <strong>Remove</strong> optional mappings, or choose an approved field and <strong>Add mapping</strong>. Email or username mappings do not replace the account identifier.</p>
-      <GuideScreenshot src={samlMappings} caption="SAML: stable account identity and approved user-field mappings" width={1440} height={1651} />
+      <GuideScreenshot name="saml-mappings" caption="SAML: stable account identity and approved user-field mappings" />
       <p>Choose <strong>Create connection</strong> to open the test screen. Use <strong>Back</strong> to review earlier steps. Choose <strong>Save draft changes</strong> to save edits and run fresh tests, or <strong>Cancel editing</strong> to keep the saved draft. A downloadable SP metadata URL is also available on the test screen.</p>
       <SignInGuide protocol="saml" />
     </>,
@@ -231,8 +243,8 @@ const topics: {
           permitted updates, branding and separate Return and Support URLs. Each new invitation
           receives a copy of the selected profile.
         </p>
-        <p><strong>Setup page branding</strong> sets the brand name, uploaded logo, separate accent/button and header colors, and optional welcome heading/message. Header text adjusts for readability. Choose a logo that suits the header color; transparent PNGs display without a background box. Use an instance profile to share branding across realms, or select a realm profile for different branding. Changes apply to new invitations. The identity provider's sign-in page keeps its own theme.</p>
-        <GuideScreenshot src={setupPageBranding} caption="Profile editor: setup-page branding and welcome text" width={1440} height={1000} />
+        <p><strong>Setup page branding</strong> sets the brand name, uploaded logo, separate accent/button and header colors, and an optional welcome heading, message and introduction. The introduction accepts paragraphs and HTTPS links. Header text adjusts for readability. Choose a logo that suits the header color; transparent PNGs display without a background box. Use an instance profile to share branding across realms, or select a realm profile for different branding. Changes apply to new invitations. The identity provider's sign-in page keeps its own theme.</p>
+        <GuideScreenshot name="setup-page-branding" caption="Profile editor with the optional introduction for recipients" />
         <p>
           Mapping sources prefill the recipient form with claim or attribute names, such as
           <code> email</code>. The actual values come from the identity provider at sign-in;
@@ -748,7 +760,7 @@ PUT /profiles/settings/mapping-fields
                   <td>
                     <ul className="guide-enum-values">
                       <li><code>CREDENTIAL_ROTATION</code>: credentials.</li>
-                      <li><code>ENDPOINTS</code>: protocol URLs.</li>
+                      <li><code>ENDPOINTS</code> permits changes to protocol URLs. Saved query strings stay private. Supply a complete replacement to change a URL. SAML backchannel logout belongs to the Keycloak owner.</li>
                       <li><code>DISPLAY_NAME</code>: connection label.</li>
                       <li><code>PROFILE_MAPPINGS</code>: profile fields.</li>
                       <li><code>CERTIFICATE_ADD</code>: add SAML verification certificates.</li>

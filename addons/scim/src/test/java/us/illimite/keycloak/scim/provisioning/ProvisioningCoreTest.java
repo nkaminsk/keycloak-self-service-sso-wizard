@@ -729,6 +729,7 @@ public class ProvisioningCoreTest {
         public void requireOrganization(ProvisioningScope scope) {}
         public String create(ProvisioningService.UserProfile profile) {if(users.values().stream().anyMatch(u->u.username.equals(profile.username())))throw new ProvisioningException("conflict");String id=UUID.randomUUID().toString();users.put(id,new User());update(id,profile);return id;}
         public UserState lockUser(ProvisioningScope scope,String id) {User u=users.get(id);if(u==null)throw new ProvisioningException("not_found"); return new UserState(u.enabled,true,u.privileged,u.managed,Set.copyOf(u.organizations),Set.copyOf(u.groups));}
+        public UserState readLocalUser(ProvisioningScope scope,String id,boolean enabled){return lockUser(scope,id);}
         // Realm-wide scopes have no membership step, exactly like the native adapter.
         public void addMember(ProvisioningScope scope,String id) {if(!scope.realmWide())users.get(id).organizations.add(scope.organizationId());}
         public void removeMember(ProvisioningScope scope,String id) {if(scope.realmWide())return;if(users.get(id).managed)throw new AssertionError("native managed removal deletes user");users.get(id).organizations.remove(scope.organizationId());}

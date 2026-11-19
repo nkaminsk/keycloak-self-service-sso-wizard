@@ -121,6 +121,11 @@ describe("connection provisioning status", () => {
     expect(screen.queryByRole("button", { name: "Disable provisioning" })).not.toBeInTheDocument();
     rerender(<OrganizationConnectionsWorkspace {...props} provisioningAvailable />);
     await user.click(screen.getByRole("button", { name: "Disable provisioning" }));
+    const confirmation = await screen.findByRole("dialog", { name: "Disable provisioning?" });
+    expect(confirmation).toHaveTextContent("Acme SSO");
+    expect(confirmation).toHaveTextContent("Acme");
+    expect(api.disableProvisioning).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Disable permanently" }));
     expect(api.disableProvisioning).toHaveBeenCalledTimes(1);
     expect(api.disableProvisioning).toHaveBeenCalledWith("c1", "directory");
   });

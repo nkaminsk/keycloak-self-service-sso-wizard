@@ -25,6 +25,7 @@ import org.keycloak.models.IdentityProviderModel;
 import us.illimite.keycloak.idpsetup.network.OutboundNetworkPolicy;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftView;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
+import us.illimite.keycloak.idpsetup.representations.SetupLinkPurpose;
 
 /** Public JSON -> production policy -> native signing configuration, including real readback. */
 public class SamlRequestSigningTest {
@@ -71,7 +72,7 @@ public class SamlRequestSigningTest {
     public void ownedDraftReadbackAndBothCorrectionModesRetainSigning() throws Exception {
         Map<String, String> existing = policy().create(request(true, null));
         IdentityProviderSetupDraftView view = IdentityProviderSetupDraftView.from("saml", "Fixture", existing,
-                3, IdentityProviderSetupStatus.DRAFT_CREATED);
+                3, IdentityProviderSetupStatus.DRAFT_CREATED, SetupLinkPurpose.CREATE);
         assertEquals("true", view.getConfiguration().get("wantAuthnRequestsSigned"));
         assertFalse(view.getConfiguration().containsKey("signingCertificate"));
         for (String action : List.of("KEEP", "REPLACE")) {
@@ -97,14 +98,14 @@ public class SamlRequestSigningTest {
     public void metadataRequiredSigningSurvivesFalseCorrectionWithoutReupload() throws Exception {
         Map<String, String> existing = policy().create(request(false, "1"));
         IdentityProviderSetupDraftView view = IdentityProviderSetupDraftView.from("saml", "Required", existing,
-                3, IdentityProviderSetupStatus.DRAFT_CREATED);
+                3, IdentityProviderSetupStatus.DRAFT_CREATED, SetupLinkPurpose.CREATE);
         for (String action : List.of("KEEP", "REPLACE")) {
             SamlConfigurationRequest edit = request(false, null);
             if ("KEEP".equals(action)) edit.setSigningCertificates(null);
             Map<String, String> corrected = DraftCorrectionPolicy.saml(policy(), existing, edit, action);
             assertTrue(nativeConfig(corrected).isWantAuthnRequestsSigned());
             IdentityProviderSetupDraftView next = IdentityProviderSetupDraftView.from("saml", "Required", corrected,
-                    4, IdentityProviderSetupStatus.DRAFT_CREATED);
+                    4, IdentityProviderSetupStatus.DRAFT_CREATED, SetupLinkPurpose.CREATE);
             assertEquals("true", next.getConfiguration().get("authnRequestSigningRequired"));
         }
         assertEquals("true", view.getConfiguration().get("authnRequestSigningRequired"));

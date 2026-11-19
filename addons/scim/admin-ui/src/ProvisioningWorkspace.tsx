@@ -10,13 +10,14 @@ import type { IdentityProviderTargetSummary, ProvisioningConnection, Provisionin
 const expiryEpoch = (days: number) => Math.floor(Date.now() / 1000) + Math.round(days * 86400);
 
 /** Without an organization, manages the realm's realm-wide connections, each tied to a realm-wide identity provider. */
-export function ProvisioningWorkspace({ api, organizationId, endpointBase, onCredentialPending }: {
-  api: AdminApi; organizationId?: string; endpointBase?: string; onCredentialPending?: (pending: boolean) => void;
+export function ProvisioningWorkspace({ api, organizationId, organizationName, endpointBase, onCredentialPending }: {
+  api: AdminApi; organizationId?: string; organizationName?: string; endpointBase?: string; onCredentialPending?: (pending: boolean) => void;
 }) {
   const realmWide = organizationId === undefined;
   const [connections, setConnections] = useState<ProvisioningConnection[]>([]);
   const [providers, setProviders] = useState<IdentityProviderTargetSummary[]>([]);
   const [selected, setSelected] = useState<ProvisioningConnection>();
+  const [retiring, setRetiring] = useState<ProvisioningConnection>();
   const [credentialListing, setCredentialListing] = useState<{ connectionId: string; items: ProvisioningCredential[] }>();
   const [credentialLoadingFor, setCredentialLoadingFor] = useState<string>();
   const [revealed, setRevealed] = useState<RevealedCredential>();
@@ -127,6 +128,17 @@ export function ProvisioningWorkspace({ api, organizationId, endpointBase, onCre
     finally { setBusy(false); }
   };
   const credentialsRetired = selected?.state === "DISABLING" || selected?.state === "DISABLED";
+  const scopeName = realmWide ? "Realm-wide" : organizationName || organizationId;
+  const providerName = (connection: ProvisioningConnection) => {
+    if (!connection.targetProviderId) return "No identity provider";
+    const provider = providers.find(item => item.id === connection.targetProviderId);
+    return provider?.displayName || provider?.alias || `Provider ID: ${connection.targetProviderId}`;
+  };
+  const identity = (connection: ProvisioningConnection) => <>
+    <strong>{providerName(connection)}</strong> · {scopeName}
+    <div>Directory ID: <code>{connection.id}</code></div>
+    {connection.clientId && <div>Client ID: <code>{connection.clientId}</code></div>}
+  </>;
   const dismissCredential = () => { setRevealed(undefined); onCredentialPending?.(false); };
   const open = (connection: ProvisioningConnection) => {
     selectedConnection.current = connection.id;
@@ -151,11 +163,12 @@ export function ProvisioningWorkspace({ api, organizationId, endpointBase, onCre
     </details>
     <div role="region" aria-label="Provisioning connections" tabIndex={0} className="sso-top">
       {connections.map(connection => <div key={connection.id} className="sso-record sso-bottom-sm">
-        <strong>{connection.id}</strong> · {connection.state} · {connection.usersAllowed ? "users" : ""} {connection.groupsAllowed ? "groups" : ""}
+        {identity(connection)}
+        <div>{connection.state} · {connection.usersAllowed ? "Users" : ""}{connection.groupsAllowed ? " · Groups" : ""}</div>
         <Button variant="link" aria-label={`Manage connection ${connection.id}`} onClick={() => open(connection)} isDisabled={busy}>Manage</Button>
         {connection.state === "DRAFT" && <Button variant="secondary" onClick={() => void action(() => api.changeConnection(organizationId, connection.id, "activate", connection.version), "Connection activated.")} isDisabled={busy}>Activate</Button>}
         {["DRAFT", "ACTIVE", "RECOVERY_REQUIRED", "DISABLING"].includes(connection.state) &&
-          <Button variant="secondary" onClick={() => disable(connection)} isDisabled={busy}>{connection.state === "RECOVERY_REQUIRED" ? "Disable / reconcile" : connection.state === "DISABLING" ? "Resume disable" : "Disable"}</Button>}
+          <Button variant="secondary" onClick={() => connection.state === "DISABLING" ? disable(connection) : setRetiring(connection)} isDisabled={busy}>{connection.state === "RECOVERY_REQUIRED" ? "Disable / reconcile" : connection.state === "DISABLING" ? "Resume disable" : "Disable"}</Button>}
       </div>)}
       {!connections.length && <p>No provisioning connections.</p>}
     </div>
@@ -173,6 +186,15 @@ export function ProvisioningWorkspace({ api, organizationId, endpointBase, onCre
         {!credential.revoked && !credentialsRetired && <><Button variant="link" onClick={() => void reveal(selected.id, expiresAt => api.rotateCredential(organizationId, selected.id, credential.id, expiresAt))} isDisabled={busy || !["DRAFT", "ACTIVE"].includes(selected.state)}>Rotate</Button><Button variant="link" onClick={() => void action(() => api.revokeCredential(organizationId, selected.id, credential.id), "Credential revoked.")} isDisabled={busy}>Revoke</Button></>}
       </div>)}
     </div>}
+    {retiring && <Modal variant={ModalVariant.small} title="Disable provisioning?" isOpen onClose={() => setRetiring(undefined)}
+      elementToFocus="[data-cancel-retirement]" actions={[
+        <Button key="disable" variant="danger" onClick={() => { setRetiring(undefined); disable(retiring); }}>Disable permanently</Button>,
+        <Button key="cancel" variant="link" data-cancel-retirement onClick={() => setRetiring(undefined)}>Cancel</Button>,
+      ]}>
+      {identity(retiring)}
+      <p>This permanently closes the provisioning connection and stops SCIM access immediately.
+        Cleanup removes connector-owned {realmWide ? "group access" : "organization and group access"}. User accounts are preserved.</p>
+    </Modal>}
     {revealed && <Modal variant={ModalVariant.small} title="Save this secret now" isOpen onClose={dismissCredential} actions={[<Button key="dismiss" onClick={dismissCredential}>I have saved the secret</Button>]}><p>This secret is displayed once and cannot be retrieved later.</p><code>{revealed.secret}</code></Modal>}
   </section>;
 }

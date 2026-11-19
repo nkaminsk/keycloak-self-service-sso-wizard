@@ -15,6 +15,10 @@ import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupDraftR
 public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) {
     public static final Set<String> OIDC_ENDPOINTS=Set.of("authorizationUrl","tokenUrl","userInfoUrl","jwksUrl","logoutUrl");
     public static final Set<String> SAML_ENDPOINTS=Set.of("singleSignOnServiceUrl","singleLogoutServiceUrl");
+    public static Set<String> editableEndpoints(IdentityProviderModel provider) {
+        if ("oidc".equals(provider.getProviderId())) return OIDC_ENDPOINTS;
+        return SamlConfigurationPolicy.backchannelLogoutOwnerManaged(provider) ? Set.of("singleSignOnServiceUrl") : SAML_ENDPOINTS;
+    }
     /** Only operation selectors are persisted: no secret or certificate values. */
     public record Plan(boolean displayName, Set<String> endpoints, Set<String> mapperNames,
             boolean clientSecret, String certificateOperation) {
@@ -23,8 +27,27 @@ public record MaintenanceDelta(Map<String,String> probeReplacements, Plan plan) 
     public static MaintenanceDelta prepare(IdentityProviderModel target,MaintenanceRequest request,SetupPolicy policy) {
         return prepare(target,request,policy,new OutboundNetworkPolicy());
     }
+    /** Only endpoints selected in the preceding revision can be retained without resubmitting their value. */
+    public static MaintenanceDelta correct(IdentityProviderModel target, MaintenanceRequest request, SetupPolicy policy,
+            IdentityProviderModel draft, Plan prior) {
+        var keep = request.getKeepEndpoints();
+        if (keep == null) return prepare(target, request, policy);
+        request.validate();
+        if (keep.isEmpty() || keep.stream().anyMatch(Objects::isNull) || !prior.endpoints().containsAll(keep)
+                || !editableEndpoints(target).containsAll(keep)) throw invalid();
+        var values = request.getEndpoints() == null ? new HashMap<String,String>() : request.getEndpoints().values();
+        for (String key : keep) {
+            String saved = draft.getConfig().get(key);
+            if (saved == null || values.putIfAbsent(key, saved) != null) throw invalid();
+        }
+        var resolved = new MaintenanceRequest(request);
+        resolved.setEndpoints(MaintenanceRequest.Endpoints.from(values));
+        resolved.setKeepEndpoints(null);
+        return prepare(target, resolved, policy);
+    }
     static MaintenanceDelta prepare(IdentityProviderModel target,MaintenanceRequest request,SetupPolicy policy,OutboundNetworkPolicy network) {
         if(request==null)throw invalid(); request.validate();
+        if (request.getKeepEndpoints() != null) throw invalid();
         if("oidc".equals(target.getProviderId())) OidcConfigurationPolicy.authMethod(target.getConfig().get("clientAuthMethod"));
         Map<String,String> values=new HashMap<>(); Set<String> endpoints=new HashSet<>(), names=new HashSet<>();
         if(request.getDisplayName()!=null){

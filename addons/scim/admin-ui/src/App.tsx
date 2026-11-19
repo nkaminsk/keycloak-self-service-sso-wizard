@@ -40,5 +40,7 @@ function OrganizationPanel({ api, serverBaseUrl, realm, credentialPending, onCre
  {available && organizations?.length === 0 && <p>Create an enabled organization in the native Keycloak console, then refresh.</p>}
  {organizations && <label className="sso-field">Connections for<select value={selected} disabled={credentialPending} onChange={event => setSelected(event.target.value)}><option value="realm">Realm-wide connections</option>{organizations.map(org => <option key={org.id} value={`org:${org.id}`}>{org.name}</option>)}</select></label>}
  <Button variant="link" isDisabled={credentialPending} onClick={() => { setOrganizations(undefined); setReload(value => value + 1); }}>Refresh organizations</Button>
- {organizations && selected && <ProvisioningWorkspace key={selected} api={api} onCredentialPending={onCredentialPending} organizationId={selected === "realm" ? undefined : selected.slice(4)} endpointBase={`${serverBaseUrl}/realms/${encodeURIComponent(realm)}/scim-provisioning/connections`} />}</>;
+ {organizations && selected && <ProvisioningWorkspace key={selected} api={api} onCredentialPending={onCredentialPending}
+   organizationId={selected === "realm" ? undefined : selected.slice(4)} organizationName={organizations.find(org => `org:${org.id}` === selected)?.name}
+   endpointBase={`${serverBaseUrl}/realms/${encodeURIComponent(realm)}/scim-provisioning/connections`} />}</>;
 }

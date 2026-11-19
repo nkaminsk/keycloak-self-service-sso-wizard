@@ -353,9 +353,13 @@ public class IdpSetupE2EIT {
 
         JsonNode draft = createDraft(ticket).json();
         assertEquals("DRAFT_CREATED", draft.get("status").asText());
+        assertFalse(draft.hasNonNull("testUrl"));
+        assertFalse(draft.hasNonNull("testReauthUrl"));
+        assertEquals(keycloak.baseUrl() + PUBLIC_BASE + "/session/test", draft.path("startTestUrl").asText());
+        JsonNode started = publicPost(ticket, "/test", "{}").json();
         assertTrue("test login must run through the dedicated client",
-                draft.get("testUrl").asText().contains("client_id=idp-setup-probe-v2"));
-        assertFalse("must not borrow account-console", draft.get("testUrl").asText().contains("account-console"));
+                started.get("testUrl").asText().contains("client_id=idp-setup-probe-v2"));
+        assertFalse("must not borrow account-console", started.get("testUrl").asText().contains("account-console"));
 
         // The dedicated test client was auto-created.
         Resp client = rest.get("/admin/realms/" + REALM + "/clients?clientId=idp-setup-probe-v2", token);
@@ -371,6 +375,29 @@ public class IdpSetupE2EIT {
         assertTrue(idp.get("enabled").asBoolean());
         assertTrue("draft must be hidden", idp.get("hideOnLogin").asBoolean());
         assertEquals("draft must be owned by its link", linkId, idp.get("config").get("kc.setup.link.id").asText());
+    }
+
+    @Test
+    public void sharedOidcDraftStaysHiddenAndStartsTestingBeforeOrganizationAssociation() {
+        Resp issued = rest.postJson(ADMIN_LINKS, token, Rest.json(Map.of(
+                "organizationIds", List.of(acmeOrganizationId, globexOrganizationId), "allowedProviderTypes", List.of("oidc"),
+                "connectionDisplayName", "Northstar Workforce", "showOnLoginPage", true)));
+        assertEquals(issued.body, 201, issued.status);
+        String ticket = issued.json().path("ticket").asText();
+        Resp draft = createOidcDraft(ticket, "shared-test-secret");
+        assertEquals(draft.body, 200, draft.status);
+        String alias = aliasOf(draft.json());
+        assertTrue(providerByAlias(alias).path("hideOnLogin").asBoolean());
+        for (String org : List.of(acmeOrganizationId, globexOrganizationId)) {
+            Resp connections = rest.get("/admin/realms/" + REALM + "/organizations/" + org + "/identity-providers", token);
+            assertEquals(200, connections.status);
+            assertFalse(connections.body.contains(alias));
+        }
+        Resp started = publicPost(ticket, "/test", "{}");
+        assertEquals(started.body, 200, started.status);
+        assertEquals("TEST_STARTED", started.json().path("status").asText());
+        assertTrue(started.json().path("testUrl").asText().contains("kc_idp_hint=" + alias));
+        assertTrue(publicGet(ticket, "").json().path("shared").asBoolean());
     }
 
     @Test
@@ -1004,8 +1031,11 @@ public class IdpSetupE2EIT {
             assertTrue(publicGet(ticket, "").json().path("requireTwoSuccessfulTests").asBoolean());
             Resp draft = protocol.equals("oidc") ? createOidcDraft(ticket, "strict-test-secret") : createDraft(ticket);
             assertEquals(200, draft.status);
-            assertTrue("first probe must not reuse target-realm SSO", draft.json().path("testUrl").asText().contains("prompt=login"));
-            assertTrue("second probe must force authentication", draft.json().path("testReauthUrl").asText().contains("prompt=login"));
+            assertFalse(publicGet(ticket, "").json().hasNonNull("testUrl"));
+            Resp started = publicPost(ticket, "/test", "{}");
+            assertEquals(200, started.status);
+            assertTrue("first probe must not reuse target-realm SSO", started.json().path("testUrl").asText().contains("prompt=login"));
+            assertTrue("second probe must force authentication", started.json().path("testReauthUrl").asText().contains("prompt=login"));
             JsonNode resumed = publicGet(ticket, "").json();
             assertTrue("resumed first probe must force authentication", resumed.path("testUrl").asText().contains("prompt=login"));
             assertTrue("resumed second probe must force authentication", resumed.path("testReauthUrl").asText().contains("prompt=login"));

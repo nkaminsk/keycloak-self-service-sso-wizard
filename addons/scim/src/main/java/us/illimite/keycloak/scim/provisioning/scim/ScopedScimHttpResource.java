@@ -22,7 +22,15 @@ public final class ScopedScimHttpResource<R extends ResourceTypeRepresentation> 
     private final KeycloakSession session;private final ScopedScimProvider<R> provider;private final String collection;
     public ScopedScimHttpResource(KeycloakSession session,ScopedScimProvider<R> provider,AdminEventBuilder events,String collection){super(session,provider,events);this.session=session;this.provider=provider;this.collection=collection;}
     @Override @POST @Consumes({"application/scim+json","application/json"}) @Produces("application/scim+json")
-    public Response create(InputStream body){return invoke(()->finish(super.create(bounded(body))));}
+    public Response create(InputStream body){
+        var response=invoke(()->finish(super.create(bounded(body))));
+        // The native error mapper collapses all model conflicts into a uniqueness error.
+        if(response.getStatus()==409 && provider.defaultGroupConflict()){
+            var detail=new ErrorResponse("A realm default group grants roles. Ask the realm administrator to review its role mappings or remove it from the default groups before retrying.",409);
+            return Response.fromResponse(response).type("application/scim+json").entity(detail).build();
+        }
+        return response;
+    }
     @Override @GET @Path("{id}") @Produces("application/scim+json")
     public Response get(@PathParam("id")String id,@QueryParam("attributes")String attributes,@QueryParam("excludedAttributes")String excluded){return invoke(()->finish(super.get(id,attributes,excluded)));}
     @Override @PUT @Path("{id}") @Consumes({"application/scim+json","application/json"}) @Produces("application/scim+json")

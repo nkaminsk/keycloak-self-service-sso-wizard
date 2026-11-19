@@ -44,7 +44,7 @@ async function issueIn(f, realm, changes = {}, token = f.token) {
 async function masterHome(page, f) {
   await page.goto(`${f.base}/realms/master/idp-setup/admin`);
   await login(page, 'admin', adminPassword);
-  await expect(page.getByRole('grid', { name: 'Setup links', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous links page', exact: true })).toBeVisible();
 }
 
 async function realmOwner(f) {

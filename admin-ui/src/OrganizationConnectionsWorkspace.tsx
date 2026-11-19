@@ -5,6 +5,7 @@ import { safeAdminError, type AdminApi } from "./api";
 import { providerTypeLabel } from "./format";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
+import { DisableProvisioningButton } from "./DisableProvisioningButton";
 import { AddConnectionOrganizationsModal } from "./AddConnectionOrganizationsModal";
 import { provisioningConnectionSummary } from "./provisioning";
 import type {
@@ -292,7 +293,10 @@ export function OrganizationConnectionsWorkspace({
                           {organizationsEnabled && connection.linkOrganizationsAllowed && <Button variant="secondary" className="sso-top" aria-label={`Add organizations to ${connection.displayName || connection.alias}`} onClick={() => setAdding({ api, connection })}>Add organizations</Button>}
                           {provisioning && <div className="sso-top">
                             <small>{provisioning.status}</small>
-                            {provisioningAvailable && provisioning.disableAction && <Button variant="link" isDanger isDisabled={disabling} onClick={() => {
+                            {provisioningAvailable && provisioning.disableAction && <DisableProvisioningButton key={connection.provisioningConnectionId}
+                              connection={connection} organizations={connection.organizationIds.map(id =>
+                                id === selected?.id ? selected.name : currentOrgs?.items.find(org => org.id === id)?.name || id)}
+                              action={provisioning.disableAction} busy={disabling} onDisable={() => {
                               setDisabling(true);
                               api.disableProvisioning(connection.id, connection.provisioningConnectionId)
                                 .then(() => setNotice("Provisioning disabled."))
@@ -302,7 +306,7 @@ export function OrganizationConnectionsWorkspace({
                                   setRevision(value => value + 1);
                                   setDisabling(false);
                                 });
-                            }}>{provisioning.disableAction}</Button>}
+                            }} />}
                           </div>}
                         </Td>
                       </Tr>;

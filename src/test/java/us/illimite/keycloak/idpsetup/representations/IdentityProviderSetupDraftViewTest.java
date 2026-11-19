@@ -12,7 +12,7 @@ import org.keycloak.models.IdentityProviderModel;
 
 public class IdentityProviderSetupDraftViewTest {
     @Test public void samlBindingReadbackPreservesTheConfiguredNativeTransportWithoutSecrets() {
-        var view=IdentityProviderSetupDraftView.from("saml","Example",Map.of("postBindingAuthnRequest","true", "signingCertificate","private-canary"),1,IdentityProviderSetupStatus.DRAFT_CREATED);
+        var view=IdentityProviderSetupDraftView.from("saml","Example",Map.of("postBindingAuthnRequest","true", "signingCertificate","private-canary"),1,IdentityProviderSetupStatus.DRAFT_CREATED,SetupLinkPurpose.CREATE);
         assertEquals("true",view.getConfiguration().get("postBindingAuthnRequest"));
         assertFalse(view.getConfiguration().containsKey("signingCertificate"));
     }
@@ -25,7 +25,7 @@ public class IdentityProviderSetupDraftViewTest {
         provider.setConfig(new HashMap<>(Map.of("issuer", "https://issuer.example", "clientId", "work",
                 "clientSecret", "sensitive-value", "clientAuthMethod", "client_secret_basic",
                 "kc.setup.link.id", "link-id")));
-        var view = IdentityProviderSetupDraftView.from(provider.getProviderId(), provider.getDisplayName(), provider.getConfig(), 7, IdentityProviderSetupStatus.TEST_SUCCEEDED);
+        var view = IdentityProviderSetupDraftView.from(provider.getProviderId(), provider.getDisplayName(), provider.getConfig(), 7, IdentityProviderSetupStatus.TEST_SUCCEEDED, SetupLinkPurpose.CREATE);
         assertEquals(7L, view.getDraftRevision());
         assertEquals("https://issuer.example", view.getConfiguration().get("issuer"));
         assertTrue(view.getCredentialPresent().get("clientSecret"));

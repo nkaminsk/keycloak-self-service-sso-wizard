@@ -217,10 +217,14 @@ test('maintenance submits only selected OIDC fields and keeps secret redacted th
   expect((await response).status()).toBe(200);
   await page.getByRole('button', { name: 'Edit draft settings' }).click();
   await expect(page.getByTestId('maintenance-client-secret')).toBeEmpty();
+  await expect(page.getByTestId('maintenance-authorizationUrl')).toBeEmpty();
+  const saved = await sessionRequest(page, f, '/draft');
+  expect(saved.body.maintenance.keepEndpoints).toEqual(['authorizationUrl']);
+  expect(JSON.stringify(saved.body)).not.toContain('maintenance=1');
   const correction = page.waitForRequest(r => r.url().endsWith('/session/draft') && r.method() === 'PUT');
   await page.getByTestId('next').click();
   expect((await correction).postDataJSON()).toEqual({ expectedDraftRevision: 1, credentialAction: 'KEEP', draft: {
-    providerType: 'oidc', maintenance: { displayName: 'Updated connection', endpoints: { authorizationUrl: `${f.oidc.authorizationUrl}?maintenance=1` } },
+    providerType: 'oidc', maintenance: { displayName: 'Updated connection', keepEndpoints: ['authorizationUrl'] },
   } });
   await expect(page.getByRole('heading', { name: 'Test the connection updates' })).toBeVisible();
   const inspection = await sessionRequest(page, f, '/target-inspection');

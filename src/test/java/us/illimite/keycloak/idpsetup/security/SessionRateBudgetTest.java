@@ -8,7 +8,7 @@ import java.util.Map;
 
 import org.junit.Test;
 
-import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
+import us.illimite.keycloak.idpsetup.errors.IdentityProviderSetupException;
 
 /** Recipients behind one NAT each get their own setup budget; one address still has an aggregate ceiling. */
 public class SessionRateBudgetTest {

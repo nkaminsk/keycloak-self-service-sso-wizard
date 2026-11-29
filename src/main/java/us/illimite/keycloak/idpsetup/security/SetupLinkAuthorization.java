@@ -24,6 +24,8 @@ import org.keycloak.services.resources.admin.fgap.AdminPermissionEvaluator;
 import org.keycloak.services.resources.admin.fgap.OrganizationPermissionEvaluator;
 import org.keycloak.services.resources.admin.fgap.RealmPermissionEvaluator;
 
+import us.illimite.keycloak.idpsetup.config.DeploymentPolicy;
+
 /** Converts Keycloak admin authentication and FGAP decisions into setup-link-specific authority. */
 public final class SetupLinkAuthorization {
 
@@ -35,6 +37,10 @@ public final class SetupLinkAuthorization {
     public SetupLinkAuthorization(AdminPermissionEvaluator permissions, RealmModel realm) {
         this.permissions = Objects.requireNonNull(permissions, "permissions");
         this.realm = Objects.requireNonNull(realm, "realm");
+    }
+
+    public static boolean permitsRealmWide(DeploymentPolicy policy, SetupLinkActor actor) {
+        return policy.allowRealmWideLinks() && actor != null && actor.platformAdmin();
     }
 
     public SetupLinkActor actorForManage() {

@@ -1,2 +1,2 @@
-us.illimite.keycloak.idpsetup.broker.SetupOidcIdentityProviderFactory
-us.illimite.keycloak.idpsetup.broker.SetupSamlIdentityProviderFactory
+us.illimite.keycloak.idpsetup.providers.broker.SetupOidcIdentityProviderFactory
+us.illimite.keycloak.idpsetup.providers.broker.SetupSamlIdentityProviderFactory

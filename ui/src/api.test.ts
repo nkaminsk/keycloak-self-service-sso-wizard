@@ -223,6 +223,19 @@ it.each([
   expect(error.message).toMatch(expected as RegExp); expect(error.message).not.toContain("unsafe-secret-body");
 });
 
+it.each([
+  ["12", 12],
+  ["Fri, 01 Jan 2027 00:00:09 GMT", 9],
+  ["Fri, 01 Jan 2027 00:00:00 GMT", 0],
+  ["invalid", 60],
+  ["-1", 60],
+] as const)("uses Retry-After %s for rate-limit guidance", async (header, seconds) => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2027, 0, 1));
+  const error = await SetupApiError.fromResponse(new Response(null, { status: 429, headers: { "Retry-After": header } }));
+  expect(error).toMatchObject({ retryAfterSeconds: seconds });
+  expect(error.message).toContain(seconds === 0 ? "try again" : `${seconds} seconds`);
+});
+
 it("binds registration and metadata import to the selected session with CSRF only on import", async () => {
   window.history.replaceState(null, "", "/?setup=link-a");
   const requests: { path: string; init: RequestInit }[] = [];

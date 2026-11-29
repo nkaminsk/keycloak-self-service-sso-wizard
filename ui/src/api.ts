@@ -183,12 +183,32 @@ export type SetupSession = {
   contextId?: string;
 };
 
+function retryAfterSeconds(header: string | null, now: number): number | undefined {
+  if (header && /^\d+$/.test(header)) {
+    const seconds = Number(header);
+    if (Number.isSafeInteger(seconds)) return seconds;
+  }
+  // HTTP dates start with a weekday. Date.parse also accepts invalid delays such as "-1".
+  if (header && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(header)) {
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) return Math.max(0, Math.ceil((date - now) / 1000));
+  }
+  return undefined;
+}
+
+export function rateLimitMessage(seconds: number): string {
+  return seconds > 0
+    ? `Too many requests. Wait ${seconds} ${seconds === 1 ? "second" : "seconds"}, then retry.`
+    : "Too many requests. You can try again now.";
+}
+
 export class SetupApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly correlationId?: string,
     readonly code?: string,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -196,7 +216,8 @@ export class SetupApiError extends Error {
   static async fromResponse(response: Response): Promise<SetupApiError> {
     let body: Record<string, unknown> = {};
     try {
-      body = (await response.json()) as Record<string, unknown>;
+      const value: unknown = await response.json();
+      if (value !== null && typeof value === "object") body = value as Record<string, unknown>;
     } catch {
       // Public errors can intentionally have empty bodies.
     }
@@ -210,11 +231,14 @@ export class SetupApiError extends Error {
     );
     const correlationId =
       typeof body.correlationId === "string" ? body.correlationId : undefined;
+    const serverDelay = retryAfterSeconds(response.headers.get("Retry-After"), Date.now());
+    const delay = response.status === 429 ? serverDelay ?? 60 : response.status === 503 ? serverDelay : undefined;
     return new SetupApiError(
-      response.status === 429 ? "Too many requests. Wait 60 seconds, then retry." : description ?? defaultErrorMessage(response.status),
+      response.status === 429 && delay !== undefined ? rateLimitMessage(delay) : description ?? defaultErrorMessage(response.status),
       response.status,
       correlationId,
       typeof body.error === "string" ? body.error : undefined,
+      delay,
     );
   }
 }
@@ -416,9 +440,6 @@ export class IdpSetupClient {
 
 function defaultErrorMessage(status: number): string {
   if (status === 404) return "This setup link is invalid or has expired.";
-  if (status === 429) {
-    return "Too many setup attempts. Please wait and try again.";
-  }
   if (status >= 500) return "The setup service is temporarily unavailable.";
   return "The setup request could not be completed.";
 }

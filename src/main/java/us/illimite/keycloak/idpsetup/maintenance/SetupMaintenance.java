@@ -13,9 +13,9 @@ import org.keycloak.common.util.Time;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.utils.KeycloakModelUtils;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditService;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository.DueLink;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository.DueWork;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository.DueLink;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository.DueWork;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupService;
 

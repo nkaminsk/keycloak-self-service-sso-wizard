@@ -52,11 +52,21 @@ public class IdentityProviderSetupRestartTest {
         assertEquals("https://example.test/realms/realm/idp-setup/session/test", saved.getStartTestUrl());
         org.junit.Assert.assertNull(saved.getTestUrl());
         org.junit.Assert.assertNull(saved.getTestReauthUrl());
-        assertTrue(saved.getRedirectUri().contains("/broker/draft/endpoint"));
+        assertEquals("https://example.test/realms/realm/broker/draft/endpoint", saved.getRedirectUri());
 
         var started = service.startTestForLink("link");
-        assertTrue(started.getTestUrl().contains("prompt=login"));
-        assertTrue(started.getTestReauthUrl().contains("prompt=login"));
+        for (String url : java.util.List.of(started.getTestUrl(), started.getTestReauthUrl())) {
+            URI login = URI.create(url);
+            assertEquals("https", login.getScheme());
+            assertEquals("login.example.test", login.getHost());
+            assertEquals("/auth/realms/realm/protocol/openid-connect/auth", login.getPath());
+            Set<String> query = Set.of(login.getQuery().split("&"));
+            assertTrue(query.containsAll(Set.of("client_id=idp-setup-probe-v2", "response_type=code", "scope=openid",
+                    "redirect_uri=https://login.example.test/auth/realms/realm/idp-setup", "kc_idp_hint=draft",
+                    "code_challenge_method=S256", "prompt=login")));
+            assertTrue(query.stream().anyMatch(value -> value.matches("code_challenge=[A-Za-z0-9_-]{43}")));
+            assertTrue(query.stream().anyMatch(value -> value.startsWith("state=") && value.length() > 6));
+        }
         assertTrue(service.getContextForLink("link").getTestUrl().contains("state="));
     }
 
@@ -533,13 +543,13 @@ public class IdentityProviderSetupRestartTest {
             throw new UnsupportedOperationException(m.getName());
         });
         HostnameProvider hostname = proxy(HostnameProvider.class, (p, m, a) -> {
-            if (m.getName().equals("getBaseUri")) return base;
+            if (m.getName().equals("getBaseUri")) return a[1] == UrlType.FRONTEND ? URI.create("https://login.example.test/auth/") : base;
             throw new UnsupportedOperationException(m.getName());
         });
         KeycloakSession[] holder = new KeycloakSession[1];
         KeycloakContext context = proxy(KeycloakContext.class, (p, m, a) -> {
             if (m.getName().equals("getRealm")) return realm;
-            if (m.getName().equals("getUri")) return new KeycloakUriInfo(holder[0], UrlType.FRONTEND, nativeUri);
+            if (m.getName().equals("getUri")) return new KeycloakUriInfo(holder[0], a == null ? UrlType.BACKEND : (UrlType) a[0], nativeUri);
             throw new UnsupportedOperationException(m.getName());
         });
         holder[0] = proxy(KeycloakSession.class, (p, m, a) -> switch (m.getName()) {

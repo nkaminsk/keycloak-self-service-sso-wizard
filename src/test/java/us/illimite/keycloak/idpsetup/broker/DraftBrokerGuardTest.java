@@ -14,7 +14,7 @@ import us.illimite.keycloak.idpsetup.client.SetupTestClient;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
-import us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest;
+import us.illimite.keycloak.idpsetup.controller.SetupIntegrationsResourceTest;
 
 public class DraftBrokerGuardTest {
     @org.junit.BeforeClass public static void responseRuntime() { SetupIntegrationsResourceTest.responseRuntime(); }

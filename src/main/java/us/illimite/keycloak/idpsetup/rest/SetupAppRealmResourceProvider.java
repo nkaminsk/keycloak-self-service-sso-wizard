@@ -21,6 +21,8 @@ import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.services.resource.RealmResourceProvider;
 import org.keycloak.services.resource.RealmResourceProviderFactory;
 
+import us.illimite.keycloak.idpsetup.controller.SetupAppResource;
+
 /**
  * Mounts {@link SetupAppResource} at {@code /realms/{realm}/idp-setup}. Replaces the former core edit to
  * {@code RealmsResource}.

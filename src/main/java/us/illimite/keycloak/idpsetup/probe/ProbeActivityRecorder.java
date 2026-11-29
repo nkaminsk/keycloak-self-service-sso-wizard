@@ -3,7 +3,7 @@ package us.illimite.keycloak.idpsetup.probe;
 import org.keycloak.models.KeycloakSession;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditEventType;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditService;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupProbeResult;
 

@@ -24,6 +24,8 @@ import org.keycloak.services.resources.admin.ext.AdminRealmResourceProvider;
 import org.keycloak.services.resources.admin.ext.AdminRealmResourceProviderFactory;
 import org.keycloak.services.resources.admin.fgap.AdminPermissionEvaluator;
 
+import us.illimite.keycloak.idpsetup.controller.AdminSetupLinksResource;
+
 /**
  * Mounts {@link AdminSetupLinksResource} at {@code /admin/realms/{realm}/idp-setup-links}. Replaces the former
  * core edit to {@code IdentityProvidersResource}.

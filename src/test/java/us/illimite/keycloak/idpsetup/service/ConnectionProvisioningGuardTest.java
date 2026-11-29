@@ -38,12 +38,12 @@ public class ConnectionProvisioningGuardTest {
 
     @Test public void statusIsNeverLookedUpWhenTheFeatureIsOff() {
         AtomicBoolean looked = new AtomicBoolean();
-        assertTrue(IdentityProviderSetupService.provisioningStatus(false, () -> {
+        assertTrue(ConnectionAccessService.provisioningStatus(false, () -> {
             looked.set(true);
             return Optional.of(new ConnectionProvisioning.Status("c", "ACTIVE", 5L));
         }).isEmpty());
         assertFalse(looked.get());
-        assertEquals("ACTIVE", IdentityProviderSetupService.provisioningStatus(true,
+        assertEquals("ACTIVE", ConnectionAccessService.provisioningStatus(true,
                 () -> Optional.of(new ConnectionProvisioning.Status("c", "ACTIVE", 5L))).orElseThrow().state());
     }
 

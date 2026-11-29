@@ -27,7 +27,7 @@ import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.RealmModel;
 import org.keycloak.timer.TimerProvider;
 
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditService;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 

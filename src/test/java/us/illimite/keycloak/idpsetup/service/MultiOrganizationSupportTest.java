@@ -29,6 +29,7 @@ public class MultiOrganizationSupportTest {
     private boolean returnFalse;
     private boolean organizationsEnabled = true;
     private final IdentityProviderSetupService service;
+    private final ConnectionAccessService connections;
 
     public MultiOrganizationSupportTest() {
         provider.setInternalId("provider"); provider.setAlias("provider"); provider.setProviderId("oidc");
@@ -83,7 +84,9 @@ public class MultiOrganizationSupportTest {
                     : a[0] == OrganizationProvider.class ? orgProvider : a[0] == IdentityProviderStorageProvider.class ? storage : null;
             default -> throw new AssertionError(m.getName());
         });
-        service = new IdentityProviderSetupService(session, new DeploymentPolicy(true));
+        var policy = new DeploymentPolicy(true);
+        service = new IdentityProviderSetupService(session, policy);
+        connections = new ConnectionAccessService(session, policy);
     }
 
     @Test public void createFreezesEverySelectedOrganizationAndLegacyInputStillWorks() {
@@ -198,9 +201,9 @@ public class MultiOrganizationSupportTest {
     @Test public void revalidationFailsWhenAnyFrozenOrganizationDisappearsOrIsDisabled() {
         var link = configure(create(List.of("a", "b")), owner);
         organizations.remove("b");
-        assertThrows(IdentityProviderSetupException.class, () -> invoke("requireOrganizations", new Class<?>[]{Set.class}, link.getOrganizationIds()));
+        assertThrows(IdentityProviderSetupException.class, () -> connections.requireOrganizations(link.getOrganizationIds()));
         organizations.put("b", organization("b", false));
-        assertThrows(IdentityProviderSetupException.class, () -> invoke("requireOrganizations", new Class<?>[]{Set.class}, link.getOrganizationIds()));
+        assertThrows(IdentityProviderSetupException.class, () -> connections.requireOrganizations(link.getOrganizationIds()));
     }
 
     @Test public void sharedUpdateSnapshotRejectsAssociationAdditionsAndRemovals() {

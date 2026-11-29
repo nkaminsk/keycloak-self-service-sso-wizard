@@ -18,7 +18,7 @@ import org.keycloak.common.util.SecretGenerator;
 import org.keycloak.common.util.Base64Url;
 import org.keycloak.models.KeycloakSession;
 
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
 

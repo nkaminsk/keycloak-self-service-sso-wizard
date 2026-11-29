@@ -6,7 +6,7 @@ import java.util.Set;
 import org.junit.Test;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.OrganizationModel;
-import us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture;
+import us.illimite.keycloak.idpsetup.repository.NativeCatalogueFixture;
 
 public class ScimOwnerCatalogueTest {
     @Test public void filtersNativeEligibilityAndScopeBeforePaging() {

@@ -1,2 +1,2 @@
-us.illimite.keycloak.idpsetup.rest.AdminSetupLinksResourceProvider
-us.illimite.keycloak.scim.rest.ScimAdminResourceProvider
+us.illimite.keycloak.idpsetup.providers.rest.AdminSetupLinksResourceProvider
+us.illimite.keycloak.scim.providers.adminresource.ScimAdminResourceProvider

@@ -134,7 +134,7 @@ public class IdpSetupE2EIT {
     @Test
     public void profileRevisionPersistenceAndDelegatedAuthority() {
         String profiles = ADMIN_LINKS + "/profiles";
-        var policy = us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic();
+        var policy = us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy.generic();
         Resp created = rest.postJson(profiles, token, Rest.json(Map.of("name", "Profile persistence", "policy", policy)));
         assertStatus(201, created, "create owner profile");
         JsonNode profile = created.json(); String id = profile.path("id").asText();
@@ -638,9 +638,9 @@ public class IdpSetupE2EIT {
                         "config", Map.of("clientId", "example-oidc")))), "native OIDC connection");
         String providerId = providerByAlias(alias).path("internalId").asText();
         String profiles = ADMIN_LINKS + "/profiles";
-        var generic = us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic();
-        var policy = new us.illimite.keycloak.idpsetup.profile.SetupPolicy(generic.schemaVersion(),
-                Set.of(us.illimite.keycloak.idpsetup.profile.SetupPolicy.Protocol.saml), Set.of("generic-saml"),
+        var generic = us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy.generic();
+        var policy = new us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy(generic.schemaVersion(),
+                Set.of(us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy.Protocol.saml), Set.of("generic-saml"),
                 Set.of(), 3600, 7200, true,
                 generic.allowDraftCorrections(), generic.mappings(), generic.branding(), generic.completion(),
                 generic.maintenanceCapabilities(), generic.domains());
@@ -1343,7 +1343,7 @@ public class IdpSetupE2EIT {
                 Rest.json(Map.of("allowedProviderTypes", List.of("saml"), "expirationSeconds", 3600)));
         assertEquals(201, link.status);
         assertStatus(201, rest.postJson("/admin/realms/" + realm + "/idp-setup-links/profiles", token,
-                Rest.json(Map.of("name", "Realm-owned profile", "policy", us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic()))),
+                Rest.json(Map.of("name", "Realm-owned profile", "policy", us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy.generic()))),
                 "create realm metadata before deletion");
 
         // The RealmRemovedEvent listener cleans up the link rows; deletion must succeed and leave the server healthy.
@@ -1365,7 +1365,7 @@ public class IdpSetupE2EIT {
         assertStatus(204,rest.putJson(ADMIN_LINKS+"/profiles/settings/mapping-fields",token,
                 Rest.json(Map.of("approvedMappingFields",List.of("department")))),"approve native profile target for invitations");
         var policyMapper=com.fasterxml.jackson.databind.json.JsonMapper.builder().build();
-        ObjectNode policy=policyMapper.valueToTree(us.illimite.keycloak.idpsetup.profile.SetupPolicy.generic());
+        ObjectNode policy=policyMapper.valueToTree(us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy.generic());
         var rules=(com.fasterxml.jackson.databind.node.ArrayNode)policy.path("mappings");
         for(String target:List.of("username","department"))rules.add(policyMapper.valueToTree(Map.of("id",target,"label",target,
                 "target",target,"required",false,"sourceEditable",true,

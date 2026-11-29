@@ -11,6 +11,9 @@ import javax.crypto.spec.SecretKeySpec;
 import org.keycloak.common.util.Base64Url;
 import org.keycloak.models.KeycloakSession;
 
+import us.illimite.keycloak.idpsetup.config.DeploymentPolicy;
+import us.illimite.keycloak.idpsetup.repositories.limits.SetupRateLimitRepository;
+
 /** Cluster-safe fixed-window limiter using independently committed HMAC-keyed database buckets. */
 public final class SetupRateLimiter {
     public static final int WINDOW_SECONDS = 60;

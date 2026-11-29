@@ -1,2 +1,2 @@
-us.illimite.keycloak.idpsetup.rest.SetupAppRealmResourceProvider
-us.illimite.keycloak.scim.rest.ScimRealmResourceProvider
+us.illimite.keycloak.idpsetup.providers.rest.SetupAppRealmResourceProvider
+us.illimite.keycloak.scim.providers.realmresource.ScimRealmResourceProvider

@@ -4,7 +4,9 @@ import static org.junit.Assert.*;
 import java.util.Map;
 import jakarta.ws.rs.core.Cookie;
 import org.junit.Test;
-import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
+
+import us.illimite.keycloak.idpsetup.errors.IdentityProviderSetupException;
+import us.illimite.keycloak.idpsetup.services.sessions.SetupSessionService;
 
 public class SetupSessionCookiesTest {
     private final Cookie a = new Cookie(SetupSessionCookies.name("link-a"), "A".repeat(43));

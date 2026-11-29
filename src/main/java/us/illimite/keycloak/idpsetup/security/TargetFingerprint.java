@@ -5,7 +5,8 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.stream.Stream;
 import org.keycloak.models.*;
-import us.illimite.keycloak.idpsetup.probe.ProbeConfigurationFingerprint;
+
+import us.illimite.keycloak.idpsetup.services.probes.ProbeConfigurationFingerprint;
 
 /** Exact full target state, including native mapper identities and organization routing. Never returned to recipients. */
 public final class TargetFingerprint {

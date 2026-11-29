@@ -5,7 +5,8 @@ import java.util.*;
 import org.junit.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
+
+import us.illimite.keycloak.idpsetup.models.profiles.SetupPolicy;
 
 /** Native HTTP integration: no synthetic broker success or callback bypass. */
 public class MaintenanceE2EIT {

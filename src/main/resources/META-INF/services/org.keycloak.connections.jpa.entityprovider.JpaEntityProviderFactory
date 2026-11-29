@@ -1,2 +1,2 @@
-us.illimite.keycloak.idpsetup.jpa.SetupLinkJpaEntityProviderFactory
-us.illimite.keycloak.scim.jpa.ScimJpaEntityProviderFactory
+us.illimite.keycloak.idpsetup.providers.jpa.SetupLinkJpaEntityProviderFactory
+us.illimite.keycloak.scim.providers.jpa.ScimJpaEntityProviderFactory

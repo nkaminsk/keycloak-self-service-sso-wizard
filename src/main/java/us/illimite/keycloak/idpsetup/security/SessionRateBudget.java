@@ -8,7 +8,7 @@ import java.util.Objects;
 
 import jakarta.ws.rs.core.Response.Status;
 
-import us.illimite.keycloak.idpsetup.service.IdentityProviderSetupException;
+import us.illimite.keycloak.idpsetup.errors.IdentityProviderSetupException;
 
 /**
  * Two-tier budget for setup-session requests. Every request counts against its source address's aggregate ceiling;

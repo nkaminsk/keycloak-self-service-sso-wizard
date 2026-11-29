@@ -33,7 +33,23 @@ import org.keycloak.services.resources.admin.fgap.AdminPermissionEvaluator;
 import org.keycloak.services.resources.admin.fgap.OrganizationPermissionEvaluator;
 import org.keycloak.services.resources.admin.fgap.RealmPermissionEvaluator;
 
+import us.illimite.keycloak.idpsetup.config.DeploymentPolicy;
+
 public class SetupLinkAuthorizationTest {
+
+    @Test
+    public void realmWideLinksRequireFlagAndPlatformAdministrator() {
+        var disabled = new DeploymentPolicy(false);
+        var enabled = new DeploymentPolicy(true);
+        var delegated = new SetupLinkActor("alice", false, organization -> true);
+        var platform = new SetupLinkActor("root", true, organization -> false);
+
+        assertFalse(SetupLinkAuthorization.permitsRealmWide(disabled, delegated));
+        assertFalse(SetupLinkAuthorization.permitsRealmWide(disabled, platform));
+        assertFalse(SetupLinkAuthorization.permitsRealmWide(enabled, null));
+        assertFalse(SetupLinkAuthorization.permitsRealmWide(enabled, delegated));
+        assertTrue(SetupLinkAuthorization.permitsRealmWide(enabled, platform));
+    }
 
     @Test
     public void delegatedActorCanManageOnlyAllowedOrganization() {

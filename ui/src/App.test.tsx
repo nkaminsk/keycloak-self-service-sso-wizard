@@ -1055,6 +1055,92 @@ it("recovers immediately when a sign-in popup is closed and ignores a late cance
   expect(button("activate").disabled).toBe(true);
 });
 
+function respondToProbe(read: () => Response | Promise<Response>) {
+  const originalFetch = globalThis.fetch;
+  const requests = vi.fn(read);
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+    input.endsWith("/probe-result") ? requests() : originalFetch(input, init));
+  return requests;
+}
+
+it.each([
+  [404, "This setup session is unavailable. Reopen the original invitation."],
+  [410, "This setup link has expired or been revoked."],
+] as const)("stops checking an unavailable setup link immediately after HTTP %i", async (status, message) => {
+  await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" });
+  const requests = respondToProbe(() => json({ errorDescription: message }, status));
+  await act(async () => button("run-probe-1").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  expect(container.textContent).toContain("Setup unavailable");
+  expect(container.textContent).toContain(message);
+  expect(container.querySelector('[data-testid="run-probe-1"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(80_000));
+  expect(requests).toHaveBeenCalledOnce();
+});
+
+it("allows a new sign-in test only after the server's rate-limit delay", async () => {
+  await openDraft("CREATE", "oidc", true, { available: true, run: 1, verdict: "STABLE_LIKELY", recordedAt: now });
+  const requests = respondToProbe(() => new Response(null, { status: 429, headers: { "Retry-After": "7" } }));
+  await act(async () => button("run-probe-2").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  expect(container.textContent).toMatch(/too many requests/i);
+  expect(container.textContent).toMatch(/7 seconds/i);
+  expect(container.textContent).not.toContain("No verified response");
+  expect(button("run-probe-1").disabled).toBe(true);
+  expect(button("run-probe-2").disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(6_999));
+  await act(async () => button("run-probe-2").click());
+  expect(requests).toHaveBeenCalledOnce();
+  expect(button("run-probe-2").disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(button("run-probe-2").disabled).toBe(false);
+  expect(container.textContent).not.toMatch(/7 seconds/i);
+  requests.mockImplementation(() => json({ available: true, run: 2, verdict: "STABLE_CONFIRMED", recordedAt: now + 10, subjectStable: true, sameUser: true }));
+  await act(async () => button("run-probe-2").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  expect(button("activate").disabled).toBe(false);
+});
+
+it("accepts a sign-in result after a temporary network and server outage", async () => {
+  await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" });
+  const requests = respondToProbe(() => json({ available: true, run: 1, verdict: "STABLE_LIKELY", recordedAt: now + 6 }));
+  requests.mockRejectedValueOnce(new TypeError("network error")).mockResolvedValueOnce(json({}, 503));
+  await act(async () => button("run-probe-1").click());
+  // A successful callback also closes the popup. Only a successful status read can distinguish it from cancellation.
+  Object.assign(popup, { closed: true });
+  await act(async () => vi.advanceTimersByTimeAsync(6_000));
+  expect(button("run-probe-2").disabled).toBe(false);
+  expect(container.textContent).not.toContain("Sign-in was cancelled");
+});
+
+it.each([false, true])("honors a service outage's Retry-After before polling again (restart=%s)", async restart => {
+  await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" });
+  const requests = respondToProbe(() => json({ available: true, run: 1, verdict: "STABLE_LIKELY", recordedAt: now + 10 }));
+  requests.mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "7" } }));
+  await act(async () => button("run-probe-1").click());
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  if (restart) {
+    await act(async () => button("cancel-probe").click());
+    expect(container.textContent).toContain("Sign-in was cancelled");
+    await act(async () => button("run-probe-1").click());
+  }
+  await act(async () => vi.advanceTimersByTimeAsync(6_999));
+  expect(requests).toHaveBeenCalledOnce();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(requests).toHaveBeenCalledTimes(2);
+  expect(button("run-probe-2").disabled).toBe(false);
+});
+
+it("reports a persistent status outage separately from a healthy check with no sign-in", async () => {
+  await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" });
+  respondToProbe(() => json({}, 503));
+  await act(async () => button("run-probe-1").click());
+  await act(async () => vi.advanceTimersByTimeAsync(80_000));
+  expect(container.textContent).toMatch(/could not check the sign-in result/i);
+  expect(container.textContent).not.toContain("We didn't detect a completed test login");
+  expect(button("run-probe-1").disabled).toBe(false);
+});
+
 it("never treats a popup completion message as sign-in proof", async () => {
   await openDraft("CREATE", "oidc", true, { available: false, run: 0, verdict: "NONE" });
   await act(async () => button("run-probe-1").click());

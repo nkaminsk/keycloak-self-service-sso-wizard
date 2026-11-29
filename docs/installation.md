@@ -8,7 +8,7 @@ Install the JAR before Keycloak augmentation:
 
 ```dockerfile
 FROM quay.io/keycloak/keycloak:26.8.2
-COPY keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar /opt/keycloak/providers/
+COPY keycloak-self-service-sso-wizard-1.0.0.jar /opt/keycloak/providers/
 RUN /opt/keycloak/bin/kc.sh build
 ```
 

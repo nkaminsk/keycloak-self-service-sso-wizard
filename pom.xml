@@ -16,7 +16,7 @@
 
     <groupId>us.illimite.keycloak</groupId>
     <artifactId>keycloak-self-service-sso-wizard</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
 
     <name>SSO Setup Links</name>

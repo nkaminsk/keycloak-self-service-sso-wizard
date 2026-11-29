@@ -6,7 +6,7 @@
 
     <groupId>us.illimite.keycloak</groupId>
     <artifactId>keycloak-scim-provisioning</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
 
     <name>Keycloak SCIM Provisioning</name>

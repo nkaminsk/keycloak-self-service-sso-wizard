@@ -19,7 +19,7 @@ FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
 ARG KEYCLOAK_HTTP_RELATIVE_PATH=/
 ARG KEYCLOAK_DB=postgres
 ARG KEYCLOAK_FEATURES=organization,admin-fine-grained-authz:v2
-ARG PROVIDER_VERSION=1.0.0-SNAPSHOT
+ARG PROVIDER_VERSION=1.0.0
 ARG IDP_SETUP_PROVISIONING=false
 
 COPY target/keycloak-self-service-sso-wizard-${PROVIDER_VERSION}.jar /opt/keycloak/providers/keycloak-self-service-sso-wizard.jar

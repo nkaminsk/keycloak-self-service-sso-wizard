@@ -135,12 +135,6 @@ export type PagedLinks = {
   max: number;
 };
 
-export type RealmSummary = {
-  realm: string;
-  displayName?: string;
-  enabled: boolean;
-};
-
 export const ALL_PROVIDER_TYPES = ["saml", "oidc"] as const;
 export type ProviderType = (typeof ALL_PROVIDER_TYPES)[number];
 

@@ -15,7 +15,7 @@ const command = process.platform === 'win32' ? 'cmd.exe' : './mvnw';
 const args = process.platform === 'win32' ? ['/d', '/s', '/c', '.\\mvnw.cmd -B -ntp clean package'] : ['-B', '-ntp', 'clean', 'package'];
 const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
 if (result.status !== 0) process.exit(result.status || 1);
-const jarPath = fileURLToPath(new URL('../../target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar', import.meta.url));
+const jarPath = fileURLToPath(new URL('../../target/keycloak-self-service-sso-wizard-1.0.0.jar', import.meta.url));
 const violations = await inspectDistribution(jarPath, cwd);
 if (violations.length) throw new Error(violations.join('\n'));
 const jar = readFileSync(jarPath);

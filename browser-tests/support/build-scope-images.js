@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = path.join(root, 'target', 'sso-scope-images');
-const providerVersion = '1.0.0-SNAPSHOT';
+const providerVersion = '1.0.0';
 const keycloakVersion = '26.8.2';
 const providerNames = { core: 'keycloak-self-service-sso-wizard', addon: 'keycloak-scim-provisioning' };
 const artifacts = {

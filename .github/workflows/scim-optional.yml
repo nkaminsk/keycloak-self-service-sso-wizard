@@ -40,7 +40,7 @@ jobs:
       - name: Inspect independent package
         shell: bash
         run: |
-          jar tf addons/scim/target/keycloak-scim-provisioning-1.0.0-SNAPSHOT.jar > target/scim-jar-contents.txt
+          jar tf addons/scim/target/keycloak-scim-provisioning-1.0.0.jar > target/scim-jar-contents.txt
           grep -Fxq scim-provisioning-admin-ui/index.html target/scim-jar-contents.txt
           ! grep -q 'us/illimite/keycloak/idpsetup/' target/scim-jar-contents.txt
       - name: Prepare standalone browsers and images

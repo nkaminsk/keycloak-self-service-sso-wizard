@@ -25,7 +25,7 @@ Build with JDK 21 or later:
 
 On Windows, use `mvnw.cmd`. The frontend bundles are included; Node.js is needed only to change or rebuild them.
 
-Copy `target/keycloak-self-service-sso-wizard-1.0.0-SNAPSHOT.jar` into Keycloak's `providers/` directory, run `kc.sh build`, and start Keycloak with your deployment configuration. Install one copy of the extension.
+Copy `target/keycloak-self-service-sso-wizard-1.0.0.jar` into Keycloak's `providers/` directory, run `kc.sh build`, and start Keycloak with your deployment configuration. Install one copy of the extension.
 
 Open `https://YOUR-KEYCLOAK/realms/master/idp-setup/admin` using your existing instance administrator account, or `/realms/YOUR-REALM/idp-setup/admin` for realm administration. The extension has its own panel. The **User guide** link opens the bundled instructions.
 

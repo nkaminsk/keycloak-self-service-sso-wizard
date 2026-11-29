@@ -3,7 +3,7 @@ ARG KEYCLOAK_VERSION=26.8.2
 FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
 ARG KEYCLOAK_DB=postgres
 ARG KEYCLOAK_HTTP_RELATIVE_PATH=/
-ARG PROVIDER_VERSION=1.0.0-SNAPSHOT
+ARG PROVIDER_VERSION=1.0.0
 COPY target/keycloak-scim-provisioning-${PROVIDER_VERSION}.jar /opt/keycloak/providers/keycloak-scim-provisioning.jar
 ENV KC_DB=${KEYCLOAK_DB} \
     KC_HTTP_RELATIVE_PATH=${KEYCLOAK_HTTP_RELATIVE_PATH} \

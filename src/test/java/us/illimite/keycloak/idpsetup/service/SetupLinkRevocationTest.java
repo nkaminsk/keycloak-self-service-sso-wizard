@@ -26,7 +26,7 @@ import org.keycloak.userprofile.UserProfileProvider;
 import us.illimite.keycloak.idpsetup.audit.SetupAuditEventEntity;
 import us.illimite.keycloak.idpsetup.integration.*;
 import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.maintenance.IdpSetupMaintenanceListenerFactory;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;

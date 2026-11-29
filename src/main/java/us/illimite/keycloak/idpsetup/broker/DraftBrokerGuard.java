@@ -10,7 +10,7 @@ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import us.illimite.keycloak.idpsetup.auth.SetupProbeFlow;
 import us.illimite.keycloak.idpsetup.client.SetupTestClient;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.probe.*;
 

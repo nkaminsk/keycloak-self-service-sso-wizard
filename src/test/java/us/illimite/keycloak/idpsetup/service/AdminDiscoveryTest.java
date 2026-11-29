@@ -98,8 +98,8 @@ public class AdminDiscoveryTest {
         assertTrue(service.listOrganizations(actor, null, 0, 0, null).isEmpty());
     }
 
-    private final java.util.List<us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture> databases = new ArrayList<>();
-    @org.junit.After public void closeDatabases() { databases.forEach(us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture::close); }
+    private final java.util.List<us.illimite.keycloak.idpsetup.repository.NativeCatalogueFixture> databases = new ArrayList<>();
+    @org.junit.After public void closeDatabases() { databases.forEach(us.illimite.keycloak.idpsetup.repository.NativeCatalogueFixture::close); }
 
     private static IdentityProviderModel provider(String id, String alias, String type) {
         var model = new IdentityProviderModel();
@@ -122,7 +122,7 @@ public class AdminDiscoveryTest {
         return service(providers, organizations, true);
     }
     private IdentityProviderSetupService service(List<IdentityProviderModel> providers, List<OrganizationModel> organizations, boolean enabled) {
-        var database = new us.illimite.keycloak.idpsetup.workspace.NativeCatalogueFixture(providers, organizations);
+        var database = new us.illimite.keycloak.idpsetup.repository.NativeCatalogueFixture(providers, organizations);
         databases.add(database);
         var jpa = proxy(org.keycloak.connections.jpa.JpaConnectionProvider.class, (p,m,a) -> database.em());
         var storage = proxy(IdentityProviderStorageProvider.class, (p, m, a) -> {

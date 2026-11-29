@@ -26,34 +26,34 @@ public class ProvisionForLinkTest {
 
     private static void rejects(String code, Status status, IdentityProviderSetupLink link, boolean feature) {
         IdentityProviderSetupException error = assertThrows(IdentityProviderSetupException.class,
-                () -> IdentityProviderSetupService.requireProvisioningReady(link, feature, NOW));
+                () -> SetupLinkProvisioningService.requireProvisioningReady(link, feature, NOW));
         assertEquals(code, error.getError());
         assertEquals(status, error.getStatus());
     }
 
     @Test public void connectionQuotaIsAConflictTheRecipientCanUnderstand() {
-        var limit = IdentityProviderSetupService.provisioningFailure(
+        var limit = SetupLinkProvisioningService.provisioningFailure(
                 new us.illimite.keycloak.scim.management.ManagementException("provisioning_connection_limit"));
         assertEquals("provisioning_limit_reached", limit.getError());
         assertEquals(Status.CONFLICT, limit.getStatus());
         for (RuntimeException other : new RuntimeException[] {
                 new us.illimite.keycloak.scim.management.ManagementException("provisioning_recovery_required"),
                 new us.illimite.keycloak.scim.provisioning.ProvisioningException("invalid_provider")}) {
-            var failure = IdentityProviderSetupService.provisioningFailure(other);
+            var failure = SetupLinkProvisioningService.provisioningFailure(other);
             assertEquals("provisioning_failed", failure.getError());
             assertEquals(Status.CONFLICT, failure.getStatus());
         }
     }
     @Test public void activatedOfferIsReady() {
-        IdentityProviderSetupService.requireProvisioningReady(activatedOffer(), true, NOW);
-        assertTrue(IdentityProviderSetupService.provisioningOffered(activatedOffer(), true));
+        SetupLinkProvisioningService.requireProvisioningReady(activatedOffer(), true, NOW);
+        assertTrue(SetupLinkProvisioningService.provisioningOffered(activatedOffer(), true));
     }
 
     @Test public void withdrawnOfferPreservesCompletedSingleSignOn() {
         IdentityProviderSetupLink link = activatedOffer();
         link.setProvisioningWithdrawnAt(NOW - 1);
         assertEquals(IdentityProviderSetupStatus.ACTIVATED, link.getStatus());
-        assertFalse(IdentityProviderSetupService.provisioningOffered(link, true));
+        assertFalse(SetupLinkProvisioningService.provisioningOffered(link, true));
         rejects("provisioning_withdrawn", Status.CONFLICT, link, true);
     }
 
@@ -79,14 +79,14 @@ public class ProvisionForLinkTest {
     }
 
     @Test public void disabledFeatureHidesOffer() {
-        assertFalse(IdentityProviderSetupService.provisioningOffered(activatedOffer(), false));
+        assertFalse(SetupLinkProvisioningService.provisioningOffered(activatedOffer(), false));
         rejects("provisioning_unavailable", Status.NOT_FOUND, activatedOffer(), false);
     }
 
     @Test public void linkWithoutOfferIsUnavailable() {
         IdentityProviderSetupLink link = activatedOffer();
         link.setProvisioningOffered(false);
-        assertFalse(IdentityProviderSetupService.provisioningOffered(link, true));
+        assertFalse(SetupLinkProvisioningService.provisioningOffered(link, true));
         rejects("provisioning_unavailable", Status.NOT_FOUND, link, true);
     }
     private static IdentityProviderSetupLink addProvisioningLink() {
@@ -97,8 +97,8 @@ public class ProvisionForLinkTest {
         return link;
     }
     @Test public void addProvisioningLinkIsReadyWhileLiveWithoutActivation() {
-        IdentityProviderSetupService.requireProvisioningReady(addProvisioningLink(), true, NOW);
-        assertTrue(IdentityProviderSetupService.provisioningOffered(addProvisioningLink(), true));
+        SetupLinkProvisioningService.requireProvisioningReady(addProvisioningLink(), true, NOW);
+        assertTrue(SetupLinkProvisioningService.provisioningOffered(addProvisioningLink(), true));
         IdentityProviderSetupLink completed = addProvisioningLink();
         completed.setStatus(IdentityProviderSetupStatus.ACTIVATED);
         completed.setProvisioningConnectionId("connection-1");

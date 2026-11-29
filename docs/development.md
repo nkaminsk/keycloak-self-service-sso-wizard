@@ -2,6 +2,8 @@
 
 Use JDK 21+, Node.js 22+, npm and Docker with Compose v2. The pinned Keycloak baseline is 26.8.2.
 
+The setup wizard's Java code lives under `us.illimite.keycloak.idpsetup`. Start in `controller/` for an HTTP endpoint, `service/` for its workflow, and `repository/` for setup-link and connection queries. Domain values live in `model/`, HTTP payloads in `representations/`, and setup-link entity mappings in `jpa/`. The two Keycloak REST provider factories in `rest/` mount the controllers.
+
 ## Local checks
 
 ```sh

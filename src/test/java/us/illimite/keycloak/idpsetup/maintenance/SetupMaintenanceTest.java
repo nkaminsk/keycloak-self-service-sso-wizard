@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.Test;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository.DueLink;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository.DueLink;
 import static org.junit.Assert.*;
 
 public class SetupMaintenanceTest {

@@ -21,7 +21,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import jakarta.ws.rs.core.Response;
@@ -52,7 +51,7 @@ import us.illimite.keycloak.idpsetup.probe.ProbeStore;
 import us.illimite.keycloak.idpsetup.probe.ProbeAttemptService;
 import us.illimite.keycloak.idpsetup.probe.ProbeScope;
 import us.illimite.keycloak.idpsetup.probe.ProbeConfigurationFingerprint;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupProbeResult;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;

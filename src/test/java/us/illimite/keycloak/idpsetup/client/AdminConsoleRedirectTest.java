@@ -22,8 +22,8 @@ import org.keycloak.protocol.oidc.utils.RedirectUtils;
 import org.keycloak.services.util.ResolveRelative;
 import org.keycloak.urls.HostnameProvider;
 import org.keycloak.urls.UrlType;
-import us.illimite.keycloak.idpsetup.rest.SetupAppResource;
-import us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest;
+import us.illimite.keycloak.idpsetup.controller.SetupAppResource;
+import us.illimite.keycloak.idpsetup.controller.SetupIntegrationsResourceTest;
 
 public class AdminConsoleRedirectTest {
     private static final String PANEL = "/realms/customer/idp-setup/admin";

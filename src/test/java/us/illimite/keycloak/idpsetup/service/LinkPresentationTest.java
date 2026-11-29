@@ -3,7 +3,6 @@ package us.illimite.keycloak.idpsetup.service;
 import static org.junit.Assert.*;
 
 import jakarta.ws.rs.core.Response.Status;
-import java.util.List;
 import org.junit.Test;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.representations.SetupLinkPurpose;
@@ -17,29 +16,27 @@ public class LinkPresentationTest {
     }
 
     @Test public void newConnectionsAreHiddenByDefaultAndNamedAfterTheirOrganization() {
-        var presentation = IdentityProviderSetupService.presentation(SetupLinkPurpose.CREATE, null, null, List.of("Acme"));
+        var presentation = InvitationPolicyService.presentation(SetupLinkPurpose.CREATE, null, null, "Acme");
         assertEquals("Acme", presentation.displayName());
         assertFalse("Auth0 shows the button only when the issuer asks", presentation.showOnLoginPage());
-        var realm = IdentityProviderSetupService.presentation(SetupLinkPurpose.CREATE, null, null, List.of());
+        var realm = InvitationPolicyService.presentation(SetupLinkPurpose.CREATE, null, null, null);
         assertNull("no organization, no default name", realm.displayName());
-        var shared = IdentityProviderSetupService.presentation(SetupLinkPurpose.CREATE, null, null, List.of("Acme", "Beta"));
-        assertNull(shared.displayName());
     }
 
     @Test public void issuerChoicesAreKeptTrimmedAndValidated() {
-        var chosen = IdentityProviderSetupService.presentation(SetupLinkPurpose.CREATE, "  Acme Workforce  ", true, List.of("Acme"));
+        var chosen = InvitationPolicyService.presentation(SetupLinkPurpose.CREATE, "  Acme Workforce  ", true, "Acme");
         assertEquals("Acme Workforce", chosen.displayName());
         assertTrue(chosen.showOnLoginPage());
         for (String bad : new String[] {"x".repeat(81), "<b>Acme</b>", "Acme\nInc", "Acme\u202EInc", "   "})
-            rejects("invalid_display_name", () -> IdentityProviderSetupService.presentation(SetupLinkPurpose.CREATE, bad, null, List.of()));
+            rejects("invalid_display_name", () -> InvitationPolicyService.presentation(SetupLinkPurpose.CREATE, bad, null, null));
     }
 
     @Test public void onlyNewConnectionLinksCarryPresentation() {
         for (SetupLinkPurpose purpose : new SetupLinkPurpose[] {SetupLinkPurpose.ROTATE_CREDENTIALS, SetupLinkPurpose.MAINTAIN,
                 SetupLinkPurpose.PROVISION}) {
-            rejects("presentation_unsupported", () -> IdentityProviderSetupService.presentation(purpose, "Acme", null, List.of()));
-            rejects("presentation_unsupported", () -> IdentityProviderSetupService.presentation(purpose, null, true, List.of()));
-            assertNull(IdentityProviderSetupService.presentation(purpose, null, null, List.of("Acme")).displayName());
+            rejects("presentation_unsupported", () -> InvitationPolicyService.presentation(purpose, "Acme", null, null));
+            rejects("presentation_unsupported", () -> InvitationPolicyService.presentation(purpose, null, true, null));
+            assertNull(InvitationPolicyService.presentation(purpose, null, null, "Acme").displayName());
         }
     }
 

@@ -32,13 +32,17 @@ public class DelegatedUpdateAuthorityTest {
     private final IdentityProviderModel target = new IdentityProviderModel();
     private final List<String> associationWrites = new ArrayList<>();
     private final IdentityProviderSetupService service;
+    private final ConnectionAccessService connections;
 
     public DelegatedUpdateAuthorityTest() {
         target.setInternalId("corp-saml-id"); target.setAlias("corp-saml"); target.setProviderId("saml");
         target.setEnabled(true); target.setOrganizationIds(Set.of("a"));
         target.setConfig(new HashMap<>(Map.of("idpEntityId", "https://idp.corp.example/saml",
                 "singleSignOnServiceUrl", "https://idp.corp.example/sso", "validateSignature", "true")));
-        service = service();
+        var session = session();
+        var policy = new DeploymentPolicy(true);
+        service = new IdentityProviderSetupService(session, policy);
+        connections = new ConnectionAccessService(session, policy);
     }
 
     @Test
@@ -126,11 +130,10 @@ public class DelegatedUpdateAuthorityTest {
     }
 
     private IdentityProviderConnectionSummary summary(SetupLinkActor actor) {
-        return (IdentityProviderConnectionSummary) invoke("toConnectionSummary",
-                new Class<?>[] {IdentityProviderModel.class, SetupLinkActor.class, Set.class}, target, actor, null);
+        return connections.summary(target, actor, null);
     }
 
-    private IdentityProviderSetupService service() {
+    private KeycloakSession session() {
         var realm = proxy(RealmModel.class, (p, m, a) -> switch (m.getName()) {
             case "getId", "getName" -> "realm"; case "isOrganizationsEnabled" -> true;
             default -> throw new AssertionError(m.getName()); });
@@ -156,13 +159,12 @@ public class DelegatedUpdateAuthorityTest {
             case "addIdentityProvider" -> { associationWrites.add(((OrganizationModel) a[0]).getId()); yield true; }
             default -> throw new AssertionError(m.getName()); });
         var tx = proxy(KeycloakTransactionManager.class, (p, m, a) -> null);
-        var session = proxy(KeycloakSession.class, (p, m, a) -> switch (m.getName()) {
+        return proxy(KeycloakSession.class, (p, m, a) -> switch (m.getName()) {
             case "getContext" -> context; case "identityProviders" -> storage; case "getTransactionManager" -> tx;
             case "getProvider" -> a[0] == JpaConnectionProvider.class ? jpa
                     : a[0] == OrganizationProvider.class ? orgProvider
                     : a[0] == IdentityProviderStorageProvider.class ? storage : null;
             default -> throw new AssertionError(m.getName()); });
-        return new IdentityProviderSetupService(session, new DeploymentPolicy(true));
     }
 
     private OrganizationModel organization(String id) {

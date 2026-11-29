@@ -5,18 +5,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // Exact files, never directory exemptions. Additional consumers are native lifecycle/composition entry points.
 export const layerPolicy = {
   persistence: {
+    'repository/ConnectionCatalogRepository.java': { owner: 'service/ConnectionCatalogService.java' },
     'audit/SetupAuditRepository.java': { owner: 'audit/SetupAuditService.java' },
     'security/SetupRateLimitRepository.java': { owner: 'security/SetupRateLimiter.java' },
-    'jpa/NativeIdentityProviderRepository.java': { owner: 'service/IdentityProviderSetupService.java' },
-    'jpa/TargetUpdateGuardRepository.java': { owner: 'service/IdentityProviderSetupService.java' },
-    'jpa/SetupLinkRepository.java': {
+    'repository/NativeIdentityProviderRepository.java': { owner: 'service/IdentityProviderSetupService.java', consumers: ['service/SetupLinkProvisioningService.java'] },
+    'repository/TargetUpdateGuardRepository.java': { owner: 'service/IdentityProviderSetupService.java', consumers: ['service/SetupLinkProvisioningService.java'] },
+    'repository/SetupLinkRepository.java': {
       owner: 'service/IdentityProviderSetupService.java',
-      consumers: ['probe/ProbeActivityRecorder.java', 'security/SetupSessionService.java',
+      consumers: ['service/SetupLinkProvisioningService.java', 'probe/ProbeActivityRecorder.java', 'security/SetupSessionService.java',
         'auth/SetupProbeAuthenticator.java', 'broker/DraftBrokerGuard.java', 'maintenance/SetupMaintenance.java',
         'maintenance/IdpSetupMaintenanceListenerFactory.java'],
     },
-    'workspace/WorkspaceRepository.java': {
-      owner: 'rest/SetupWorkspaceResource.java', consumers: ['service/IdentityProviderSetupService.java'],
+    'repository/WorkspaceRepository.java': {
+      owner: 'controller/SetupWorkspaceResource.java', consumers: ['service/IdentityProviderSetupService.java'],
     },
     'profile/SetupProfileRepository.java': { owner: 'profile/SetupProfileService.java' },
     'jpa/SetupRealmCleanup.java': { owner: 'maintenance/IdpSetupMaintenanceListenerFactory.java' },
@@ -32,7 +33,9 @@ export const layerPolicy = {
     },
     'integration/RealmNotificationRepository.java': { owner: 'integration/RealmNotificationManagement.java' },
   },
-  nativeAdapters: {},
+  nativeAdapters: {
+    'repository/ModelConnectionCatalogRepository.java': { owner: 'service/ConnectionCatalogService.java' },
+  },
   workflowServices: ['integration/RealmNotificationManagement.java', 'integration/OutboxDiagnostics.java',
     'integration/LifecycleOutbox.java'],
   entities: [
@@ -75,9 +78,9 @@ export function checkJavaLayers(sources, policy = layerPolicy) {
   for (const file of policy.workflowServices ?? []) {
     if (!(file in sources)) violations.push(`${file}: missing inventory file`);
   }
-  const applicationTypes = Object.keys(sources).filter(file => /(?:Service|Resource)\.java$/.test(file)
+  const applicationTypes = Object.keys(sources).filter(file => file.startsWith('controller/') || /(?:Service|Resource)\.java$/.test(file)
     || (policy.workflowServices ?? []).includes(file)).map(nameOf);
-  const adapterTypes = Object.keys(adapters).map(nameOf);
+  const modelForbiddenTypes = [...applicationTypes, ...Object.keys(adapters).map(nameOf), ...Array.from(entities, nameOf)];
   for (const [file, source] of Object.entries(sources)) {
     const { code, strings } = lex(source);
     const isEntity = entities.has(file), isPersistence = Object.hasOwn(persistence, file);
@@ -89,9 +92,9 @@ export function checkJavaLayers(sources, policy = layerPolicy) {
     if (isEntity && !/@Entity\b/.test(code)) violations.push(`${file}: declared entity has no entity mapping`);
     if (!isEntity && /@Entity\b/.test(code)) violations.push(`${file}: entity mapping is missing from the inventory`);
     if (/^(?:model|representations)\//.test(file)) {
-      if (/\borg\.keycloak\.|\b(?:jakarta|javax)\.persistence\./.test(code)
-          || [...applicationTypes, ...adapterTypes].some(name => references(code, name)))
-        violations.push(`${file}: pure model depends on a workflow, persistence or native runtime`);
+      if (/\borg\.keycloak\.|\b(?:jakarta|javax)\.(?:persistence|ws\.rs)\./.test(code)
+          || modelForbiddenTypes.some(name => references(code, name)))
+        violations.push(`${file}: pure model depends on HTTP, a workflow, persistence or native runtime`);
     }
     if (isPersistence && applicationTypes.some(name => references(code, name)))
       violations.push(`${file}: persistence adapter has an upward dependency on HTTP/workflow code`);

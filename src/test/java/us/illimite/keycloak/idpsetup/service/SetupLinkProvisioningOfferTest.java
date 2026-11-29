@@ -25,16 +25,16 @@ public class SetupLinkProvisioningOfferTest {
     }
 
     @Test public void featureOffIsUnavailable() {
-        rejects("provisioning_unavailable", Status.NOT_FOUND, () -> IdentityProviderSetupService
+        rejects("provisioning_unavailable", Status.NOT_FOUND, () -> SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 1, OWNER, false));
     }
 
     @Test public void onlyNewRealmWideOrSingleOrganizationConnections() {
-        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> IdentityProviderSetupService
+        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.MAINTAIN, 1, OWNER, true));
-        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> IdentityProviderSetupService
+        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 2, OWNER, true));
-        assertEquals("realm-wide create links may offer provisioning", 365, IdentityProviderSetupService
+        assertEquals("realm-wide create links may offer provisioning", 365, SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 0, OWNER, true));
     }
 
@@ -42,16 +42,16 @@ public class SetupLinkProvisioningOfferTest {
         SetupLinkActor withoutUsers = new SetupLinkActor("u", true, true, organization -> true, () -> false);
         SetupLinkActor delegated = new SetupLinkActor("u", false, false, organization -> true, () -> false);
         for (SetupLinkActor actor : new SetupLinkActor[] {withoutUsers, delegated})
-            rejects("provisioning_access_denied", Status.FORBIDDEN, () -> IdentityProviderSetupService
+            rejects("provisioning_access_denied", Status.FORBIDDEN, () -> SetupLinkProvisioningService
                     .validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 1, actor, true));
     }
 
     @Test public void lifetimeIsOneThroughThreeHundredSixtySixDays() {
         for (int days : new int[] {0, 367})
-            rejects("invalid_provisioning_lifetime", Status.BAD_REQUEST, () -> IdentityProviderSetupService
+            rejects("invalid_provisioning_lifetime", Status.BAD_REQUEST, () -> SetupLinkProvisioningService
                     .validateProvisioningOffer(offer(days), SetupLinkPurpose.CREATE, 1, OWNER, true));
-        assertEquals(365, IdentityProviderSetupService.validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 1, OWNER, true));
-        assertEquals(30, IdentityProviderSetupService.validateProvisioningOffer(offer(30), SetupLinkPurpose.CREATE, 1, OWNER, true));
+        assertEquals(365, SetupLinkProvisioningService.validateProvisioningOffer(offer(null), SetupLinkPurpose.CREATE, 1, OWNER, true));
+        assertEquals(30, SetupLinkProvisioningService.validateProvisioningOffer(offer(30), SetupLinkPurpose.CREATE, 1, OWNER, true));
     }
 
     @Test public void threeArgumentActorHasNoUserManagement() {
@@ -59,32 +59,32 @@ public class SetupLinkProvisioningOfferTest {
     }
     /** "Add provisioning" links bring SCIM to a connection that already exists (Auth0's edit-connection ticket). */
     @Test public void existingConnectionsCanBeOfferedProvisioning() {
-        assertEquals(365, IdentityProviderSetupService
+        assertEquals(365, SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.PROVISION, 1, OWNER, true));
-        assertEquals(365, IdentityProviderSetupService
+        assertEquals(365, SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.PROVISION, 0, OWNER, true));
-        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> IdentityProviderSetupService
+        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.PROVISION, 2, OWNER, true));
-        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> IdentityProviderSetupService
+        rejects("provisioning_scope_unsupported", Status.BAD_REQUEST, () -> SetupLinkProvisioningService
                 .validateProvisioningOffer(offer(null), SetupLinkPurpose.ROTATE_CREDENTIALS, 1, OWNER, true));
     }
     @Test public void addProvisioningLinksRequireTheOffer() {
         rejects("provisioning_required", Status.BAD_REQUEST,
-                () -> IdentityProviderSetupService.requireProvisioningPurpose(SetupLinkPurpose.PROVISION, null));
-        IdentityProviderSetupService.requireProvisioningPurpose(SetupLinkPurpose.PROVISION, offer(null));
-        IdentityProviderSetupService.requireProvisioningPurpose(SetupLinkPurpose.CREATE, null);
+                () -> SetupLinkProvisioningService.requireProvisioningPurpose(SetupLinkPurpose.PROVISION, null));
+        SetupLinkProvisioningService.requireProvisioningPurpose(SetupLinkPurpose.PROVISION, offer(null));
+        SetupLinkProvisioningService.requireProvisioningPurpose(SetupLinkPurpose.CREATE, null);
     }
     @Test public void scopesDefaultToEveryUserOperationAndAreValidated() {
         assertEquals(us.illimite.keycloak.scim.provisioning.ProvisioningScopes.DEFAULT,
-                IdentityProviderSetupService.provisioningScopes(offer(null)));
+                SetupLinkProvisioningService.provisioningScopes(offer(null)));
         ProvisioningOffer chosen = offer(null);
         chosen.setScopes(java.util.List.of("get:users", "patch:users", "get:groups"));
-        assertEquals(java.util.Set.of("get:users", "patch:users", "get:groups"), IdentityProviderSetupService.provisioningScopes(chosen));
+        assertEquals(java.util.Set.of("get:users", "patch:users", "get:groups"), SetupLinkProvisioningService.provisioningScopes(chosen));
         for (java.util.List<String> invalid : java.util.List.of(java.util.List.of("get:groups"), java.util.List.of("get:users", "read:all"),
                 java.util.Arrays.asList("get:users", null), java.util.List.<String>of())) {
             ProvisioningOffer bad = offer(null);
             bad.setScopes(invalid);
-            rejects("invalid_provisioning_scopes", Status.BAD_REQUEST, () -> IdentityProviderSetupService.provisioningScopes(bad));
+            rejects("invalid_provisioning_scopes", Status.BAD_REQUEST, () -> SetupLinkProvisioningService.provisioningScopes(bad));
         }
     }
 }

@@ -12,20 +12,21 @@ import org.junit.*;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.*;
 import org.keycloak.models.KeycloakUriInfo;
-import us.illimite.keycloak.idpsetup.jpa.*;
+import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.profile.SetupPolicy;
 import us.illimite.keycloak.idpsetup.representations.*;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 import us.illimite.keycloak.idpsetup.security.SessionRateBudget;
-import us.illimite.keycloak.idpsetup.rest.SetupAppRateLimitTest;
+import us.illimite.keycloak.idpsetup.controller.SetupAppRateLimitTest;
 
 public class SetupRegistrationTest {
     private StandardServiceRegistry registry; private SessionFactory factory; private EntityManager em;
     private SetupLinkRepository repository; private IdentityProviderSetupService service; private KeycloakSession session;
     private final Map<String,jakarta.ws.rs.core.Cookie> cookies=new HashMap<>(); private String selectedContext;
-    @BeforeClass public static void runtime(){us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest.responseRuntime();}
-    @AfterClass public static void restore(){us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest.restoreRuntime();}
+    @BeforeClass public static void runtime(){us.illimite.keycloak.idpsetup.controller.SetupIntegrationsResourceTest.responseRuntime();}
+    @AfterClass public static void restore(){us.illimite.keycloak.idpsetup.controller.SetupIntegrationsResourceTest.restoreRuntime();}
     private final Map<String,IdentityProviderModel> providers=new HashMap<>();
     @Before public void setup(){
         registry=new StandardServiceRegistryBuilder().applySettings(Map.of("hibernate.connection.driver_class","org.h2.Driver",

@@ -129,6 +129,7 @@ Content-Type: application/json
 The list accepts up to 32 existing custom fields; an empty list clears it. This does not create Keycloak fields or change profile defaults. Instance settings have no field catalogue. Each CREATE invitation freezes its approved fields. A missing or unapproved required profile field returns HTTP 400 with `required_mapping_unavailable` for CREATE; optional unavailable defaults are omitted. Update links continue to use their profile’s permitted source changes.
 
 - `GET /admin/realms/{realm}/idp-setup-links` lists authorized invitations.
+- `GET /admin/realms/{realm}/idp-setup-links/connections` lists the realm's visible OIDC and SAML connections. Use `organizationId` to scope the list to one organization, or `realmOnly=true` for unassigned connections. `search` matches text in the alias or display name. With Keycloak's native store, matching and alias ordering follow the database collation, with the provider ID breaking ties. The response includes `items` and `total`. Use `first` and `max` to page, or `max=0` to request only the count.
 - `DELETE /admin/realms/{realm}/idp-setup-links/{id}` revokes an invitation.
 - `GET /admin/realms/{realm}/idp-setup-links/workspace/links` lists accessible invitations across realms for authorized instance administration.
 - `GET /admin/realms/{realm}/idp-setup-links/workspace/connections` provides the searchable connection catalogue.

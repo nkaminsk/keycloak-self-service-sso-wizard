@@ -13,7 +13,7 @@ import org.keycloak.services.resources.admin.fgap.AdminPermissions;
 
 import us.illimite.keycloak.idpsetup.security.SetupLinkActor.AccessDeniedException;
 import us.illimite.keycloak.idpsetup.security.SetupLinkAuthorization;
-import us.illimite.keycloak.idpsetup.workspace.WorkspaceModels.Scope;
+import us.illimite.keycloak.idpsetup.model.WorkspaceModels.Scope;
 
 /** Resolve read authority from native admin permissions, independently of requested filters. */
 public final class WorkspaceAccess {

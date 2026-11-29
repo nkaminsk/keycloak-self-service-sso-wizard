@@ -30,12 +30,12 @@ import org.keycloak.organization.OrganizationProvider;
 import org.keycloak.util.JsonSerialization;
 
 import us.illimite.keycloak.idpsetup.jpa.IdentityProviderSetupLinkEntity;
-import us.illimite.keycloak.idpsetup.jpa.SetupLinkRepository;
+import us.illimite.keycloak.idpsetup.repository.SetupLinkRepository;
 import us.illimite.keycloak.idpsetup.model.IdentityProviderSetupLink;
 import us.illimite.keycloak.idpsetup.representations.IdentityProviderSetupStatus;
 import us.illimite.keycloak.idpsetup.representations.PagedSetupLinks;
-import us.illimite.keycloak.idpsetup.rest.AdminSetupLinksResource;
-import us.illimite.keycloak.idpsetup.rest.SetupIntegrationsResourceTest;
+import us.illimite.keycloak.idpsetup.controller.AdminSetupLinksResource;
+import us.illimite.keycloak.idpsetup.controller.SetupIntegrationsResourceTest;
 import us.illimite.keycloak.idpsetup.security.DeploymentPolicy;
 import us.illimite.keycloak.idpsetup.security.SetupLinkActor;
 

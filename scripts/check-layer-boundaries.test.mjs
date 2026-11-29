@@ -13,6 +13,7 @@ const policy = {
 };
 const fixture = () => ({
   'rest/RecordResource.java': 'class RecordResource { WorkflowService workflow; }',
+  'controller/RequestReader.java': 'package fixture.controller; public class RequestReader {}',
   'domain/WorkflowService.java': 'class WorkflowService { RecordRepository records; KeycloakRouting routing; }',
   'domain/RecordRepository.java': 'import jakarta.persistence.EntityManager; class RecordRepository { EntityManager em; }',
   'domain/KeycloakRouting.java': 'import org.keycloak.models.KeycloakSession; class KeycloakRouting {}',
@@ -50,6 +51,23 @@ test('rejects storage and native adapter consumption by a controller outside the
 test('keeps models independent of workflow and runtime integrations', () => {
   const sources = fixture(); sources['model/Record.java'] += ' WorkflowService workflow; org.keycloak.models.KeycloakSession session;';
   assert.ok(checkJavaLayers(sources, policy).some(issue => issue.includes('pure model')));
+});
+for (const [file, dependency] of [
+  ['model/Record.java', 'fixture.controller.RequestReader'],
+  ['model/Record.java', 'jakarta.ws.rs.core.Response'],
+  ['model/Record.java', 'javax.ws.rs.core.Response'],
+  ['representations/RecordView.java', 'fixture.domain.RecordEntity'],
+]) {
+  test(`rejects ${dependency} in ${file}`, () => {
+    const sources = fixture();
+    sources[file] = `record Sample(${dependency} value) {}`;
+    assert.ok(checkJavaLayers(sources, policy).some(issue => issue.includes(file) && issue.includes('pure model')));
+  });
+}
+test('storage cannot depend on a controller helper', () => {
+  const sources = fixture();
+  sources['domain/RecordRepository.java'] = 'class RecordRepository { fixture.controller.RequestReader read; }';
+  assert.ok(checkJavaLayers(sources, policy).some(issue => issue.includes('RecordRepository.java') && issue.includes('upward dependency')));
 });
 test('storage cannot import HTTP or workflow service classes', () => {
   const sources = fixture(); sources['domain/RecordRepository.java'] += ' WorkflowService workflow; RecordResource http;';

@@ -8,7 +8,6 @@ import static org.junit.Assert.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-
 import org.junit.Test;
 
 public class ScimRateLimiterTest {

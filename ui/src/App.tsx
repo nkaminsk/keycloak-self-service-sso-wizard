@@ -20,6 +20,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IdpSetupClient,
+  rateLimitMessage,
   SetupApiError,
   type ActivationRequest,
   type ProbeResult,
@@ -69,6 +70,9 @@ const STEP_LABELS = [
 ];
 const TEST_STEP = 4;
 const ACTIVATE_STEP = TEST_STEP;
+const PROBE_POLL_LIMIT = 40;
+const PROBE_POLL_INTERVAL_MS = 2_000;
+const PROBE_CANCELLED_MESSAGE = "Sign-in was cancelled. Run the test again when you are ready.";
 
 export const App = () => {
   const env = useMemo(() => resolveEnvironment(), []);
@@ -91,6 +95,7 @@ export const App = () => {
   const [metadataSource, setMetadataSource] = useState<"url" | "document">("url");
   const [metadataUrl, setMetadataUrl] = useState("");
   const probeAttempt = useRef(0);
+  const probeRetryAt = useRef(0);
   const authMethodExplicit = useRef(false);
   const activePopup = useRef<Window | null>(null);
   const [done, setDone] = useState(false);
@@ -135,6 +140,16 @@ export const App = () => {
   const [probing, setProbing] = useState<0 | 1 | 2>(0);
   const [probeError, setProbeError] = useState<string>();
   const [probeNoResponse, setProbeNoResponse] = useState(false);
+  const [probeCooldown, setProbeCooldown] = useState<{ until: number; seconds: number }>();
+  const retryAt = probeCooldown?.until;
+  useEffect(() => {
+    if (retryAt === undefined) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.ceil((retryAt - Date.now()) / 1000);
+      setProbeCooldown(seconds > 0 ? { until: retryAt, seconds } : undefined);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [retryAt]);
   const [probeClock, setProbeClock] = useState(() => Math.floor(Date.now() / 1000));
 
   // Optional links also need to offer retesting or explicit risk acceptance when proof expires.
@@ -658,29 +673,41 @@ export const App = () => {
     attemptId: number,
     popup: Window,
     previous?: ProbeResult,
-  ): Promise<ProbeResult | undefined> => {
-    for (let attempt = 0; attempt < 40; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      if (probeAttempt.current !== attemptId) return undefined;
-      try {
-        const result = await client.getProbeResult();
+  ): Promise<ProbeResult | "cancelled" | "unavailable" | undefined> => {
+    for (let attempt = 1; attempt <= PROBE_POLL_LIMIT; attempt++) {
+      const nextRead = Math.max(Date.now() + PROBE_POLL_INTERVAL_MS, probeRetryAt.current);
+      // Short waits also release a cancelled attempt promptly during a long service outage.
+      do {
+        await new Promise(resolve => setTimeout(resolve, Math.min(PROBE_POLL_INTERVAL_MS, nextRead - Date.now())));
         if (probeAttempt.current !== attemptId) return undefined;
-        if (result.available && (result.run === expectedRun || (expectedRun === 2 && result.run === 1)) &&
-          (previous?.run !== result.run || previous.recordedAt === undefined ||
-            (result.recordedAt ?? 0) > previous.recordedAt)) {
-          return result;
-        }
-        if (popup.closed) throw new Error("probe_cancelled");
+      } while (Date.now() < nextRead);
+      let result: ProbeResult;
+      try {
+        result = await client.getProbeResult();
       } catch (error) {
-        if (popup.closed || error instanceof Error && error.message === "probe_cancelled") throw new Error("probe_cancelled", { cause: error });
-        // Keep polling - transient errors while the login round-trip is in flight are expected.
+        if (probeAttempt.current !== attemptId) return undefined;
+        if (error instanceof SetupApiError) {
+          if (error.status !== 408 && error.status < 500) throw error;
+          if (error.status === 503 && error.retryAfterSeconds !== undefined)
+            probeRetryAt.current = Date.now() + error.retryAfterSeconds * 1000;
+        }
+        if (attempt === PROBE_POLL_LIMIT) return "unavailable";
+        continue;
       }
+      if (probeAttempt.current !== attemptId) return undefined;
+      if (result.available && (result.run === expectedRun || (expectedRun === 2 && result.run === 1)) &&
+        (previous?.run !== result.run || previous.recordedAt === undefined ||
+          (result.recordedAt ?? 0) > previous.recordedAt)) {
+        return result;
+      }
+      if (popup.closed) return "cancelled";
     }
     return undefined;
   };
 
   // Opens a test login in a popup and waits for its server-side verdict. The login never creates a user.
   const runProbe = async (run: 1 | 2) => {
+    if (probeCooldown) return;
     let url = testReauthUrl;
     if (run === 2 && !url) return;
     // Reserve the tab during the click gesture, before awaiting the first-test reset.
@@ -700,7 +727,6 @@ export const App = () => {
     if (run === 1) setProbe1(undefined);
     setProbe2(undefined);
     setProbing(run);
-    let receivedResponse = false;
     try {
       if (run === 1) {
         const started = await client.startTest();
@@ -713,8 +739,14 @@ export const App = () => {
       if (!url) throw new Error("Missing sign-in URL");
       popup.location.replace(url);
       const result = await pollProbe(run, attemptId, popup, run === 1 ? undefined : previous);
-      receivedResponse = result !== undefined;
       if (probeAttempt.current !== attemptId) return;
+      if (result === "cancelled" || result === "unavailable") {
+        popup.close();
+        setProbeNoResponse(result === "cancelled");
+        setProbeError(result === "cancelled" ? PROBE_CANCELLED_MESSAGE
+          : "We could not check the sign-in result. Check your connection and run the test again.");
+        return;
+      }
       if (!result) {
         setProbeNoResponse(true);
         setProbeError(
@@ -732,10 +764,17 @@ export const App = () => {
       const refreshed = await client.getContext();
       if (probeAttempt.current === attemptId) setContext(refreshed);
     } catch (error: unknown) {
+      if (probeAttempt.current !== attemptId) return;
       popup.close();
-      if (probeAttempt.current === attemptId) {
-        setProbeNoResponse(!receivedResponse);
-        setProbeError(error instanceof Error && error.message === "probe_cancelled" ? "Sign-in was cancelled. Run the test again when you are ready." : describeError(error));
+      setProbeNoResponse(false);
+      if (error instanceof SetupApiError && (error.status === 404 || error.status === 410)) {
+        setFatalError(describeError(error));
+      } else if (error instanceof SetupApiError && error.status === 429 && error.retryAfterSeconds !== undefined) {
+        const seconds = error.retryAfterSeconds;
+        if (seconds > 0) setProbeCooldown({ until: Date.now() + seconds * 1000, seconds });
+        setProbeError(rateLimitMessage(0));
+      } else {
+        setProbeError(describeError(error));
       }
     } finally {
       if (probeAttempt.current === attemptId) { setProbing(0); activePopup.current = null; }
@@ -810,7 +849,7 @@ export const App = () => {
                 variant={(!probe1 && !probe2) || restartTests ? "primary" : "secondary"}
                 onClick={() => runProbe(1)}
                 isLoading={probing === 1}
-                isDisabled={busy || probing !== 0 || testStartupFailed || !(testUrl || context.startTestUrl)}
+                isDisabled={busy || probing !== 0 || Boolean(probeCooldown) || testStartupFailed || !(testUrl || context.startTestUrl)}
                 data-testid="run-probe-1"
               >
                 {probe1 || probe2 ? "Sign in again (restart check)" : "Run test login"}
@@ -844,7 +883,7 @@ export const App = () => {
                   variant={restartTests ? "secondary" : "primary"}
                   onClick={() => runProbe(2)}
                   isLoading={probing === 2}
-                  isDisabled={probing !== 0 || !testReauthUrl}
+                  isDisabled={probing !== 0 || Boolean(probeCooldown) || !testReauthUrl}
                   data-testid="run-probe-2"
                 >
                   Run second test login
@@ -866,11 +905,11 @@ export const App = () => {
 
             {probing !== 0 && <Button variant="link" data-testid="cancel-probe" onClick={() => {
               probeAttempt.current++; activePopup.current?.close(); activePopup.current = null;
-              setProbing(0); setProbeNoResponse(true); setProbeError("Sign-in was cancelled. Run the test again when you are ready.");
+              setProbing(0); setProbeNoResponse(true); setProbeError(PROBE_CANCELLED_MESSAGE);
             }}>Cancel sign-in test</Button>}
             {context.requiredClaimsPassed === false && <Alert variant="danger" isInline title="Required claims did not pass">Send every required claim with exactly one nonempty value, then edit the draft mappings if needed and restart the tests.</Alert>}
             {probeError && (
-              <Alert variant="warning" isInline title={probeError}>
+              <Alert variant="warning" isInline title={probeCooldown ? rateLimitMessage(probeCooldown.seconds) : probeError}>
                 {probeNoResponse && <TestDetails now={probeClock} noResponse />}
               </Alert>
             )}
@@ -1115,7 +1154,7 @@ function verdictMessage(code?: string): string {
 function describeError(error: unknown): string {
   if (error instanceof SetupApiError) {
     if (error.status === 410) {
-      return "This setup link has expired or been revoked.";
+      return "This setup link has expired or been revoked. Ask the person who sent it for a new link.";
     }
     return `${error.message}${error.correlationId ? ` Support code: ${error.correlationId}.` : ""}`;
   }

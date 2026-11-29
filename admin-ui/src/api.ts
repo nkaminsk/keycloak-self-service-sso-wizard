@@ -8,7 +8,6 @@ import type {
   IdentityProviderTargetSummary, TargetInspection, ConnectionQuery, PagedConnections, ConnectionSummary,
   OrganizationSummary,
   PagedLinks,
-  RealmSummary,
   SetupLink,
   SetupStatus,
 } from "./types";
@@ -76,22 +75,6 @@ async function authedFetch<T>(
     return undefined as T;
   }
   return (await response.json()) as T;
-}
-
-/**
- * Lists the realms the signed-in admin is allowed to see (all of them for a master admin, just their own for a
- * delegated realm admin). Used to populate the master panel's realm switcher. Only the brief representation is
- * requested — we never need the full realm config here.
- */
-export async function listRealms(
-  serverBaseUrl: string,
-  keycloak: Keycloak,
-): Promise<RealmSummary[]> {
-  return authedFetch<RealmSummary[]>(
-    keycloak,
-    `${serverBaseUrl}/admin/realms?briefRepresentation=true`,
-    { method: "GET" },
-  );
 }
 
 /**

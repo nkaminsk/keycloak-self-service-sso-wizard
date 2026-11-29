@@ -1,8 +1,6 @@
 import {
   Alert,
   Bullseye,
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
   Drawer,
   DrawerActions,
@@ -50,7 +48,6 @@ import { OrganizationWorkspace } from "./OrganizationWorkspace";
 import { OrganizationSetupHint } from "./OrganizationSetupHint";
 import { ContextHelp } from "./ContextHelp";
 import { OrganizationConnectionsWorkspace } from "./OrganizationConnectionsWorkspace";
-import type { LinkLocation } from "./RealmList";
 import type {
   IdentityProviderTargetSummary,
   OrganizationSummary,
@@ -74,47 +71,35 @@ const STATUS_FILTERS: { value: LinkStatusFilter; label: string }[] = [
   { value: "FAILED", label: "Failed" },
 ];
 
-/**
- * Mount one realm at a time so switching realms discards the previous workspace state.
- */
-export function LinksView(props: {
+type LinksViewProps = {
   api: AdminApi;
   serverBaseUrl: string;
   realm: string;
-  onBack?: () => void;
   initialSection?: "connections" | "links";
   initialStatus?: LinkStatusFilter;
-  initialLink?: LinkLocation;
-}) {
+};
+
+/** Mount one realm at a time so switching realms discards the previous workspace state. */
+export function LinksView(props: LinksViewProps) {
   return <RealmLinksView key={props.realm} {...props} />;
 }
 function RealmLinksView({
   api,
   serverBaseUrl,
   realm,
-  onBack,
   initialSection = "connections",
   initialStatus = "ALL",
-  initialLink,
-}: {
-  api: AdminApi;
-  serverBaseUrl: string;
-  realm: string;
-  onBack?: () => void;
-  initialSection?: "connections" | "links";
-  initialStatus?: LinkStatusFilter;
-  initialLink?: LinkLocation;
-}) {
+}: LinksViewProps) {
   const [loading, setLoading] = useState(true);
   const [links, setLinks] = useState<SetupLink[]>([]);
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [loadError, setLoadError] = useState<string>();
   const [statusFilter, setStatusFilter] = useState<LinkStatusFilter>(initialStatus);
-  const [page, setPage] = useState(initialLink ? Math.floor(initialLink.first / initialLink.max) + 1 : 1);
-  const [perPage, setPerPage] = useState(initialLink?.max ?? 50);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(50);
   const [total, setTotal] = useState(0);
 
-  const [selectedId, setSelectedId] = useState<string | undefined>(initialLink?.id);
+  const [selectedId, setSelectedId] = useState<string>();
   const requestVersion = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState<ConnectionLinkMode>();
@@ -148,7 +133,6 @@ function RealmLinksView({
   const platformOwner = access?.api === api && access.platformOwner;
   const realmWideAllowed = Boolean(platformOwner && access?.realmWideAllowed);
   const organizationsEnabled = access?.api === api && access.organizationsEnabled;
-  const previousApi = useRef(api);
   useEffect(() => {
     setCreating(undefined);
     setCreated(undefined);
@@ -157,11 +141,8 @@ function RealmLinksView({
     setOrganizations([]);
     setScopeFilter("ALL");
     setHistoryConnection(undefined);
-    if (previousApi.current !== api) {
-      setPage(1);
-      setSelectedId(undefined);
-      previousApi.current = api;
-    }
+    setPage(1);
+    setSelectedId(undefined);
     const request = creationRequest;
     return () => {
       request.current++;
@@ -334,25 +315,6 @@ function RealmLinksView({
     <>
       <PageSection variant="light" className="sso-page-heading">
         <div>
-          {onBack && (
-            <div className="sso-row sso-bottom">
-              <Button variant="secondary" onClick={onBack}>
-                All realms
-              </Button>
-              <Breadcrumb>
-                <BreadcrumbItem
-                  to="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onBack();
-                  }}
-                >
-                  Setup links
-                </BreadcrumbItem>
-                <BreadcrumbItem isActive>{realm}</BreadcrumbItem>
-              </Breadcrumb>
-            </div>
-          )}
           <div className="sso-eyebrow">SSO administration</div>
           <Title headingLevel="h1" size="2xl">
             SSO connection setup

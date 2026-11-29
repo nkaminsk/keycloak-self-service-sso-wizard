@@ -1,1 +1,1 @@
-us.illimite.keycloak.idpsetup.auth.SetupProbeAuthenticatorFactory
+us.illimite.keycloak.idpsetup.providers.authentication.SetupProbeAuthenticatorFactory

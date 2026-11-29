@@ -1,1 +1,1 @@
-us.illimite.keycloak.scim.rest.ScimAdminResourceProvider
+us.illimite.keycloak.scim.providers.adminresource.ScimAdminResourceProvider

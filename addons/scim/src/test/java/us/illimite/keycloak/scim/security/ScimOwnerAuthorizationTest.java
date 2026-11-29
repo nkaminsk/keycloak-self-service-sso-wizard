@@ -1,15 +1,19 @@
 package us.illimite.keycloak.scim.security;
+
+import static org.junit.Assert.*;
+
 import java.lang.reflect.Proxy;
 import org.junit.Test;
-import static org.junit.Assert.*;
 import org.keycloak.services.resources.admin.fgap.*;
-import us.illimite.keycloak.scim.rest.ScimApiException;
+
+import us.illimite.keycloak.scim.errors.ScimApiException;
+
 public class ScimOwnerAuthorizationTest {
  @Test public void bothNativeAuthoritiesAreRequiredSeparately(){
   ScimOwnerAuthorization.require(auth(true,true));
   for(boolean[] flags:new boolean[][]{{false,true},{true,false},{false,false}}){
    var denied=assertThrows(ScimApiException.class,()->ScimOwnerAuthorization.require(auth(flags[0],flags[1])));
-   assertEquals(403,denied.getStatus().getStatusCode());
+   assertEquals(403,denied.getStatus());
   }
  }
  @Test public void ssoDelegationAloneGrantsNoScimOwnerAuthority(){assertThrows(ScimApiException.class,()->ScimOwnerAuthorization.require(auth(false,false)));assertThrows(ScimApiException.class,()->ScimOwnerAuthorization.require(null));}

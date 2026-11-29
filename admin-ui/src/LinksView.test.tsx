@@ -190,37 +190,22 @@ it("opens notification history for a realm owner when Organizations is disabled"
   expect(api.listOrganizations).not.toHaveBeenCalled();
 });
 
-it("offers a visible return to all setup links only when aggregate browsing is available", async () => {
-  const api = { getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }), listOrganizations: vi.fn().mockResolvedValue([]), listConnections: vi.fn().mockResolvedValue({ items: [], total: 0, first: 0, max: 20 }) } as unknown as AdminApi;
-  const onBack = vi.fn();
-  const view = render(<LinksView api={api} realm="customer" serverBaseUrl="https://keycloak.test" onBack={onBack} />);
-  const back = screen.getByRole("button", { name: "All realms" });
-  expect(back).toBeVisible();
-  await userEvent.setup().click(back);
-  expect(onBack).toHaveBeenCalledOnce();
-  view.rerender(<LinksView api={api} realm="customer" serverBaseUrl="https://keycloak.test" />);
-  expect(screen.queryByRole("button", { name: "All realms" })).not.toBeInTheDocument();
-});
-
-it("revalidates a routed active link on its original page before opening its details", async () => {
-  const later = { ...link("DRAFT_CREATED", "later"), targetIdentityProviderAlias: "Later connection", setupUrl: "https://invite.test/secret-token" };
-  const api = { listLinks: vi.fn().mockResolvedValue({ items: [later], first: 20, max: 20, total: 21 }), listOrganizations: vi.fn().mockResolvedValue([]), getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }) } as unknown as AdminApi;
-  render(<LinksView initialSection="links" initialStatus="OPEN" initialLink={{ id: "later", first: 20, max: 20 }} api={api} realm="customer" serverBaseUrl="https://keycloak.test" />);
-  expect(await screen.findByText("Setup link details")).toBeInTheDocument();
-  expect(api.listLinks).toHaveBeenCalledWith(20, 20, undefined, { activeOnly: true });
-  expect(screen.getByRole("combobox", { name: "Filter by status" })).toHaveValue("OPEN");
-  expect(screen.getByRole("button", { name: "Go to previous page" })).toBeEnabled();
-  expect(document.body).not.toHaveTextContent("secret-token");
-});
-
-it("resets routed pagination and selection when its API context changes in the same realm", async () => {
-  const old = { listLinks: vi.fn().mockResolvedValue({ items: [link("ACTIVE", "later")], first: 20, max: 20, total: 21 }), listOrganizations: vi.fn().mockResolvedValue([]), getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }) } as unknown as AdminApi;
-  const next = { listLinks: vi.fn().mockResolvedValue({ items: [link("ACTIVE", "later")], first: 0, max: 20, total: 1 }), listOrganizations: vi.fn().mockResolvedValue([]), getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }) } as unknown as AdminApi;
-  const view = render(<LinksView initialSection="links" initialStatus="OPEN" initialLink={{ id: "later", first: 20, max: 20 }} api={old} realm="customer" serverBaseUrl="https://old.test" />);
-  await screen.findByText("Setup link details");
-  view.rerender(<LinksView initialSection="links" api={next} realm="customer" serverBaseUrl="https://next.test" />);
-  await screen.findByRole("grid");
-  expect(next.listLinks).toHaveBeenLastCalledWith(0, 20, undefined, { activeOnly: true });
+it("resets the page and closes the selected link when the API changes in the same realm", async () => {
+  const old = {
+    listLinks: vi.fn(async (first: number) => ({ items: [link("ACTIVE", first ? "later" : "first")], first, max: 50, total: 51 })),
+    listOrganizations: vi.fn().mockResolvedValue([]),
+    getAccess: vi.fn().mockResolvedValue({ platformOwner: false, realmWideAllowed: false, organizationsEnabled: true }),
+  } as unknown as AdminApi;
+  const next = { ...old, listLinks: vi.fn().mockResolvedValue({ items: [link("ACTIVE", "later")], first: 0, max: 50, total: 1 }) };
+  const view = render(<LinksView initialSection="links" initialStatus="OPEN" api={old} realm="customer" serverBaseUrl="https://old.test" />);
+  const user = userEvent.setup();
+  await screen.findByText("issuer-first");
+  await user.click(screen.getByRole("button", { name: "Go to next page" }));
+  await user.click(await screen.findByText("issuer-later"));
+  expect(screen.getByText("Setup link details")).toBeInTheDocument();
+  view.rerender(<LinksView initialSection="links" initialStatus="OPEN" api={next as unknown as AdminApi} realm="customer" serverBaseUrl="https://next.test" />);
+  await waitFor(() => expect(next.listLinks).toHaveBeenLastCalledWith(0, 50, undefined, { activeOnly: true }));
+  expect(await screen.findByText("issuer-later")).toBeInTheDocument();
   expect(screen.queryByText("Setup link details")).not.toBeInTheDocument();
 });
 

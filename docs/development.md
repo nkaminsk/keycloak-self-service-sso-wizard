@@ -2,6 +2,10 @@
 
 Use JDK 21+, Node.js 22+, npm and Docker with Compose v2. The pinned Keycloak baseline is 26.8.2.
 
+The wizard (`us.illimite.keycloak.idpsetup`) and the SCIM add-on (`us.illimite.keycloak.scim`) organize Java packages by role. Start in `controllers/` for a route, `actions/` for shared request preparation, and `services/` for the workflow. Domain values live in `models/`, HTTP payloads in `models/api/`, and entity mappings in `models/db/`. Look under `repositories/` for persistence and queries, for example `repositories/audit/` in the wizard.
+
+`config/` reads deployment settings. `security/` decides access and enforces security policy. Keycloak entry points live under `providers/`, scheduled work under `jobs/`, and outbound HTTP code under `clients/`. Both modules keep failures shared across layers in `errors/`. Each module registers its providers and Liquibase changelog under `src/main/resources/META-INF/`.
+
 ## Local checks
 
 ```sh

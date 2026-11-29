@@ -1,2 +1,2 @@
-us.illimite.keycloak.idpsetup.maintenance.IdpSetupMaintenanceListenerFactory
-us.illimite.keycloak.scim.maintenance.ScimMaintenanceFactory
+us.illimite.keycloak.idpsetup.providers.events.IdpSetupMaintenanceListenerFactory
+us.illimite.keycloak.scim.providers.events.ScimMaintenanceFactory
